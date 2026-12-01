@@ -304,6 +304,6 @@ python skills/onescience-runsite/scripts/runsite_config.py --config-path ./onesc
 
 ## 共享配置的训练字段边界
 
-训练任务由现有 training_monitor 配置维护动作管理，保存在同一 onescience.json 的 training_tasks；采集映射保存在 runtime.monitoring.execution_target_ref。runsite 不生成或删除这些业务字段。检查、修改站点、更新环境时必须保留它们及未知字段，不能重建已有文件覆盖其它 owner 的内容。
+训练监控由实际提交工具携带本次开启声明，不在 onescience.json 中维护训练入口清单。runsite 保持原有站点、连接和环境配置职责；监控使用真实执行连接及其允许目录，运行身份和采集记录由平台按本次执行保存。检查或修改站点时继续保留其它 owner 字段及未知字段，不重建已有文件。
 
 runsite_config.py 使用同目录排他锁、读取版本比对及临时文件原子替换。发现配置并发变化应重新读取、重新应用本次站点字段变更；不得用旧内存对象覆盖新任务。配置锁冲突应停止写入并检查持锁写入方，不能直接删除正在使用的锁。运行身份、目录回报与监控数据不写入长期站点字段。

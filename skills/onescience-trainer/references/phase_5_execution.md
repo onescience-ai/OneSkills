@@ -82,7 +82,7 @@
 
 ## 可选训练监控
 
-仅用户明确要求或已有任务配置要求监控时使用。
+仅用户请求或继承的 handoff 明确要求监控时使用。
 
 通过 resource 取得 pytorch-training-monitoring-integration、onescience-training-monitoring 和 native-tensorboard-monitoring 的真实正文；OneCode 另取 onecode-training-monitoring。任务卡统一维护正常流程和后端策略，各工具卡提供接口与示例。正常生成、提交和训练不额外执行 verify，也不要求召回监控验收契约；仅用户明确要求验证或诊断时读取 training-monitoring-verification。
 
