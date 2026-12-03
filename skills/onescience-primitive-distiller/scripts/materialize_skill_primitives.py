@@ -53,6 +53,7 @@ def primitive_type_for(category: str) -> str:
         "databases": "database",
         "datapipes": "datapipe",
         "datasets": "dataset",
+        "hpc_software": "hpc_software",
         "models": "model",
         "output-format": "output-format",
         "services": "service",

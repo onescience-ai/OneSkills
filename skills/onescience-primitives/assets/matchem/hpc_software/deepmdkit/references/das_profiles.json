@@ -1,0 +1,20 @@
+{
+  "dtk2604": {
+    "dtk_module": "compiler/dtk/26.04",
+    "mpi_module": "sghpc-mpi/26.10-gcc",
+    "extra_lib_dirs": ["dcc/gcvm/lib"],
+    "torch_versions": [
+      "2.5.1+das.opt1.dtk2604",
+      "2.7.1+das.opt1.dtk2604",
+      "2.9.0+das.opt1.dtk2604"
+    ],
+    "torch_triton": {
+      "2.5.1+das.opt1.dtk2604": ["3.1.0+das.opt1.dtk2604.torch251"],
+      "2.7.1+das.opt1.dtk2604": ["3.1.0+das.opt1.dtk2604.torch271"],
+      "2.9.0+das.opt1.dtk2604": [
+        "3.3.0+das.opt1.dtk2604.torch290",
+        "3.5.1+das.opt1.dtk2604.torch290"
+      ]
+    }
+  }
+}

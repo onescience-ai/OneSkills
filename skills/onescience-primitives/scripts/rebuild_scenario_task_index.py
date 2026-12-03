@@ -61,6 +61,7 @@ def regenerate(assets, original, title, scenario_name=None):
 
     resource_types = {
         "datasets": {"dataset"}, "models": {"model"}, "tools": {"tool"},
+        "hpc_software": {"hpc_software"},
         "components": {"component", "module", "components"},
         "datapipes": {"datapipe", "datapipes"}, "application": {"application"},
         "databases": {"database", "databases"}, "visualization": {"visualization"},

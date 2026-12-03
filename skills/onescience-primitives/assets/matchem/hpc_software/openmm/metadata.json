@@ -1,0 +1,32 @@
+{
+  "name": "openmm",
+  "type": "hpc_software",
+  "domain": "matchem",
+  "version": "source-derived-2026-12-02",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "OpenMM 通过 Python API 构建并运行分子模拟。本卡覆盖 System、积分器和 Context 的关系，以及三粒子氩体系的 HIP 执行和能量检查。",
+  "tags": [
+    "openmm",
+    "python-api",
+    "molecular-dynamics",
+    "integrator",
+    "hip",
+    "dcu"
+  ],
+  "capabilities": [
+    "组织 OpenMM System、力、积分器与初始位置。",
+    "在隔离 Python 中验证 HIP 平台并读取势能。"
+  ],
+  "knowledge_assets": [
+    {
+      "path": "references/site_runtime.md",
+      "title": "OpenMM 集群环境与算例补充",
+      "purpose": "核对软件构建、应用依赖、算例及适配边界。",
+      "source": "onesc-ai/skills/onescience-openmm-adaptive-slurm/references/openmm.md",
+      "sha256": "a0329ffa3f60fee53067d081529d38ddec423fb92636516ec2597faa928b9804",
+      "media_type": "text/markdown"
+    }
+  ]
+}

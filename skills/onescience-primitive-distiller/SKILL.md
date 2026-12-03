@@ -68,7 +68,7 @@ primitive_distillation_request:
     name: <source capability name>
   target:
     domain: <bio | cfd | climate | matchem | general>
-    category: <tools | databases | datasets | services | output-format | workflow-planning | application | models | components | datapipes | contracts | visualization>
+    category: <tools | hpc_software | databases | datasets | services | output-format | workflow-planning | application | models | components | datapipes | contracts | visualization>
     primitive_name: <lower_snake_case or existing primitive directory name>
   options:
     distillation_status: resource_only | resource_with_execution_assets | propose_expert | propose_executor | split
@@ -86,7 +86,8 @@ primitive_distillation_request:
    - 只在确实需要蒸馏执行资产时检查脚本和模板内容；默认不复制脚本。
 
 2. **Classify**
-   - 第三方包、CLI、SDK、HPC 软件、实验室工具 -> `tools`。
+   - HPC 科研软件及其专用工具，且卡片以软件能力、集群执行和结果检查为核心 -> `hpc_software`（`metadata.type: hpc_software`）。
+   - 通用第三方包、CLI、SDK、实验室工具 -> `tools`。
    - 数据库、知识库、API 数据源 -> `databases`。
    - 数据集、benchmark、标准样本集 -> `datasets`。
    - 云平台、远程计算、实验接口 -> `services`。
@@ -100,6 +101,8 @@ primitive_distillation_request:
    - `When to use` 和 workflow -> `workflow_planning.md`。
    - API、依赖、输入输出、环境要求和限制 -> `spec.md`。
    - 安装、命令、常见失败和操作边界 -> `usage.md`。
+   - `hpc_software` 使用专用四文件模板，不直接套用通用物化脚本的草稿。`spec.md` 说明科研问题、方法选择、输入输出与结果适用边界；`usage.md` 保留 `prepare_inputs`、`launch`、`cluster_execution`、`result_inspection`、`troubleshooting`。在 `result_inspection` 下写明 `result_location`、`artifacts_to_inspect`、`completion_checks`，区分作业状态与产物是否正常。
+   - HPC 软件的包版本与布局、依赖与环境、输入暂存、集群执行、结果证据和重跑限制必须在本卡四文件正文自足，不得只放在 `references/` 或依赖其他卡片。参考资料可留作来源和补充。获准迁入的运行脚本及其 Python 依赖放在本卡 `scripts/`，通过本卡 `spec.md` 的白名单声明。不把 Slurm 提交辅助代码单独当作 HPC 软件建卡。
    - `references/` -> 选择性写入 primitive 的 `references/`，并在 `metadata.json.knowledge_assets` 中登记来源、用途、媒体类型和 SHA-256。
    - scripts/assets -> 只有在 `copy_execution_assets: true` 且用户确认后，才进入 `execution_assets` 白名单；其余脚本只记录为迁移候选。
 

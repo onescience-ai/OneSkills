@@ -1,0 +1,32 @@
+{
+  "name": "gpumd",
+  "type": "hpc_software",
+  "domain": "matchem",
+  "version": "source-derived-2026-12-02",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "GPUMD 用于加速原子模拟。本卡覆盖用已有 NEP 势进行结构最小化和极短 MD、输入相对路径及 thermo.out 检查，不覆盖 NEP 势训练。",
+  "tags": [
+    "gpumd",
+    "nep",
+    "molecular-dynamics",
+    "energy-minimization",
+    "thermo-out",
+    "dcu"
+  ],
+  "capabilities": [
+    "组织结构、run.in 和已有 NEP 势的引用关系。",
+    "运行最小化与短程检验，并检查热力学输出。"
+  ],
+  "knowledge_assets": [
+    {
+      "path": "references/site_runtime.md",
+      "title": "GPUMD 集群环境与算例补充",
+      "purpose": "核对软件构建、应用依赖、算例及适配边界。",
+      "source": "onesc-ai/skills/onescience-gpumd-adaptive-slurm/references/gpumd.md",
+      "sha256": "4af858a1bbe1643cccb800384c7cdd7a2818a27c9be9ef50d8fca9b31f4016e6",
+      "media_type": "text/markdown"
+    }
+  ]
+}

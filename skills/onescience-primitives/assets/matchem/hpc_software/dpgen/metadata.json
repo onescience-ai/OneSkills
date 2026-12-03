@@ -1,0 +1,32 @@
+{
+  "name": "dpgen",
+  "type": "hpc_software",
+  "domain": "matchem",
+  "version": "source-derived-2026-12-02",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "DP-GEN 是机器学习势数据与主动学习的流程编排工具。本卡仅覆盖 ABACUS 后端体相初始化的第一阶段，为铝算例生成结构和电子结构计算输入，不执行 ABACUS。",
+  "tags": [
+    "dp-gen",
+    "dpgen",
+    "active-learning",
+    "init-bulk",
+    "abacus",
+    "input-preparation"
+  ],
+  "capabilities": [
+    "从体相初始化配置生成下游 ABACUS 算例。",
+    "区分输入生成、电子结构求解和完整主动学习。"
+  ],
+  "knowledge_assets": [
+    {
+      "path": "references/site_runtime.md",
+      "title": "DP-GEN 集群环境与算例补充",
+      "purpose": "核对软件构建、应用依赖、算例及适配边界。",
+      "source": "onesc-ai/skills/onescience-dpgen-adaptive-slurm/references/dpgen.md",
+      "sha256": "a7b067439b5c7c7981923d211d6d78464a4495a7025d69717d4d051e3b3048a7",
+      "media_type": "text/markdown"
+    }
+  ]
+}

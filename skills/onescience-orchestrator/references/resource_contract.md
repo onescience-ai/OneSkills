@@ -8,7 +8,7 @@ The resource contract now treats `primitive` as the common representation for re
 
 ```yaml
 primitive_id: <stable identity such as bio.tools.scanpy>
-category: <models | components | datapipes | datasets | tools | databases | services | application | visualization | workflow-planning | contracts | output-format>
+category: <models | components | datapipes | datasets | tools | hpc_software | databases | services | application | visualization | workflow-planning | contracts | output-format>
 provider:
   kind: <first_party | third_party_open_source | third_party_commercial | community | internal>
   name: <provider name>

@@ -1,0 +1,34 @@
+{
+  "name": "abacus",
+  "type": "hpc_software",
+  "domain": "matchem",
+  "version": "source-derived-2026-12-02",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "ABACUS 用于周期材料的第一性原理电子结构计算。本卡覆盖硅体系的平面波（PW）与数值原子轨道（LCAO）自洽路线、配套输入和分支验收。",
+  "tags": [
+    "abacus",
+    "dft",
+    "plane-wave",
+    "lcao",
+    "scf",
+    "pseudopotential",
+    "dcu"
+  ],
+  "capabilities": [
+    "区分 PW 与 LCAO 的基组及输入依赖。",
+    "按路线准备结构、k 点、赝势及 LCAO 数值轨道。",
+    "独立检查两条路线的电子自洽结果。"
+  ],
+  "knowledge_assets": [
+    {
+      "path": "references/site_runtime.md",
+      "title": "ABACUS 集群环境与算例补充",
+      "purpose": "核对软件构建、应用依赖、算例及适配边界。",
+      "source": "onesc-ai/skills/onescience-abacus-adaptive-slurm/references/abacus.md",
+      "sha256": "e0e9837c0267bf8454a54730d19f97e9b6388ddc12b75a7e85bd1aab10c2d25f",
+      "media_type": "text/markdown"
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "name": "gromacs",
+  "type": "hpc_software",
+  "domain": "matchem",
+  "version": "source-derived-2026-12-02",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "GROMACS 用于分子动力学。本卡覆盖已有 TPR 的 mdrun、单进程与 MPI 构建选择、DCU 作业以及日志、能量和条件生成的轨迹检查。",
+  "tags": [
+    "gromacs",
+    "molecular-dynamics",
+    "biomolecular-simulation",
+    "tpr",
+    "mdrun",
+    "mpi",
+    "dcu"
+  ],
+  "capabilities": [
+    "以已有 TPR 运行分子动力学。",
+    "区分单进程与 MPI 运行环境并检查配置要求的输出。"
+  ],
+  "knowledge_assets": [
+    {
+      "path": "references/site_runtime.md",
+      "title": "GROMACS 集群环境与算例补充",
+      "purpose": "核对软件构建、应用依赖、算例及适配边界。",
+      "source": "onesc-ai/skills/onescience-gromacs-adaptive-slurm/references/gromacs.md",
+      "sha256": "2cb8814790912abff3a10c3ee8b61d90acfc5eec7e2ef921b36dee57a9a404f5",
+      "media_type": "text/markdown"
+    }
+  ]
+}

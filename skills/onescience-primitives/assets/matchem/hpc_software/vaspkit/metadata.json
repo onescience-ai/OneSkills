@@ -1,0 +1,32 @@
+{
+  "name": "vaspkit",
+  "type": "hpc_software",
+  "domain": "matchem",
+  "version": "source-derived-2026-12-02",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "VASPKIT 用于 VASP 前后处理。本卡覆盖任务 303 从晶体结构生成原胞、高对称 k 路径及配套输入，不执行 VASP 求解。",
+  "tags": [
+    "vaspkit",
+    "vasp",
+    "crystal-symmetry",
+    "k-path",
+    "input-preparation",
+    "slurm"
+  ],
+  "capabilities": [
+    "从 POSCAR 生成原胞与高对称点路径。",
+    "检查对称性容差及面向 VASP 的输入准备产物。"
+  ],
+  "knowledge_assets": [
+    {
+      "path": "references/site_runtime.md",
+      "title": "VASPKIT 集群环境与算例补充",
+      "purpose": "核对软件构建、应用依赖、算例及适配边界。",
+      "source": "onesc-ai/skills/onescience-vaspkit-adaptive-slurm/references/vaspkit.md",
+      "sha256": "4b8b3cd66f23f9e6f5b1b502009417e586ab41833f3617dde7cead66cfce0bb9",
+      "media_type": "text/markdown"
+    }
+  ]
+}

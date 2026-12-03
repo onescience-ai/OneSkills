@@ -1,0 +1,34 @@
+{
+  "name": "vasp",
+  "type": "hpc_software",
+  "domain": "matchem",
+  "version": "source-derived-2026-12-02",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "VASP 用于周期材料的第一性原理电子结构计算。本卡覆盖 DCU 构建的输入准备、电子自洽计算及 OUTCAR 结果检查，不以进入迭代或软件冒烟替代物理收敛。",
+  "tags": [
+    "vasp",
+    "dft",
+    "electronic-structure",
+    "scf",
+    "periodic-materials",
+    "slurm",
+    "dcu"
+  ],
+  "capabilities": [
+    "准备周期体系结构、赝势和 k 点输入。",
+    "选择与计算输入匹配的 VASP 可执行文件并在 DCU 上运行。",
+    "区分电子迭代进度、正常结束和计算收敛。"
+  ],
+  "knowledge_assets": [
+    {
+      "path": "references/site_runtime.md",
+      "title": "VASP 集群环境与算例补充",
+      "purpose": "核对软件构建、应用依赖、算例及适配边界。",
+      "source": "onesc-ai/skills/onescience-vasp-adaptive-slurm/references/vasp.md",
+      "sha256": "fa77b1d0a256d11deddcc01a964eed83461d67be7dea4799d7b26b8f8cbaf0ad",
+      "media_type": "text/markdown"
+    }
+  ]
+}

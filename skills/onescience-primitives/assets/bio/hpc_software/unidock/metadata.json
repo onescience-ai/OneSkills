@@ -1,0 +1,33 @@
+{
+  "name": "unidock",
+  "type": "hpc_software",
+  "domain": "bio",
+  "version": "source-derived-2026-12-02",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "Uni-Dock 用于分子对接。本卡覆盖固定搜索盒与随机种子的单配体 DCU 算例、Vina/Vinardo 打分选择及 SDF 构象和分数检查。",
+  "tags": [
+    "unidock",
+    "docking",
+    "vina",
+    "vinardo",
+    "pdbqt",
+    "sdf",
+    "dcu"
+  ],
+  "capabilities": [
+    "区分受体、配体、搜索盒及打分设置在对接中的作用。",
+    "运行单配体对接并检查 SDF 中的构象和分数。"
+  ],
+  "knowledge_assets": [
+    {
+      "path": "references/site_runtime.md",
+      "title": "Uni-Dock 集群环境与算例补充",
+      "purpose": "核对软件构建、应用依赖、算例及适配边界。",
+      "source": "onesc-ai/skills/onescience-unidock-adaptive-slurm/references/unidock.md",
+      "sha256": "ea492aab0758080ecbd0d75d5a02c289e7f64d137203ca8d15f75da00ec460fb",
+      "media_type": "text/markdown"
+    }
+  ]
+}

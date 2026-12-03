@@ -1,0 +1,33 @@
+{
+  "name": "relion",
+  "type": "hpc_software",
+  "domain": "bio",
+  "version": "source-derived-2026-12-02",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "RELION 是冷冻电镜图像处理软件。本卡仅覆盖 relion_image_handler 的 MRC 图像栈读取与另存基本操作，不验证 GPU 精修、重构或运动校正。",
+  "tags": [
+    "relion",
+    "cryo-em",
+    "mrc",
+    "mrcs",
+    "image-processing",
+    "cpu",
+    "slurm"
+  ],
+  "capabilities": [
+    "准备和检查 RELION 图像处理所需的 MRC/MRCS 输入。",
+    "运行基础图像操作并区分它与精修或重构。"
+  ],
+  "knowledge_assets": [
+    {
+      "path": "references/site_runtime.md",
+      "title": "RELION 集群环境与算例补充",
+      "purpose": "核对软件构建、应用依赖、算例及适配边界。",
+      "source": "onesc-ai/skills/onescience-relion-adaptive-slurm/references/relion.md",
+      "sha256": "61529d6dbe59a52bd3b836a92c49b00c7bb30941296666c3e8c0caf7a97e78f4",
+      "media_type": "text/markdown"
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "name": "bwa",
+  "type": "hpc_software",
+  "domain": "bio",
+  "version": "source-derived-2026-12-02",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "BWA-GASAL2 用于将测序读段比对至已建索引的参考序列。本卡覆盖 gase_aln 的单 DCU 路线、FASTQ 读长假设、匹配索引与 SAM 检查。",
+  "tags": [
+    "bwa",
+    "bwa-gasal2",
+    "read-alignment",
+    "fastq",
+    "sam",
+    "reference-index",
+    "dcu"
+  ],
+  "capabilities": [
+    "为读段比对配套参考 FASTA、索引和 FASTQ。",
+    "运行 gase_aln 并检查本次 SAM 及诊断日志。"
+  ],
+  "knowledge_assets": [
+    {
+      "path": "references/site_runtime.md",
+      "title": "BWA-GASAL2 集群环境与算例补充",
+      "purpose": "核对软件构建、应用依赖、算例及适配边界。",
+      "source": "onesc-ai/skills/onescience-bwa-adaptive-slurm/references/bwa.md",
+      "sha256": "e58f8dfb8571b2fba0c0b552759cbc2a9f9074f1dcd5472627013875f01a6aae",
+      "media_type": "text/markdown"
+    }
+  ]
+}

@@ -44,7 +44,8 @@
 - `component`: 可组合模块、算子、模型子结构。
 - `datapipe`: 数据加载、转换、预处理链路。
 - `dataset`: 数据集、benchmark、标准样本集。
-- `tool`: 第三方软件包、CLI、SDK、HPC 软件、实验室工具。
+- `tool`: 通用第三方软件包、CLI、SDK、实验室工具。
+- `hpc_software`: 以集群执行和结果检查为核心的 HPC 科研软件卡，位于各领域的 `hpc_software/`。
 - `database`: 外部数据库、知识库、API 数据源。
 - `service`: 云服务、平台服务、远程实验或计算接口。
 - `application`: 面向任务的一组工具、模板和流程组合。
@@ -169,6 +170,7 @@ P3：能力固化
 ## 8. 验收标准
 
 - 查询第三方工具时，`onescience-primitives` 能返回 `tool_primitive`。
+- 查询 HPC 软件时，`onescience-primitives` 能返回 `hpc_software_primitive`。
 - 返回结果中含稳定 `primitive_id`、provider、provenance 和限制说明。
 - 上层只能消费 `matched_resources[*].content`，不能绕过 resource contract 直接读 assets。
 - executor 不自动继承第三方 skill 的脚本，除非脚本已进入 `execution_assets` 白名单并通过 hash 校验。

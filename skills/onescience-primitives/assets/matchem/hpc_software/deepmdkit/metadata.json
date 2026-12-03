@@ -1,0 +1,41 @@
+{
+  "name": "deepmdkit",
+  "type": "hpc_software",
+  "domain": "matchem",
+  "version": "source-derived-2026-12-02",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "DeepMD-kit 用构型及能量、原子力标签训练机器学习势。本卡覆盖水体系 PyTorch 两步 DCU 训练、学习曲线和 checkpoint 检查，不等同于势函数精度评估。",
+  "tags": [
+    "deepmd-kit",
+    "mlip",
+    "potential-training",
+    "energy-forces",
+    "pytorch",
+    "checkpoint",
+    "dcu"
+  ],
+  "capabilities": [
+    "准备 DeepMD 格式训练输入及标注数据。",
+    "运行水体系 PyTorch 短程训练并检查学习曲线与 checkpoint。"
+  ],
+  "knowledge_assets": [
+    {
+      "path": "references/site_runtime.md",
+      "title": "DeepMD-kit 集群环境与算例补充",
+      "purpose": "核对软件构建、应用依赖、算例及适配边界。",
+      "source": "onesc-ai/skills/onescience-deepmdkit-adaptive-slurm/references/deepmdkit.md",
+      "sha256": "31111c4541ee9a1a45acc882beb35d0462168ae292137eef3926a35ae1db7812",
+      "media_type": "text/markdown"
+    },
+    {
+      "path": "references/das_profiles.json",
+      "title": "das_profiles.json",
+      "purpose": "DAS/DTK26.04 的 PyTorch 和 Triton 配对与运行库配置。",
+      "source": "onesc-ai/skills/onescience-slurm-core/references/das_profiles.json",
+      "sha256": "5a3aab8023d8ed52368d3035f625efc922c80d5e23d0878ff97a253a0c67dffd",
+      "media_type": "application/json"
+    }
+  ]
+}

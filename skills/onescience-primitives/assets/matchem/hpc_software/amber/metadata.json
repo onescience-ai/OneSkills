@@ -1,0 +1,33 @@
+{
+  "name": "amber",
+  "type": "hpc_software",
+  "domain": "matchem",
+  "version": "source-derived-2026-12-02",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "AMBER 用于分子模拟。本卡覆盖 pmemd.hip_SPFP 的三丙氨酸短程 MD、拓扑与初始坐标配套、重启状态和 mdout 检查，区分 AmberTools Python 准备流程。",
+  "tags": [
+    "amber",
+    "pmemd",
+    "ambertools",
+    "molecular-dynamics",
+    "restart",
+    "hip",
+    "dcu"
+  ],
+  "capabilities": [
+    "用成套控制、拓扑和坐标文件运行 pmemd。",
+    "读取短程 MD 日志和重启状态；区分执行和 AmberTools 输入准备。"
+  ],
+  "knowledge_assets": [
+    {
+      "path": "references/site_runtime.md",
+      "title": "AMBER 集群环境与算例补充",
+      "purpose": "核对软件构建、应用依赖、算例及适配边界。",
+      "source": "onesc-ai/skills/onescience-amber-adaptive-slurm/references/amber.md",
+      "sha256": "9828e840d289288e8f00d88000a1ac3e6e230a9e3288e8e640d36921068d7657",
+      "media_type": "text/markdown"
+    }
+  ]
+}

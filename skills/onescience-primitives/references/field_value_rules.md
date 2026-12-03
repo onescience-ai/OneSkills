@@ -15,7 +15,8 @@
   - 模型 / `model` → `models`
   - 组件 / `module` / `block` / `encoder` / `decoder` → `components`
   - 数据管线 / `datapipe` / `dataset` / `loader` / `preprocessing` → `datapipes`
-  - 应用 / `app` / `toolkit` / `template` → `application`
+  - HPC 软件 / 超算软件 / `hpc_software` → `hpc_software`；查询具名 HPC 软件的使用、提交作业或检查结果时，按软件资源检索
+  - 面向特定任务的应用、工具组合或模板 → `application`；仅称具名 HPC 软件为“应用”不适用此映射
   - 输出格式 / `docx` / `pdf` / `pptx` / `markdown` / `mermaid` / `report` / `slide` → `output-format`
   - 可视化 / `visualization` / `visualize` / `visual` / `render` / `rendering` / `3D` / `三维` / `结构展示` / `interactive` / `交互式` / `pLDDT` / `PAE` / `PyMOL` / `3Dmol` / `cartoon` / `ribbon` / `surface` / `stick` / `.pdb` / `.cif` / `.mmcif` → `visualization`
   - 工作流规划 / `planning` / `route` / `decision` → `workflow-planning`
@@ -33,6 +34,7 @@
   - `output-format` 下的 `output-format` → `output_format_primitive`
   - `visualization` 下的 `visualization` → `visualization_primitive`
   - `tools` 下的 `tool` → `tool_primitive`
+  - `hpc_software` 下的 `hpc_software` → `hpc_software_primitive`
   - `databases` 下的 `database` → `database_primitive`
   - `workflow-planning` 下的 `workflow-planning` → `workflow_planning_primitive`（legacy 实例卡）
   - `scenario` 下的 `scenario` → `scenario_primitive`
@@ -43,6 +45,7 @@
   - 需要完整模型能力时填 `model`
   - 需要组件、模块、算子或内部结构时填 `component`
   - 需要数据准备、数据处理、数据接口时填 `datapipe`
+  - 查询具名 HPC 软件的规格、使用或集群运行知识时填 `tool`；资源类型仍按 `hpc_software_primitive` 返回
   - 需要模板、脚本集合、分析工具或交付应用时填 `application`
   - 需要文档、幻灯片或报告交付格式时填 `output-format`
   - 需要结构、数据或模型结果的视觉呈现规范时填 `visualization`
