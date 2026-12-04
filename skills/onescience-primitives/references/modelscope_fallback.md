@@ -15,11 +15,11 @@
 
 例如「训练和优化某具名模型」先查该模型的 README，再核对其中明确指定的数据集；「某数据集的字段」优先查 dataset。命中本地通用训练卡但缺具名模型说明时仍属知识缺口；不能用通用卡跳过模型知识兜底。调用方请求下载权重/训练数据属于 provision，转资源物化技能。
 
-首次为本轮生成唯一 `retrieval_id`（字母数字、`_`、`-`，至多 80 字符）；各调用通过 `--request-id` 传同一 ID。下文 `<skill_dir>` 是本次实际加载技能的绝对目录，`<evidence_dir>` 是当前任务允许的工作区产物目录；若用户限定 `test/`，使用 `test/.onescience/modelscope-knowledge/`。不得将证据写回技能目录。
+本轮身份、任务目录和交接字段遵循 [共同门禁协议](knowledge_fallback_protocol.md)。OpenCode 使用 primitives 工具输出附带的 `session_id/retrieval_id`；其他宿主生成唯一 ID（retrieval_id 为字母数字、`_`、`-`，至多 80 字符）。调用通过 `--request-id/--session-id/--gap-id` 关联本轮具体知识请求。下文 `<skill_dir>` 是本次实际加载技能的绝对目录，`<evidence_dir>` 是任务允许的产物目录；用户限定 `test/` 时首次写 `test/.onescience/gaps.jsonl` 绑定任务根，并将证据保存于 `test/.onescience/modelscope-knowledge/`。不得写回技能目录。
 
 ```bash
-python <skill_dir>/scripts/modelscope_knowledge.py search --repo-type model --query MARIO --request-id <retrieval_id> --output-dir <evidence_dir>
-python <skill_dir>/scripts/modelscope_knowledge.py readme --repo-type model --repo-id OneScience/MARIO --request-id <retrieval_id> --output-dir <evidence_dir>
+python3 <skill_dir>/scripts/modelscope_knowledge.py search --repo-type model --query MARIO --request-id <retrieval_id> --session-id <session_id> --gap-id <知识ID> --output-dir <evidence_dir>
+python3 <skill_dir>/scripts/modelscope_knowledge.py readme --repo-type model --repo-id OneScience/MARIO --request-id <retrieval_id> --session-id <session_id> --gap-id <知识ID> --output-dir <evidence_dir>
 ```
 
 第二条仅在第一条确认真实仓库 ID 或用户已明确给出完整 ID 时执行；不要把示例中的仓库名当作存在性证据。`search` 返回 `id/display_name/description/tags/tasks`，按需求语义选择少量候选读取 README，不凭排名自动选定。
@@ -27,7 +27,7 @@ python <skill_dir>/scripts/modelscope_knowledge.py readme --repo-type model --re
 官方 `search` 参数主要按名称/作者子字符串匹配，不搜 README，也不是语义搜索。先尝试具名实体、英文名和别名；关键词无命中时，可分页扫描命名空间元信息后本地排序：
 
 ```bash
-python <skill_dir>/scripts/modelscope_knowledge.py search --repo-type model --query "weather precipitation" --catalog --request-id <retrieval_id> --output-dir <evidence_dir>
+python3 <skill_dir>/scripts/modelscope_knowledge.py search --repo-type model --query "weather precipitation" --catalog --request-id <retrieval_id> --session-id <session_id> --gap-id <知识ID> --output-dir <evidence_dir>
 ```
 
 `--catalog` 用描述和标签等做词项排序，仍需技能语义判断。`search_complete=false` 表示分页上限、重复页或请求失败导致结果不完整，不得宣称仓库不存在。默认每页 50、最多 20 页，可用 `--max-pages` 调至 60（官方限制 page_number × page_size ≤ 3000）；`--limit` 默认返回 8 条候选，`candidates_truncated=true` 仅表示候选输出截断，可调大后重查。
@@ -47,7 +47,7 @@ python <skill_dir>/scripts/modelscope_knowledge.py search --repo-type model --qu
 | auth_required | 401/403，报告访问限制，可使用环境变量 MODELSCOPE_API_TOKEN；不打印凭证 |
 | unavailable | 网络、限流、无效响应等，不作为不存在证据 |
 
-预期未命中和网络失败以 JSON 返回、退出码 0，便于继续在线兜底；无效参数退出码 2。超时默认 15 秒，可用 `--timeout` 设置；网络/429/5xx 最多尝试两次，不循环重试。
+预期未命中和网络/鉴权失败以 JSON 返回、退出码 0；指定 `--output-dir` 时成功和预期失败均落盘同类操作回执，便于继续在线兜底；无效参数退出码 2，不作为有效尝试。回执保留 operation、OneScience namespace、身份、知识 ID、目标及时间。超时默认 15 秒，可用 `--timeout` 设置；网络/429/5xx 最多尝试两次，不循环重试。
 
 默认 `--transport auto` 使用 Python urllib；Python 套接字受限或其证书库校验失败时，尝试 curl 传输（仍验证 TLS），再由 Python 解析同一官方接口响应。可显式选 `--transport urllib|curl`；curl 不可用或网络仍受限时报告 unavailable。两者均遵守宿主权限要求，不能用切换传输规避被拒绝的网络授权；整个进程树被限制联网时仍需宿主授权。token 通过 curl stdin 配置传递，不出现在命令行或输出中。
 
@@ -58,10 +58,10 @@ python <skill_dir>/scripts/modelscope_knowledge.py search --repo-type model --qu
 完成后在任务工作区 `.onescience/gaps.jsonl` 追加本轮记录。若用户要求所有产物进入 `test/`，将 `test/` 作为任务工作目录，状态与证据均位于其中，并使用技能的绝对路径：
 
 ```json
-{"ts":"<当前 UTC ISO 时间>","retrieval_id":"<retrieval_id>","knowledge_gap":true,"online_fallback":"modelscope","fallback_resolution":"resolved","remaining_gaps":[],"repository_receipts":["<工具生成的 readme_result.json 绝对路径>"],"suggested_fill":"已触发魔搭 README 兜底"}
+{"ts":"<当前 UTC ISO 时间>","session_id":"<session_id>","retrieval_id":"<retrieval_id>","knowledge_gap":true,"knowledge_requests":[{"id":"model_usage","kind":"model","entity":"<目标模型>","question":"<具体用法需求>"}],"online_fallback":"modelscope","fallback_resolution":"resolved","remaining_gaps":[],"repository_receipts":["<本轮搜索回执>","<本轮readme_result.json绝对路径>"],"online_receipts":[],"coverage":{"model_usage":{"receipt_path":"<本轮readme_result.json绝对路径>","excerpt":"<支持该需求的连续正文摘录>"}},"suggested_fill":"已触发魔搭 README 兜底"}
 ```
 
-保留 step 10 其余上下文字段；先获取并读取正文，再写完成记录。OpenCode Gate B 检查本轮 ID、时间、真实回执与正文 hash；search 命中、缺失正文、partial、旧回执均不作为完成。不能将 knowledge_gap 改 false 来绕过门禁。用宿主文件工具追加状态；文件工具对 `.onescience/gaps.jsonl` 的状态记录允许写入，不放行其他执行产物。
+保留 step 10 其余上下文字段；先获取并读取正文，再写完整完成快照。OpenCode Gate B 检查实际调用轨迹、本轮 ID、目标、时间、真实回执、正文 hash 和逐项覆盖摘录；search 命中、缺失正文、partial、旧回执均不作为完成。搜索无候选/网络失败等真实回执只允许进入剩余在线查证，不代表缺口已填。不能将 knowledge_gap 改 false 或仅加载在线技能来绕过门禁。用宿主文件工具追加状态；该例外不放行其他执行产物。
 
 检查终稿引用时，将 `<evidence_dir>` 通过现有 `check_provenance.py --extra-workdir` 纳入证据；工具生成的 `readme_result.json` 可自动发现。它只能证明标识符见于仓库正文，不能证明已阅读全文或复现结果。
 

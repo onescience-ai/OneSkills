@@ -15,11 +15,11 @@
  *        allowed until the retrieval decision is recorded
  *        (`.onescience/gaps.jsonl`, `knowledge_gap` boolean) or observed in
  *        the primitives result. If the gap is true, the model must first
- *        resolve model/dataset knowledge with verified OneScience README
- *        receipts, or invoke `onescience-online-knowledge` (online verification:
- *        literature + crystal structure via COD + software parameters).
- *        `onescience-live-literature` still counts as a literature-only
- *        release for backward compatibility. Gate B also blocks hand-rolled
+ *        attempt model/dataset knowledge through OneScience ModelScope first.
+ *        Online skills/scripts admit only the remaining gaps; execution needs
+ *        observed tool receipts and excerpt-backed coverage or explicit
+ *        degradation after real attempts. Skill loading never releases Gate B.
+ *        Gate B also blocks hand-rolled
  *        curl/wget against COD / OpenAlex / Europe PMC / Unpaywall / arXiv
  *        while the gap is open — the skill's self-verifying scripts must be
  *        used instead.
@@ -51,7 +51,8 @@
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
+import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -74,7 +75,7 @@ const ASSETS_RE = new RegExp(`onescience-primitives[\\\\/]assets`, 'i');
 // skill-doc reading depend on them.
 const EXECUTION_TOOLS = new Set(['bash', 'shell', 'write', 'edit', 'apply_patch', 'task']);
 
-// Skills that only read / retrieve / plan — never blocked by Gate B.
+// Non-executor skills; online retrieval has its own admission check below.
 const READONLY_SKILLS = [
   'primitives', 'live-literature', 'live_literature',
   'online-knowledge', 'online_knowledge',
@@ -486,7 +487,7 @@ const looksWriteOrCompute = (cmd) => {
 
 // Read the freshest knowledge_gap decision the primitives skill recorded.
 // Returns the latest record with a boolean knowledge_gap, or undefined.
-const latestGapRecord = (cwd) => {
+const latestGapRecord = (cwd, state) => {
   const p = path.join(cwd, '.onescience', 'gaps.jsonl');
   if (!fs.existsSync(p)) return undefined;
   try {
@@ -494,7 +495,8 @@ const latestGapRecord = (cwd) => {
     for (let i = lines.length - 1; i >= 0; i--) {
       try {
         const o = JSON.parse(lines[i]);
-        if (typeof o.knowledge_gap === 'boolean') return o;
+        if (typeof o.knowledge_gap === 'boolean' && o.session_id === state.sessionId &&
+            o.retrieval_id === state.retrievalId) return o;
       } catch (_) {
         /* skip malformed line, keep scanning upward */
       }
@@ -505,52 +507,75 @@ const latestGapRecord = (cwd) => {
   return undefined;
 };
 
-// A semantic coverage decision must be backed by this recall's actual README
-// receipt and unchanged content. Search hits and old/partial receipts cannot
-// release the gap gate. Knowledge_gap continues to describe the local miss.
-const hasResolvedRepositoryGap = (record, cwd, recallStartedAt) => {
-  if (!record || record.knowledge_gap !== true || record.fallback_resolution !== 'resolved' ||
-      !Array.isArray(record.remaining_gaps) || record.remaining_gaps.length ||
-      !record.retrieval_id || !Array.isArray(record.repository_receipts) ||
-      !record.repository_receipts.length || !recallStartedAt ||
-      !(Date.parse(record.ts) >= recallStartedAt)) return false;
-  try {
-    return record.repository_receipts.every((file) => {
-      if (typeof file !== 'string') return false;
-      const receipt = JSON.parse(fs.readFileSync(path.resolve(cwd, file), 'utf8'));
-      const collection = { model: 'models', dataset: 'datasets' }[receipt.repo_type];
-      if (receipt.producer !== 'onescience-primitives/modelscope_knowledge.py' ||
-          receipt.status !== 'found' || receipt.provider !== 'modelscope' ||
-          receipt.verified_online !== true || receipt.request_id !== record.retrieval_id ||
-          !/^OneScience\/[\p{L}\p{N}_\p{M}.-]+$/u.test(receipt.repo_id || '') || !collection ||
-          ['.', '..'].includes(receipt.repo_id.split('/')[1]) ||
-          receipt.source_url !== `https://www.modelscope.cn/${collection}/${receipt.repo_id}` ||
-          !(Date.parse(receipt.retrieved_at) >= recallStartedAt) ||
-          typeof receipt.readme !== 'string' || !receipt.readme.trim() ||
-          typeof receipt.readme_path !== 'string') return false;
-      const digest = createHash('sha256').update(receipt.readme, 'utf8').digest('hex');
-      return digest === receipt.readme_sha256 &&
-        createHash('sha256').update(fs.readFileSync(path.resolve(cwd, receipt.readme_path))).digest('hex') === digest;
-    });
-  } catch (_) {
-    return false;
-  }
-};
+const fallbackValidator = path.join(skillsDir, 'onescience-primitives', 'scripts', 'knowledge_fallback_gate.py');
+const isRetrievalCommand = (command) => /(?:modelscope_knowledge|lit_search|structure_fetch|param_lookup)\.py/.test(String(command || ''));
 
-// Permit the skill's read-only retrieval while the gap is open, including its
-// own evidence writes. Shell composition remains subject to the normal gates.
-const isModelScopeKnowledgeCommand = (command) => {
-  const s = String(command || '');
-  if (/[;&|<>\n\r`$]/.test(s)) return false;
-  return /^\s*(?:python(?:3(?:\.\d+)?)?)\s+(?:"[^"\n]*onescience-primitives[\\/]scripts[\\/]modelscope_knowledge\.py"|'[^'\n]*onescience-primitives[\\/]scripts[\\/]modelscope_knowledge\.py'|[^\s"']*onescience-primitives[\\/]scripts[\\/]modelscope_knowledge\.py)\s+(?:search|readme)\s/.test(s);
+// Both the host and online scripts use this validator. Only the host can add
+// observed receipt hashes; loading a skill never counts as retrieval evidence.
+const checkFallback = (state, cwd, phase, extra = {}) => {
+  const root = state.taskRoot || cwd;
+  const record = extra.record || latestGapRecord(root, state);
+  const payload = {
+    phase, root, record, session_id: state.sessionId, retrieval_id: state.retrievalId,
+    started_at: state.recallStartedAt, local_gap_seen: state.localGapSeen,
+    observed_receipts: state.observedReceipts, ...extra,
+    previous_route: state.fallbackRoute,
+  };
+  if (state.requestsFingerprint) payload.requests_fingerprint = state.requestsFingerprint;
+  const invoke = (data) => {
+    const result = spawnSync('python3', [fallbackValidator], {
+      input: JSON.stringify(data), encoding: 'utf8', timeout: 10000, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024,
+    });
+    let decision;
+    try { decision = JSON.parse(result.stdout); } catch (_) { /* handled below */ }
+    if (!decision || !decision.ok || result.status !== 0) {
+      const code = decision?.code || 'FALLBACK_VALIDATOR_UNAVAILABLE';
+      throw new Error(`[OneSkills] ${code}: ${decision?.message || '无法运行 python3 回执校验器。'} ` +
+        `本轮 session_id=${state.sessionId}, retrieval_id=${state.retrievalId}; ` +
+        `状态文件：${path.join(root, '.onescience', 'gaps.jsonl')}`);
+    }
+    return decision;
+  };
+  // Freeze the original gap classification even if the next-channel check fails.
+  const base = invoke({ ...payload, phase: record?.knowledge_gap === false ? 'execute' : 'modelscope' });
+  if (base.requests_fingerprint) state.requestsFingerprint = base.requests_fingerprint;
+  if (record?.knowledge_gap === true) state.localGapSeen = true;
+  if (record?.knowledge_gap === true) state.fallbackRoute = record.online_fallback;
+  return phase === 'modelscope' ? base : invoke({ ...payload, local_gap_seen: state.localGapSeen });
 };
 
 // The retrieval protocol itself needs to append its decision before it can
 // pass Gate B. This exception is only for the exact workspace control file.
-const isGapRecordUpdate = (toolName, args, cwd) => {
+const isGapRecordUpdate = (toolName, args, cwd, state) => {
   if (!['write', 'edit'].includes(toolName)) return false;
   const file = args.filePath || args.file_path || args.path;
-  return typeof file === 'string' && path.resolve(cwd, file) === path.join(cwd, '.onescience', 'gaps.jsonl');
+  if (typeof file !== 'string') return false;
+  const absolute = path.resolve(cwd, file);
+  if (path.basename(absolute) !== 'gaps.jsonl' || path.basename(path.dirname(absolute)) !== '.onescience') return false;
+  const root = path.dirname(path.dirname(absolute));
+  const relative = path.relative(cwd, root);
+  if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) ||
+      root === skillsDir || root.startsWith(skillsDir + path.sep)) return false;
+  if (state.taskRootBound && root !== state.taskRoot) return false;
+  const existing = fs.existsSync(absolute) ? fs.readFileSync(absolute, 'utf8') : '';
+  let content = args.content;
+  if (toolName === 'edit' && typeof args.oldString === 'string' && typeof args.newString === 'string') {
+    content = args.replaceAll ? existing.replaceAll(args.oldString, args.newString) : existing.replace(args.oldString, args.newString);
+  }
+  if (typeof content !== 'string' || !content.startsWith(existing) || content.length <= existing.length) {
+    throw new Error('[OneSkills] GAP_APPEND_REQUIRED: gaps.jsonl 只能追加完整状态快照，不能覆盖历史。');
+  }
+  const records = content.split('\n').filter((line) => line.trim());
+  let record;
+  try { record = JSON.parse(records[records.length - 1]); } catch (_) {
+    throw new Error('[OneSkills] INVALID_GAP_RECORD: 状态快照必须是完整 JSON。');
+  }
+  // Freeze the first declaration before any action can change true to false or
+  // reclassify a model request as science. The actual write still belongs to the host.
+  checkFallback(state, cwd, 'modelscope', { root, record });
+  state.taskRoot = root;
+  state.taskRootBound = true;
+  return true;
 };
 
 // Detect knowledge_gap=true inside the primitives skill's own result text
@@ -603,7 +628,16 @@ const getSessionState = (sessionID) => {
     state = {
       orchestratorLoaded: false,
       primitivesCalled: false,
-      onlineFallbackCalled: false,
+      sessionId: key,
+      retrievalId: '',
+      taskRoot: null,
+      taskRootBound: false,
+      observedReceipts: {},
+      pendingRetrievals: new Map(),
+      pendingSkills: new Map(),
+      requestsFingerprint: null,
+      localGapSeen: false,
+      fallbackRoute: null,
       recallStartedAt: 0,
       gapPending: false,
       awaitPrimitivesResult: false,
@@ -654,7 +688,7 @@ When OneSkills prompts request actions, substitute OpenCode equivalents:
 - Breakpoint 1: after \`onescience-orchestrator\` is loaded, before \`onescience-primitives\` has been invoked, execution tools (bash / write / edit / apply_patch / task) are blocked. Load primitives first and complete resource recall.
 - Do not read or grep \`onescience-primitives/assets/\` directly. Invoke the \`onescience-primitives\` skill first; only its own retrieval may touch the assets.
 - Breakpoint 2: after calling primitives, before any run / write / calculation, record the retrieval decision by appending a \`gaps.jsonl\` line under \`.onescience/\` with a \`knowledge_gap\` boolean (primitives step 10).
-- If \`knowledge_gap=true\`, first route missing model/dataset knowledge through primitives scripts/modelscope_knowledge.py (OneScience README). A current-recall receipt plus fallback_resolution=resolved and remaining_gaps=[] in gaps.jsonl releases Gate B; search hits alone do not. For other knowledge or remaining gaps, call \`onescience-online-knowledge\` before execution. The literature channel is always lit_search (OpenAlex + Europe PMC + Crossref); the structure/parameter channel is chosen BY DOMAIN, not a fixed COD mandate: materials/crystal->COD, bio/protein/docking->PDB/UniProt/DrugBank, climate/weather->reanalysis datasets (e.g. ERA5), fluid/CFD/plasma->property model libraries; if the domain has no structured reference database, the literature channel alone suffices. Never substitute model memory, default parameters, fabricated data, or hand-rolled curl/wget queries against the authoritative domain endpoints (COD / PDB / OpenAlex / arXiv, ...) for this step — use the skill's scripts, which self-verify results.
+- If \`knowledge_gap=true\`, first route missing model/dataset knowledge through primitives scripts/modelscope_knowledge.py (OneScience README). Use the host session_id/retrieval_id shown in the primitives tool output. First write <task_root>/.onescience/gaps.jsonl to bind the task root (test/ when requested). Follow primitives references/knowledge_fallback_protocol.md: register knowledge_requests; save current observed repository/online receipts and per-request coverage excerpts. A resolved record with no remaining gaps releases Gate B; search hits or skill loading alone do not. For other knowledge or remaining gaps, admit onescience-online-knowledge only after the route check, run its retrieval scripts with --gate-context/--request-id/--session-id/--gap-id, then append actual evidence and coverage. Offline degradation requires real attempt receipts and an explicit degradation_note. The literature channel is always lit_search (OpenAlex + Europe PMC + Crossref); the structure/parameter channel is chosen BY DOMAIN, not a fixed COD mandate: materials/crystal->COD, bio/protein/docking->PDB/UniProt/DrugBank, climate/weather->reanalysis datasets (e.g. ERA5), fluid/CFD/plasma->property model libraries; if the domain has no structured reference database, the literature channel alone suffices. Never substitute model memory, default parameters, fabricated data, or hand-rolled curl/wget queries against the authoritative domain endpoints (COD / PDB / OpenAlex / arXiv, ...) for this step — use the skill's scripts, which self-verify results.
 - Retrieved values must be consumed with provenance: literature facts carry [n] citations, structures carry a domain-appropriate identifier (COD id for crystals, PDB id for proteins, dataset DOI for climate reanalysis), software parameters carry software-doc sources; model-prior fallbacks must be explicitly marked as “⚠ 未经在线核实” and never disguised as a cited source. Before delivering the final answer, run scripts/check_provenance.py (from the onescience-online-knowledge skill) on it: every concrete identifier (DOI / COD id / arXiv id / PDB id / UniProt id) must either appear verbatim in this round's tool-produced evidence (lit_result.json / structure_result.json / param_result.json / readme_result.json / formula-verified CIF; include the README evidence directory with --extra-workdir) or be marked as model prior on the same line; exit code 2 means fix the draft before delivery, and the agent-authored online_knowledge.json does not count as a source (circular).`;
 
   const runsiteGateNote = `**Runsite workbench gate (Gate R, enforced by this plugin):**
@@ -737,26 +771,53 @@ export const OneSkillsPlugin = async ({ client, directory, worktree } = {}) => {
     // lands, and mirror skill-invocation progress (secondary signal; the
     // `before` hook also flips flags because it reliably exposes output.args).
     'tool.execute.after': async (input, output) => {
-      if (input.tool !== 'skill') return;
       const state = getSessionState(input && input.sessionID);
-      const name = extractSkillName(input, output);
+      const callKey = input.callID || '__single__';
+      const pending = state.pendingRetrievals.get(callKey);
+      state.pendingRetrievals.delete(callKey);
+      if (pending) {
+        const body = String(output?.output || output?.text || '');
+        // Capture only receipts emitted by an admitted invocation of the actual
+        // installed script. Rewrites/tampering later invalidate the stored hash.
+        for (const match of body.matchAll(/"(?:receipt_path|onescience_receipt)"\s*:\s*("(?:\\.|[^"\\])*")/g)) {
+          try {
+            const file = path.resolve(state.taskRoot || cwd, JSON.parse(match[1]));
+            const raw = fs.readFileSync(file);
+            const receipt = JSON.parse(raw.toString('utf8'));
+            const rel = path.relative(state.taskRoot || cwd, fs.realpathSync(file));
+            if (rel.startsWith('..') || path.isAbsolute(rel) || receipt.producer !== pending.producer ||
+                receipt.request_id !== state.retrievalId || receipt.session_id !== state.sessionId ||
+                !(Date.parse(receipt.retrieved_at) >= pending.startedAt) ||
+                JSON.stringify(receipt.knowledge_ids) !== JSON.stringify(pending.knowledge_ids) ||
+                (output?.metadata?.exit != null && output.metadata.exit !== 0)) continue;
+            state.observedReceipts[file] = createHash('sha256').update(raw).digest('hex');
+          } catch (_) { /* missing/malformed receipts do not release a gate */ }
+        }
+      }
+      if (input.tool !== 'skill') return;
+      const name = extractSkillName(input, output) || state.pendingSkills.get(callKey) || '';
+      state.pendingSkills.delete(callKey);
       if (isPrimitiveSkill(name)) {
         state.primitivesCalled = true;
         if (state.awaitPrimitivesResult) {
           state.awaitPrimitivesResult = false;
-          if (primitivesReportGap(output) && !state.onlineFallbackCalled) {
+          if (primitivesReportGap(output)) {
             state.gapPending = true;
           }
         }
-      } else if (isOnlineFallbackSkill(name)) {
-        state.onlineFallbackCalled = true;
-        state.gapPending = false;
+        const protocol = `\n[OneSkills retrieval context] session_id=${state.sessionId}; retrieval_id=${state.retrievalId}. ` +
+          '首次用 write 将本轮结论写入 <任务目录>/.onescience/gaps.jsonl 以绑定任务目录；' +
+          '所有后续状态和回执使用相同 ID。用户要求 test/ 时首次写入 test/.onescience/gaps.jsonl。' +
+          'knowledge_gap=true 时登记 knowledge_requests 和 remaining_gaps；模型/数据集先魔搭，在线技能加载不解除 Gate B。';
+        if (typeof output?.output === 'string') output.output += protocol;
+        else if (typeof output?.text === 'string') output.text += protocol;
       }
     },
 
     // Hard gates.
     'tool.execute.before': async (input, output) => {
-      const toolName = String(input.tool || '').toLowerCase();
+      const rawToolName = String(input.tool || '').toLowerCase();
+      const toolName = rawToolName === 'shell' ? 'bash' : rawToolName;
       const args = (output && output.args) || (input && input.args) || {};
       const state = getSessionState(input && input.sessionID);
       // Remember whether this session already went online, and whether the
@@ -773,7 +834,6 @@ export const OneSkillsPlugin = async ({ client, directory, worktree } = {}) => {
           // research task in the same session → require a fresh recall chain.
           if (state.primitivesCalled) {
             state.primitivesCalled = false;
-            state.onlineFallbackCalled = false;
             state.gapPending = false;
             state.runsiteCalled = false;
           }
@@ -781,19 +841,29 @@ export const OneSkillsPlugin = async ({ client, directory, worktree } = {}) => {
           return;
         }
         if (isPrimitiveSkill(name)) {
+          state.pendingSkills.set(input.callID || '__single__', name);
           state.primitivesCalled = true;
-          state.onlineFallbackCalled = false;
           state.gapPending = false;
           state.recallStartedAt = Date.now();
+          state.retrievalId = randomUUID();
+          state.taskRoot = cwd;
+          state.taskRootBound = false;
+          state.observedReceipts = {};
+          state.pendingRetrievals.clear();
+          state.requestsFingerprint = null;
+          state.localGapSeen = false;
+          state.fallbackRoute = null;
           state.awaitPrimitivesResult = true;
           if (!state.orchestratorLoaded) state.orchestratorLoaded = true;
           await note(client, 'info', 'primitives invoked; gate B active for this session');
           return;
         }
         if (isOnlineFallbackSkill(name)) {
-          state.onlineFallbackCalled = true;
-          state.gapPending = false;
-          await note(client, 'info', `online fallback skill invoked (${name}); knowledge-gap gate released`);
+          if (state.orchestratorLoaded && !state.primitivesCalled) {
+            throw new Error('[OneSkills] 请先调用 onescience-primitives 完成本轮资源召回。');
+          }
+          if (state.primitivesCalled) checkFallback(state, cwd, 'online');
+          await note(client, 'info', `online fallback admitted (${name}); execution still requires retrieval receipts`);
           return;
         }
         if (isRunsiteSkill(name)) {
@@ -825,53 +895,28 @@ export const OneSkillsPlugin = async ({ client, directory, worktree } = {}) => {
         );
       }
 
-      // --- Gate B (breakpoint 2): knowledge-gap fallback gate.
-      // Only after primitives has been recalled, and before an online fallback ran.
-      if (state.primitivesCalled && !state.onlineFallbackCalled) {
-        const gapRecord = latestGapRecord(cwd);
-        const fileDecision = gapRecord && gapRecord.knowledge_gap;
-        // Effective gap: file says true, or file missing but the primitives
-        // result itself already reported knowledge_gap=true.
-        const gapOpen = fileDecision === true || (fileDecision === undefined && state.gapPending);
-        const noDecision = fileDecision === undefined && !state.gapPending;
-
-        const repositoryResolved = hasResolvedRepositoryGap(gapRecord, cwd, state.recallStartedAt);
-        const isRetrievalControl = isGapRecordUpdate(toolName, args, cwd) ||
-          (toolName === 'bash' && isModelScopeKnowledgeCommand(args.command));
-        const isExecuteAction = !isRetrievalControl && (
+      // --- Gate B: route admission and execution completion are separate.
+      // There is deliberately no session-wide "online skill called" bypass.
+      if (state.primitivesCalled) {
+        const isRetrievalControl = isGapRecordUpdate(toolName, args, cwd, state);
+        if (isRetrievalControl) return;
+        if (toolName === 'bash' && isRetrievalCommand(args.command)) {
+          const admitted = checkFallback(state, cwd, 'command', {
+            command: String(args.command), command_cwd: args.workdir ? path.resolve(cwd, args.workdir) : cwd,
+          });
+          state.pendingRetrievals.set(input.callID || '__single__', { ...admitted, startedAt: Date.now() });
+          return;
+        }
+        const isExecuteAction = (
           toolName === 'apply_patch' ||
           toolName === 'write' ||
           toolName === 'edit' ||
+          toolName === 'task' ||
           (toolName === 'skill' && isExecuteSkill(name)) ||
           (toolName === 'bash' && (looksWriteOrCompute(args.command) ||
-            // Improvised retrieval bypass while the gap is open.
-            (gapOpen && IMPROVISED_RETRIEVAL_RE.test(String(args.command || ''))))));
-
-        if (isExecuteAction) {
-          if (noDecision) {
-            await note(client, 'warn', `Gate B blocked ${toolName}: no recorded retrieval decision`);
-            throw new Error(
-              '[OneSkills] 已调用 primitives，但没有落盘检索结论，不能进入执行/写文件。' +
-                '请按 primitives step 10 把本轮 retrieval 结果追加到 `.onescience/gaps.jsonl`' +
-                '（含布尔字段 `knowledge_gap`）：本地确有领域实质命中则 `knowledge_gap=false`；' +
-                '若为空或仅命中泛化流程卡，则 `knowledge_gap=true`；模型/数据集说明先走 primitives 的魔搭 README 脚本，剩余缺口调用 `onescience-online-knowledge`。',
-            );
-          }
-          if (gapOpen && !repositoryResolved) {
-            await note(client, 'warn', `Gate B blocked ${toolName}: knowledge_gap=true, online fallback not called`);
-            throw new Error(
-              '[OneSkills] 检测到本地知识缺口（knowledge_gap=true），且尚未调用在线查证兜底。' +
-                '模型/数据集知识应先由 primitives 的 scripts/modelscope_knowledge.py 获取 OneScience 仓库 README；' +
-                '正文覆盖需求后追加本轮 gaps.jsonl（retrieval_id、fallback_resolution=resolved、remaining_gaps=[]、repository_receipts），门禁会核验真实回执与正文 hash。' +
-                '其他知识或剩余缺口调用 skill `onescience-online-knowledge`（文献通道走 lit_search；结构/参数通道按任务领域选权威源）' +
-                '真实联网查证并产出带该领域权威出处（文献 DOI / 结构编号 COD 或 PDB / 气候数据集 DOI / software-doc）的证据后，' +
-                '再继续写脚本、提交作业或回答领域参数。' +
-                '禁止用模型记忆、默认参数或模拟数据替代检索，也禁止自行 curl/wget 查询 COD/PDB/OpenAlex/arXiv 等权威端点——' +
-                '必须使用该技能内带化学式回验等自校验机制的脚本。',
-            );
-          }
-          // fileDecision === false → verified local hit, allow execution.
-        }
+            /\b(?:python\d*(?:\.\d+)?|torchrun|node|accelerate)\b/.test(String(args.command || '')) ||
+            IMPROVISED_RETRIEVAL_RE.test(String(args.command || '')))));
+        if (isExecuteAction) checkFallback(state, cwd, 'execute');
       }
 
       // --- Gate R (runsite workbench gate): remote commercial-software compute
@@ -942,9 +987,8 @@ export const OneSkillsPlugin = async ({ client, directory, worktree } = {}) => {
         }
       }
 
-      // Read-only intents (read/glob/grep/webfetch/todowrite, primitives,
-      // online-knowledge, live-literature, planning skills) fall through and
-      // are always allowed.
+      // Ordinary reads and planning fall through. Online skills/scripts have
+      // already passed their own admission check above.
       return;
     },
   };

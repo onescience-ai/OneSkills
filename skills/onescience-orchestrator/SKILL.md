@@ -82,7 +82,7 @@ orchestrator 不得绕过 `resource_retrieval_request → resource_retrieval_res
 用户目标
 -> [阶段1] 先按 `type=resource` 技能的 description 与当前职责做匹配，再调用匹配的 resource 技能获取 matched_resources（摘要模式）
 -> [阶段1] 基于已召回资源的 matched_resources 识别 intent_profile
--> [阶段1] 领域知识缺口检测（步骤3.6）：读 resource_retrieval_result.knowledge_gap；knowledge_gap=true 时强制走步骤7在线兜底硬路由，不得用泛化剧本假装完成或编造模拟数据
+-> [阶段1] 领域知识缺口检测（步骤3.6）：读 knowledge_gap 与知识类型；模型/数据集先核验魔搭尝试及覆盖，其他知识或剩余缺口才走步骤7在线查证，不得编造模拟数据
 -> [阶段2] 根据 intent_aspects 执行 type=expert 专家召回
 -> [阶段2] 记录专家召回结果（可能命中 0 个专家）
 -> [阶段2] 若命中专家则收集 planner_proposal，未命中则以空召回结果进入 direct_step 判定
@@ -236,6 +236,7 @@ python "<本次安装的 onescience-orchestrator 目录>/scripts/discover_skill_
    c. `matched_resources` 仅由泛化 `workflow_planning_primitive`（或 `legacy_instance: true` 的「文献综述/通用分析/通用建模流程」类卡）构成，无任何与目标 domain 具体研究对象直接相关的领域专属资源或 Task；
    d. 命中资源 domain 与请求目标 domain 不一致，且无该 domain 实质资源。
    - 若 `knowledge_gap=true`：记录 `knowledge_gap_detected` event（保留本地缺失事实），读取 `fallback_resolution`、`remaining_gaps` 和 `online_evidence`。`resolved` 且 `remaining_gaps=[]`、有真实证据 → 设置 `online_fallback_required=false`，消费现有 README/查证证据，不重复检索；`partial|unresolved` 或证据缺失 → 设置 `online_fallback_required=true`，仅补具体剩余缺口。模型/数据集知识应先由 primitives 按其 step 11 调用魔搭 README 脚本，不能因 TC 意图为 task 或命中通用训练卡就跳过具名模型知识。旧结果未提供覆盖字段时，结合证据逐项判断覆盖情况，不仅看 online_evidence 是否非空。
+   - **机判前置条件**：依 [共同兜底门禁协议](../onescience-primitives/references/knowledge_fallback_protocol.md)，交接保留本轮 `session_id/retrieval_id/knowledge_requests`。模型/数据集缺口在进入 online-knowledge/live-literature 前必须有对应实体、类型的魔搭尝试回执，且 `remaining_gaps` 非空；没有则交回 primitives 补第一跳，不能直接创建文献步骤。旧结果缺协议字段时先补齐当前快照，不能据旧回执放行。加载技能不表示查证完成，执行还需真实检索回执和逐项覆盖。
    - **铁律**：泛化 workflow-planning 卡只讲「怎么做研究」的通用流程，**不构成对具体科学问题的领域回答**。仅命中此类卡时，禁止当成「有资源可用」直接进入 direct_step 或专家融合假装完成，禁止编造「模拟检索结果/模拟数据/默认参数/历史案例」充数。
    - 若 `knowledge_gap=false`（full/partial/命中领域专属资源）：正常进入阶段二，不触发在线兜底。
    - **此步骤不可跳过**：`knowledge_gap` 是跨两条路径的本地缺口闸门，在线后是否仍需兜底由覆盖情况决定。已解决的仓库知识不重复检索；有部分证据但仍有缺口时，保留已取得的 content/source，只为剩余知识落检索步骤。不得将 README 声称的模型效果当成本轮训练结果。
@@ -278,6 +279,7 @@ python "<本次安装的 onescience-orchestrator 目录>/scripts/discover_skill_
 **【硬路由兜底 1】可视化步骤强制定向 `onescience-data-analyzer`**：当 a) `visualization_needed=true`、b) `matched_resources` 已含 `type=visualization_primitive`、c) 任务涉及 `.pdb/.cif/.mmcif` 三维渲染或复杂结构可视化，三者**同时满足**时，必须在 Global Plan 创建 `executor_step` 且 `execution_skill=onescience-data-analyzer`，不得用其他 executor 或降级为 `orchestrator_step`。即使步骤 4-6 的能力台账未匹配到 data-analyzer 也必须执行；禁止以"快速产出结果"为由改用本地 Matplotlib 脚本；data-analyzer 返回 blocked 时由其自身降级模块处理，orchestrator 不得自行补做可视化。
 
 **【硬路由兜底 2】本地缺口按知识类型定向兜底**：`knowledge_gap=true` 时先检查 primitives 的覆盖结论。模型/数据集说明按 primitives step 11 优先魔搭 OneScience README；`fallback_resolution=resolved` 且无剩余缺口、有真实文档/查证证据则直接消费，不额外创建文献检索步骤。其他科学知识或 README 未覆盖的 `remaining_gaps`，在 Global Plan 创建 `executor_step`、`execution_skill=onescience-online-knowledge`（文献深度综合内部复用 live-literature），只查缺失部分并合并已有 `repository_docs` 与新证据。不得用泛化流程卡替代。保留来源标注、本地缺口和本地命中凭证；魔搭仅查说明，训练权重和数据下载另走 resource-fetch。
+- **通道顺序门**：`modelscope` 仅可保持或推进为 `modelscope_then_online_knowledge`；纯科学知识独立走 `online_knowledge`。交接使用任务根目录的 gaps/handoff 文件，携带 `remaining_gaps/repository_receipts`；有候选先读 README，无候选/离线接受真实失败回执。不得通过换用 live-literature、直接脚本或 task 委派跳过此前置条件；在线技能调用不会解除 Gate B。
 - **离线友好降级（不得报错、不得停摆、不得伪造）**：online-knowledge 返回 `online_status: offline`（或打印 `[OFFLINE]`）时，记 `online_fallback_unavailable` event（**不是 blocked**），把该步骤标为「离线降级·缺口未填」，继续执行非科学结论类步骤直至跑完；但科学结论类交付在证据未接地时保持 BLOCKED 或诚实 PARTIAL，最终如实标注「本地知识缺口 + 当前离线，在线兜底不可用，相关结论为证据受限的尽力回答」。严禁离线报错退出或伪造检索结果。
 
 **【三通道与证据纪律（要点，全文见 `references/evidence_gates.md`）】**：

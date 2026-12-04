@@ -143,7 +143,7 @@ resource_retrieval_result:
 
 ### 在线兜底证据扩展（online_evidence，A 层门禁锚点）
 
-当 resource 技能（如 `onescience-primitives`）检测到 `knowledge_gap=true` 并触发在线检索兜底（`onescience-live-literature`）时，`resource_retrieval_result` 必须追加 `online_evidence` 扩展段，供 orchestrator 做 A 层 domain_match 门禁：
+当 resource 技能检测到 `knowledge_gap=true` 时，先按缺失知识分类：模型/数据集说明优先魔搭 README，其他知识或剩余缺口交 online-knowledge（文献深读复用 live-literature）。实际触发文献检索时追加下列 `online_evidence`，供 orchestrator 做 A 层 domain_match 门禁：
 
 ```yaml
 resource_retrieval_result:
@@ -186,7 +186,7 @@ resource_retrieval_result:
 
 `online_evidence` 非空不等于需求已经覆盖：resolved 且无剩余缺口、有真实证据才避免重复检索；partial/unresolved 只补剩余知识并保留已有文档。未带覆盖字段的旧结果需逐项判断。README 文档不进入 matched_resources 冒充本地卡，不伪造 DOI、全文等级或 domain_match；其使用规格有仓库出处即可，文献 exact=0 二轮门禁只用于实际调用的文献通道。效果声明不能当成本轮实验证据，结构坐标仍遵守回验约束。
 
-缺口完成行追加 `retrieval_id/fallback_resolution/remaining_gaps/repository_receipts`。Gate B 对 README 方案校验本轮 ID、获取时间、回执身份及正文 hash，不能只凭 search found 放行。具体命令及官方来源见 primitives `references/modelscope_fallback.md`。
+缺口状态快照包含 `session_id/retrieval_id/knowledge_requests/fallback_resolution/remaining_gaps/repository_receipts/online_receipts/coverage`。`remaining_gaps` 使用稳定知识 ID；coverage 逐项指向回执和真实内容摘录。在线通道准入需模型/数据集的本轮魔搭尝试凭证，执行放行另核对真实检索回执及覆盖；不能只凭 search found 或技能加载放行。字段、任务目录绑定与失败降级见 [共同门禁协议](../../onescience-primitives/references/knowledge_fallback_protocol.md)，魔搭命令及官方来源见 primitives `references/modelscope_fallback.md`。
 
 当在线查证走 `onescience-online-knowledge` 时，`online_evidence` 追加 `knowledge_items[]`（统一 schema 见该技能 SKILL.md 第三节），把三类承重知识 + 先验兜底都结构化承载：
 

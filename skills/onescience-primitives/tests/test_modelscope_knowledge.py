@@ -138,6 +138,42 @@ modelscope download --dataset=OneScience/climate
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(output.getvalue())["status"], "unavailable")
 
+    def test_cli_persists_expected_readme_failures_with_identity(self):
+        for status in ("not_found", "auth_required", "unavailable"):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:
+                with patch.object(knowledge, "get_json", side_effect=knowledge.KnowledgeError(status, "expected_failure")):
+                    with contextlib.redirect_stdout(io.StringIO()) as output:
+                        code = knowledge.main(["readme", "--repo-type", "model", "--repo-id", "OneScience/example",
+                                               "--request-id", "recall", "--session-id", "session", "--gap-id", "usage",
+                                               "--output-dir", directory])
+                result = json.loads(output.getvalue())
+                self.assertEqual(code, 0)
+                stored = json.loads(Path(result["receipt_path"]).read_text())
+                self.assertEqual(stored["status"], status)
+                self.assertEqual(stored["operation"], "readme")
+                self.assertEqual(stored["namespace"], "OneScience")
+                self.assertEqual(stored["repo_id"], "OneScience/example")
+                self.assertEqual(stored["session_id"], "session")
+                self.assertEqual(stored["knowledge_ids"], ["usage"])
+                self.assertEqual(Path(result["receipt_path"]).name, "readme_result.json")
+
+    def test_cli_persists_search_failure_and_does_not_receipt_invalid_request(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(knowledge, "get_json", side_effect=knowledge.KnowledgeError("unavailable", "network_error")):
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    code = knowledge.main(["search", "--repo-type", "dataset", "--query", "example",
+                                           "--request-id", "recall", "--output-dir", directory])
+            result = json.loads(output.getvalue())
+            self.assertEqual(code, 0)
+            self.assertEqual(result["query"], "example")
+            self.assertEqual(Path(result["receipt_path"]).name, "search_result.json")
+            self.assertTrue(Path(result["receipt_path"]).exists())
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                code = knowledge.main(["readme", "--repo-type", "model", "--repo-id", "Other/example",
+                                       "--output-dir", directory])
+            self.assertEqual(code, 2)
+            self.assertNotIn("receipt_path", json.loads(output.getvalue()))
+
     def test_restricted_python_uses_managed_transport(self):
         with patch.object(knowledge, "TRANSPORT", "auto"):
             with patch.object(knowledge.urllib.request, "urlopen", side_effect=urllib.error.URLError(PermissionError())):

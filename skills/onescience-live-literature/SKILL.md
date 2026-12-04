@@ -1,6 +1,6 @@
 ---
 name: onescience-live-literature
-description: OneScience 实时文献两级检索推理技能（对齐 Biomni 的 LiteratureSearch/Fetch 工具链），领域无关的通用流程。第一级按相关性实时检索 OpenAlex 拿论文摘要、建全局编号引用池并迭代精炼检索词；第二级对选中的开放获取论文经 Europe PMC/PMC 结构化 API 取全文细节；最终输出分层深度推理答案，References 按正文出现顺序连续编号。触发：任何需要跨论文实时综合推理并带引用列表的问题（物种×性状、通路机制、基因家族、材料体系、药物靶点等）。只产出会话级证据与 harvest 种子清单，不写卡片库。亦可作为 onescience-primitives 本地检索降级到 none/task_only（命中不到可用 Task 知识）时的在线兜底通道被调用；更作为 orchestrator 在步骤 3.6 判定 knowledge_gap=true（本地原语没查到领域实质知识，含空召回 / 仅命中泛化 workflow-planning 流程卡 / domain 不符）时【硬路由兜底】强制调用的在线检索 executor，为无法用本地知识回答的需求补齐带引用的准确完整答案，严禁编造模拟检索结果或模拟数据。
+description: OneScience 实时文献两级检索推理技能（对齐 Biomni 的 LiteratureSearch/Fetch 工具链），领域无关的通用流程。第一级按相关性实时检索 OpenAlex 拿论文摘要、建全局编号引用池并迭代精炼检索词；第二级对选中的开放获取论文经 Europe PMC/PMC 结构化 API 取全文细节；最终输出分层深度推理答案，References 按正文出现顺序连续编号。触发：任何需要跨论文实时综合推理并带引用列表的问题（物种×性状、通路机制、基因家族、材料体系、药物靶点等）。只产出会话级证据与 harvest 种子清单，不写卡片库。可由 onescience-online-knowledge 复用作剩余文献缺口的深度综合；模型/数据集说明须先核验本轮魔搭 OneScience 尝试回执，不能绕过该前置通道。严禁编造模拟检索结果或模拟数据。
 type: executor
 capabilities:
   owns:
@@ -56,6 +56,10 @@ capabilities:
 
 - 本技能负责**在线会话级**文献检索与带引用的深度推理回答：摘要层检索 → 迭代精炼 → 全文层取细节 → 深度综合输出。
 - 不负责：离线知识卡的撰写/晋升/导出（那是 pkp 流水线的职责）。会话结束时只通过 Step 6 的 seeds.json 交接证据。
+
+## 本地缺口兜底的前置条件
+
+由 primitives/orchestrator 调用填补本地知识缺口时，遵循 [共同兜底门禁协议](../onescience-primitives/references/knowledge_fallback_protocol.md)：模型/数据集说明先有本轮魔搭尝试回执，且 `remaining_gaps` 非空。检索使用 online-knowledge 的 `scripts/lit_search.py` 并传 `--gate-context/--request-id/--session-id/--gap-id`，保存真实检索回执；不以加载本技能或临时仿写检索脚本解除 Gate B。下列分解与综合步骤继续适用；独立文献研究不受模型 README 前置要求。
 
 ## 协议（六步，严格按序）
 

@@ -74,12 +74,15 @@ def load():
 
 
 def main():
+    import fallback_guard
     ap = argparse.ArgumentParser()
+    fallback_guard.add_arguments(ap)
     ap.add_argument("--software", required=True, help="VASP / QuantumESPRESSO / CASTEP ...")
     ap.add_argument("--calc", required=True, help="opt / NMR-GIPAW / ... 计算类型")
     ap.add_argument("--workdir", default="./online_kb")
     ap.add_argument("--live", action="store_true", help="实时抓 VASP wiki 核对每个标签（失败自动退静态表）")
     args = ap.parse_args()
+    fallback_guard.begin(args, ap, __file__)
     os.makedirs(args.workdir, exist_ok=True)
 
     db = load()
@@ -134,6 +137,7 @@ def main():
         json.dump(result, f, ensure_ascii=False, indent=2)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     print("\n[saved] %s" % outp)
+    fallback_guard.finish(args, outp, result, __file__)
 
 
 if __name__ == "__main__":

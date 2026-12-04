@@ -1,6 +1,6 @@
 ---
 name: onescience-online-knowledge
-description: OneScience 统一在线查证技能。为任务一次性补齐三类承重知识——①文献（论文题录/摘要/数值/引用）②晶体结构与物质数据（COD 等开放数据库的真实 CIF→晶格参数/空间群/分数坐标）③软件级计算参数（VASP/QE/CASTEP 的 INCAR 标签、截断能、k 点、GIPAW 设置等惯例值）。核心纪律：线上优先，线上确实取不到才允许回退到模型先验，但模型先验必须显式标注「⚠ 未经在线核实」且严禁冒充某篇文献/数据库的出处；结构数据下载后必须用化学式回验、绝不默写坐标；任何一类知识缺失都不构成 blocked 理由（不因缺知识而停摆，而是降级为「带标注的先验」继续跑）。type=executor，作为 primitives 本地召回降到 none/task_only 时的在线兜底通道，以及 orchestrator knowledge_gap=true 时的硬路由在线查证 executor。只产出会话级结构化证据对象与交接种子，不写卡片库。
+description: OneScience 统一在线查证技能。为任务一次性补齐三类承重知识——①文献（论文题录/摘要/数值/引用）②晶体结构与物质数据（COD 等开放数据库的真实 CIF→晶格参数/空间群/分数坐标）③软件级计算参数（VASP/QE/CASTEP 的 INCAR 标签、截断能、k 点、GIPAW 设置等惯例值）。核心纪律：线上优先，线上确实取不到才允许回退到模型先验，但模型先验必须显式标注「⚠ 未经在线核实」且严禁冒充某篇文献/数据库的出处；结构数据下载后必须用化学式回验、绝不默写坐标；任何一类知识缺失都不构成 blocked 理由（不因缺知识而停摆，而是降级为「带标注的先验」继续跑）。type=executor，作为 primitives/orchestrator 的剩余知识在线查证 executor；具名模型/数据集说明须先有本轮魔搭 OneScience 尝试回执，只消费其未覆盖缺口；其他科学知识可直接查证。只产出会话级结构化证据对象与交接种子，不写卡片库。
 type: executor
 capabilities:
   owns:
@@ -61,7 +61,7 @@ capabilities:
 | **③ 软件参数** | ENCUT、k 网格、LCHIMAG/LEPSILON/ICHIBARE、IVDW 等 INCAR 标签 | 软件文档 + 领域惯例（**任何论文都不写这些**） | 🟢 内置带出处的参考表，稳定可得 |
 
 **与其它技能的分工**：
-- `onescience-primitives`：本地资源/知识**召回**（type=resource），命中不到领域实质知识（none/task_only）时降级到本技能。
+- `onescience-primitives`：本地资源/知识**召回**（type=resource），命中不到领域实质知识时先识别缺失知识类型；模型/数据集说明先走魔搭 README，其他知识或魔搭未覆盖部分才交本技能。
 - `onescience-live-literature`：**纯文献**的六步深度综合推理。本通道的文献深读**复用它**（命令块 A/B），本技能只做「快查数值」的轻量文献检索，不重造六步协议。
 - 本技能独有价值 = 把 **② 结构数据库** 和 **③ 软件参数** 这两类「论文里根本没有、模型只能靠记忆默写」的承重知识，改成**真实在线取数 + 强制回验 + 诚实标注**。
 
@@ -147,7 +147,10 @@ capabilities:
 
 ## 五、与 orchestrator / primitives 的衔接
 
-- primitives 本地召回到 `none/task_only` → orchestrator 步骤判定 `knowledge_gap=true` → **硬路由本技能**补在线证据。
+- `knowledge_gap=true` 时先识别缺失知识：模型/数据集说明必须先有本轮魔搭尝试回执且仍有未覆盖项；其他科学知识可直接交本技能。不得把本地无命中直接等价为文献检索。
+- **启动校验**：按 [共同兜底门禁协议](../onescience-primitives/references/knowledge_fallback_protocol.md) 读取任务根目录 gaps/handoff，核对 `session_id/retrieval_id/knowledge_requests/remaining_gaps/repository_receipts`。缺口为空或前置凭证不足时拒绝查证，交回调用方补齐流程；这属于协议纠正，不是联网失败。
+- 在缺口兜底中，三个检索脚本须携带 `--gate-context <任务目录>/.onescience/gaps.jsonl --request-id <retrieval_id> --session-id <session_id> --gap-id <剩余知识ID>`；参数通道同时加 `--live`。脚本复用共同校验器，执行后保存独立 `retrieval_receipt.json`，其 stdout 的 `onescience_receipt` 路径加入 `online_receipts`。加载技能不代表检索完成，不能解除 Gate B。
+- 逐项读取内容并登记 `coverage` 后更新完整状态快照；仍有缺口时保留 `remaining_gaps`。真实尝试后的降级必须显式记录范围与限制，不把先验或离线标成 resolved。
 - 本技能回传 `online_knowledge.json`，其中：
   - `verified_online=true` 的条目 → 下游可直接作为承重参数，引用其 `provenance`。
   - `source_type=model-prior` 的条目 → 下游可继续用（不停摆），但在方案/报告里**必须原样保留 `⚠ 未经在线核实` 标注**，不得升格为「来自文献/数据库」。

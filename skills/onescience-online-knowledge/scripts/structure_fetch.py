@@ -194,13 +194,16 @@ def load_anchors():
 
 
 def main():
+    import fallback_guard
     ap = argparse.ArgumentParser()
+    fallback_guard.add_arguments(ap)
     ap.add_argument("--name")
     ap.add_argument("--formula")
     ap.add_argument("--cod-id", dest="cod_id")
     ap.add_argument("--workdir", default="./online_kb")
     ap.add_argument("--max", type=int, default=15, help="最多回验多少个候选")
     args = ap.parse_args()
+    fallback_guard.begin(args, ap, __file__)
     os.makedirs(args.workdir, exist_ok=True)
 
     # 1) 组织候选编号：显式号 → 在线发现（默认主路）→ 锚点表（仅在线不可达时兜底）
@@ -280,6 +283,7 @@ def main():
         print("[OFFLINE] COD 不可达；structure 通道返回 found=false，未默写坐标。")
     print(json.dumps(result, ensure_ascii=False, indent=2))
     print("\n[saved] %s" % outp)
+    fallback_guard.finish(args, outp, result, __file__)
 
 
 if __name__ == "__main__":

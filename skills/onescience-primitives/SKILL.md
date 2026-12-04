@@ -151,6 +151,7 @@ TC 三层各独占 category：`scenario/`（type=scenario）、`workflow/`（typ
    - **铁律**：泛化 `workflow-planning` 卡只描述「怎么做研究」的通用流程，**不构成对具体科学问题的领域知识回答**。仅命中此类卡一律 `knowledge_gap=true`，不得当成「有资源可用」继续往下走。
 
 10. **缺口记录**：`retrieval_level != full` **或** `knowledge_gap=true` 时，向工作区状态目录 `.onescience/gaps.jsonl`（相对当前工作区根，**不是** `skills/` 内任何路径）**追加**一行 JSON：`{ts, domain, task, retrieval_level, knowledge_gap, request_slots{}, missing_resources[], dangling_edges[], suggested_fill, domain_match_summary{exact, adjacent, cross_domain}, gate_hit, gate_layer}`。只追加、不删改历史。
+    - **本轮身份与门禁交接**：首次记录即携带 `session_id/retrieval_id`；OpenCode 使用技能工具输出附带的宿主 ID。用户限定 `test/` 时首次用宿主 write 写 `test/.onescience/gaps.jsonl`，绑定同一任务根目录。缺口为 true 时登记 `knowledge_requests[{id,kind,entity,question}]`、`remaining_gaps`（未覆盖 ID）、`repository_receipts/online_receipts/coverage`；后续追加完整快照。字段、命令及降级条件统一见 [在线兜底门禁协议](references/knowledge_fallback_protocol.md)。
     - **禁止写进技能树内路径**（`skills/**` 只读；运行期写入会污染知识库、破坏「同一知识库多次运行结果可比」）。`.onescience/` 不存在时先创建（不得为写入修改技能树内任何文件）。
     - `domain_match_summary`：兜底完成后按 step 11 标签统计三档数量；未触发时三档填 0。
     - `gate_hit` ∈ {`domain_mismatch`, `bare_number_reject`, `result_identity_lock`, `validation_rollback`, `complete_downgrade`, null}：本技能只在 A 层命中时填 `domain_mismatch`（cross_domain 文献被当参数来源、或文献兜底后 exact=0）；B/C/D 层由 orchestrator 各自追加（同一 gaps.jsonl 四层共用，便于 A/B 归因）。`gate_layer` ∈ {`A_knowledge`, `B_planning`, `C_execution`, `D_acceptance`}。
@@ -160,9 +161,10 @@ TC 三层各独占 category：`scenario/`（type=scenario）、`workflow/`（typ
     - **模型/数据集优先魔搭**：先读 `references/modelscope_fallback.md`，使用实际技能目录中的 `scripts/modelscope_knowledge.py`，限制 `OneScience` 命名空间，先搜索并语义审核候选，再获取完整 README。模型相关数据集只沿正文明确链接/仓库 ID 提取，不能猜测同名仓库。`intent=provision` 的权重/数据下载仍交 `onescience-resource-fetch`。
     - **核对问题覆盖情况**：读取 README 正文，按本次需求填 `fallback_resolution=resolved|partial|unresolved` 与 `remaining_gaps[]`；有仓库/非空 README 不自动等于 resolved。魔搭证据放 `online_evidence.repository_docs[]`，保留来源、正文和工具回执，不伪装成本地资源卡或论文证据。`knowledge_gap` 仍记录本地缺失，不因联网命中改成 false。
     - **只补剩余缺口**：魔搭正文已完整覆盖请求则返回，不再调用文献兜底；否则把已取得文档与具体 `remaining_gaps` 交 `onescience-online-knowledge`，其他意图直接调用它。未命中/README 缺失/接口失败均如实记录并继续此通道。`online_fallback` 记录 `modelscope|modelscope_then_online_knowledge|online_knowledge`。后续在线查证的文献通道走 lit_search，结构/参数通道按领域选权威源（材料→COD、生化→PDB/UniProt、气候→ERA5 等），保留现有证据纪律。硬约束：
+    - **通道准入与执行验收分离**：模型/数据集缺口在调用 online-knowledge/live-literature 或直接执行在线脚本前，必须存在本轮、对应实体与 repo_type 的魔搭 README 或有效未命中/失败尝试回执。有候选的 search found 不算完成。`modelscope` 仅可保持或推进为 `modelscope_then_online_knowledge`；纯 science 缺口独立走 `online_knowledge`。加载在线技能不代表实际检索；执行放行需本轮工具回执、内容 hash 与逐项覆盖摘录，或真实尝试后的明确降级。详见上述共同门禁协议。
     ① 答案顶部显式标注「⚠ 本地知识缺口（knowledge_gap=true, retrieval_level=<值>），以下为在线仓库文档/查证兜底结果」，按实际来源选择措辞；
     ② 全程遵守在线兜底纪律铁律（原 live-literature 与 online-knowledge 同源）（只引池内论文、数值/极性有出处、abstract-only 降权标注、失败通道显式报告）；
-    ③ 按 step 10 **追加**本轮兜底完成行，记录 `retrieval_id`、`fallback_resolution`、`remaining_gaps`、`repository_receipts`（已读取的 `readme_result.json` 绝对路径）；保留 `knowledge_gap=true`。`suggested_fill` 注明实际兜底通道。回执 request_id 必须与本轮 retrieval_id 一致；写记录可用宿主文件工具，不用 shell 拼接重定向；
+    ③ 按 step 10 **追加**本轮完整状态快照，保留 `session_id/retrieval_id/knowledge_requests`，更新 `fallback_resolution/remaining_gaps/repository_receipts/online_receipts/coverage`；保留 `knowledge_gap=true`。回执包括搜索、README 和预期失败的真实尝试，均与本轮 ID 一致；`suggested_fill` 注明实际通道。用宿主文件工具更新状态，不用 shell 拼接重定向；
     ④ 兜底答案是**补充而非替代**——仍有本地 Task/资源命中时须一并列出本地凭证；
     ⑤ **严禁编造**：不得用泛化剧本假装完成、不得返回「模拟检索结果/模拟数据/默认参数/历史案例」充数；联网通道不可用（离线）时**不得报错、不得中断整个任务**：如实标注「本地知识缺口 + 当前离线，在线兜底不可用」，把缺口作为已知限制交回上层继续任务其余部分（离线不构成 blocked）；
     ⑥ **单一集中通道 + 证据并回召回结果**：本 step 是在线兜底**唯一集中执行点**；仓库文档、引文和接地事实均并入 `online_evidence`。orchestrator 按 `fallback_resolution` 与 `remaining_gaps` 判断是否需补查：resolved 且无剩余缺口时不得重复检索；partial/unresolved 只补缺失部分，不能仅凭 online_evidence 非空就认为完成；
@@ -265,9 +267,14 @@ resource_retrieval_result:
   retrieval_level: <full | partial | task_only | none>     # TC 路径产出；traditional 路径按 step 9b 折算
   knowledge_gap: <true | false>                            # step 9b 跨路径实质命中判定，在线兜底触发的唯一依据
   retrieval_id: <本轮唯一 ID，魔搭脚本 --request-id 与缺口记录共用>
+  session_id: <本轮宿主会话 ID>
+  knowledge_requests: [{id: <稳定ID>, kind: <model|dataset|science>, entity: <目标实体>, question: <具体缺失知识>}]
   online_fallback: <not_triggered | modelscope | modelscope_then_online_knowledge | online_knowledge | live_literature>
   fallback_resolution: <not_applicable | resolved | partial | unresolved> # 本地 gap 不因在线命中清除；resolved 必须确已覆盖全部请求
-  remaining_gaps: [<本次仍未获得证据支持的具体知识需求>]
+  remaining_gaps: [<本次仍未获得证据支持的 knowledge_requests ID>]
+  repository_receipts: [<本轮魔搭搜索/README/失败回执绝对路径>]
+  online_receipts: [<本轮在线查证 retrieval_receipt.json 绝对路径>]
+  coverage: {<已覆盖知识ID>: {receipt_path: <对应回执绝对路径>, excerpt: <真实内容摘录>}}
   online_fallback_status: <online | offline | not_applicable>  # offline=联网失败/限流已优雅降级（不报错不停摆）
   online_evidence:                                         # 按覆盖程度消费，不以非空作为完成条件
     repository_docs:                                      # 仅真实获取的仓库正文；不放入 matched_resources 冒充本地卡

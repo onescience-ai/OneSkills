@@ -262,7 +262,7 @@ def save_result(result, output_dir):
         target = root / "README.md"
         target.write_bytes(result["readme"].encode("utf-8"))
         result["readme_path"] = str(target)
-    receipt = root / ("readme_result.json" if "readme" in result else "search_result.json")
+    receipt = root / ("readme_result.json" if result.get("operation") == "readme" or "readme" in result else "search_result.json")
     result["receipt_path"] = str(receipt)
     receipt.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
@@ -282,6 +282,8 @@ def main(argv=None):
         sub = commands.add_parser(name)
         sub.add_argument("--repo-type", choices=COLLECTIONS, required=True)
         sub.add_argument("--request-id", default=None, help="Unique retrieval_id shared with gaps.jsonl")
+        sub.add_argument("--session-id", default=None, help="OpenCode session identity")
+        sub.add_argument("--gap-id", action="append", default=[], help="Knowledge request ID; repeat for shared evidence")
         sub.add_argument("--timeout", type=positive_int, default=15)
         sub.add_argument("--transport", choices=("auto", "urllib", "curl"), default="auto")
         sub.add_argument("--output-dir", help="Workspace evidence directory; never the skill tree")
@@ -306,15 +308,27 @@ def main(argv=None):
                             max_pages=args.max_pages, limit=args.limit, timeout=args.timeout)
         else:
             result = readme(args.repo_type, args.repo_id, timeout=args.timeout, request_id=request_id)
-        result["request_id"] = request_id
-        if args.output_dir:
-            save_result(result, args.output_dir)
     except KnowledgeError as exc:
         result = {"status": exc.status, "reason": exc.reason, "producer": PRODUCER,
                   "request_id": request_id, "repo_type": args.repo_type, "verified_online": False}
+    result.update(request_id=request_id, session_id=args.session_id, knowledge_ids=args.gap_id,
+                  provider="modelscope", namespace="OneScience", operation=args.command)
+    result.setdefault("retrieved_at", now())
+    if args.command == "readme":
+        result.setdefault("repo_id", args.repo_id)
+        result.setdefault("source_url", "https://www.modelscope.cn/" + COLLECTIONS[args.repo_type] + "/" + args.repo_id)
+    else:
+        result.setdefault("query", args.query)
+        result.setdefault("search_scope", "namespace_metadata" if args.catalog else "repository_names")
+    try:
+        # Expected misses and network/auth failures need durable receipts too.
+        if args.output_dir and result["status"] != "invalid_request":
+            save_result(result, args.output_dir)
+    except KnowledgeError as exc:
+        result.update(status=exc.status, reason=exc.reason, verified_online=False)
     except OSError:
-        result = {"status": "unavailable", "reason": "artifact_write_failed", "producer": PRODUCER,
-                  "request_id": request_id, "repo_type": args.repo_type, "verified_online": False}
+        result.update(status="unavailable", reason="artifact_write_failed", verified_online=False)
+        result.pop("receipt_path", None)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     # Expected misses/auth/network failures are data, so the skill can continue its fallback.
     return 2 if result["status"] == "invalid_request" else 0

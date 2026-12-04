@@ -63,6 +63,8 @@
 - 将 OneSkills 提示词映射到 OpenCode 原生工具
 - 将整个集成保持为当前仓库内的自包含方案
 
+科学任务的知识兜底门禁复用技能内的 Python 校验器，运行此类任务需提供 `python3`（3.9+）。primitives 工具输出会附带本轮会话/召回 ID；首次写入任务目录 `.onescience/gaps.jsonl` 后，插件按该目录读取状态与回执。模型/数据集知识须先有魔搭 OneScience 尝试凭证，在线技能加载本身不解除执行门禁；协议见 [知识兜底门禁](../skills/onescience-primitives/references/knowledge_fallback_protocol.md)。
+
 这意味着在使用该插件时，通常无需再手动向 `opencode.json` 添加 `skills.paths`。
 
 ## 验证

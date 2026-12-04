@@ -861,8 +861,10 @@ def build_top_view(items, top_n, abs_n, abs_chars):
 
 
 def main():
+    import fallback_guard
     global _MAILTO, UNPAYWALL_EMAIL
     ap = argparse.ArgumentParser(description="文献通道：多子查询 + 三源并行 + 相关性门 + 免费全文降级链")
+    fallback_guard.add_arguments(ap)
     ap.add_argument("query")
     ap.add_argument("--max", type=int, default=15, help="每条子查询最多取多少条")
     ap.add_argument("--workdir", default="./online_kb")
@@ -907,6 +909,7 @@ def main():
                          "默认取环境变量 ONESCIENCE_CONTACT_EMAIL。为空时 OpenAlex 走匿名池"
                          "（实测可用），Unpaywall 自动改用中性占位（它只要求参数存在）")
     args = ap.parse_args()
+    fallback_guard.begin(args, ap, __file__)
     _MAILTO = args.mailto or DEFAULT_MAILTO
     # --mailto 显式传参时 Unpaywall 侧要同步跟上：help 里承诺了它是"OpenAlex 身份 + Unpaywall 必需参数"
     # 两处，若只在 import 期算一次，CLI 传邮箱就会只作用于 OpenAlex、Unpaywall 仍是占位，前后不自洽。
@@ -1156,6 +1159,7 @@ def main():
         if result.get(k):
             print("\n[!] %s" % result[k])
     print("\n[saved] %s" % outp)
+    fallback_guard.finish(args, outp, result, __file__)
 
 
 if __name__ == "__main__":
