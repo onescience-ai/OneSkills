@@ -15,7 +15,8 @@
  *        allowed until the retrieval decision is recorded
  *        (`.onescience/gaps.jsonl`, `knowledge_gap` boolean) or observed in
  *        the primitives result. If the gap is true, the model must first
- *        invoke `onescience-online-knowledge` (unified online verification:
+ *        resolve model/dataset knowledge with verified OneScience README
+ *        receipts, or invoke `onescience-online-knowledge` (online verification:
  *        literature + crystal structure via COD + software parameters).
  *        `onescience-live-literature` still counts as a literature-only
  *        release for backward compatibility. Gate B also blocks hand-rolled
@@ -50,6 +51,7 @@
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
+import { createHash } from 'crypto';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -483,8 +485,8 @@ const looksWriteOrCompute = (cmd) => {
 };
 
 // Read the freshest knowledge_gap decision the primitives skill recorded.
-// Returns: undefined (no decision), true (gap open), false (local hit verified).
-const latestGapDecision = (cwd) => {
+// Returns the latest record with a boolean knowledge_gap, or undefined.
+const latestGapRecord = (cwd) => {
   const p = path.join(cwd, '.onescience', 'gaps.jsonl');
   if (!fs.existsSync(p)) return undefined;
   try {
@@ -492,7 +494,7 @@ const latestGapDecision = (cwd) => {
     for (let i = lines.length - 1; i >= 0; i--) {
       try {
         const o = JSON.parse(lines[i]);
-        if (typeof o.knowledge_gap === 'boolean') return o.knowledge_gap;
+        if (typeof o.knowledge_gap === 'boolean') return o;
       } catch (_) {
         /* skip malformed line, keep scanning upward */
       }
@@ -501,6 +503,54 @@ const latestGapDecision = (cwd) => {
     /* ignore read errors */
   }
   return undefined;
+};
+
+// A semantic coverage decision must be backed by this recall's actual README
+// receipt and unchanged content. Search hits and old/partial receipts cannot
+// release the gap gate. Knowledge_gap continues to describe the local miss.
+const hasResolvedRepositoryGap = (record, cwd, recallStartedAt) => {
+  if (!record || record.knowledge_gap !== true || record.fallback_resolution !== 'resolved' ||
+      !Array.isArray(record.remaining_gaps) || record.remaining_gaps.length ||
+      !record.retrieval_id || !Array.isArray(record.repository_receipts) ||
+      !record.repository_receipts.length || !recallStartedAt ||
+      !(Date.parse(record.ts) >= recallStartedAt)) return false;
+  try {
+    return record.repository_receipts.every((file) => {
+      if (typeof file !== 'string') return false;
+      const receipt = JSON.parse(fs.readFileSync(path.resolve(cwd, file), 'utf8'));
+      const collection = { model: 'models', dataset: 'datasets' }[receipt.repo_type];
+      if (receipt.producer !== 'onescience-primitives/modelscope_knowledge.py' ||
+          receipt.status !== 'found' || receipt.provider !== 'modelscope' ||
+          receipt.verified_online !== true || receipt.request_id !== record.retrieval_id ||
+          !/^OneScience\/[\p{L}\p{N}_\p{M}.-]+$/u.test(receipt.repo_id || '') || !collection ||
+          ['.', '..'].includes(receipt.repo_id.split('/')[1]) ||
+          receipt.source_url !== `https://www.modelscope.cn/${collection}/${receipt.repo_id}` ||
+          !(Date.parse(receipt.retrieved_at) >= recallStartedAt) ||
+          typeof receipt.readme !== 'string' || !receipt.readme.trim() ||
+          typeof receipt.readme_path !== 'string') return false;
+      const digest = createHash('sha256').update(receipt.readme, 'utf8').digest('hex');
+      return digest === receipt.readme_sha256 &&
+        createHash('sha256').update(fs.readFileSync(path.resolve(cwd, receipt.readme_path))).digest('hex') === digest;
+    });
+  } catch (_) {
+    return false;
+  }
+};
+
+// Permit the skill's read-only retrieval while the gap is open, including its
+// own evidence writes. Shell composition remains subject to the normal gates.
+const isModelScopeKnowledgeCommand = (command) => {
+  const s = String(command || '');
+  if (/[;&|<>\n\r`$]/.test(s)) return false;
+  return /^\s*(?:python(?:3(?:\.\d+)?)?)\s+(?:"[^"\n]*onescience-primitives[\\/]scripts[\\/]modelscope_knowledge\.py"|'[^'\n]*onescience-primitives[\\/]scripts[\\/]modelscope_knowledge\.py'|[^\s"']*onescience-primitives[\\/]scripts[\\/]modelscope_knowledge\.py)\s+(?:search|readme)\s/.test(s);
+};
+
+// The retrieval protocol itself needs to append its decision before it can
+// pass Gate B. This exception is only for the exact workspace control file.
+const isGapRecordUpdate = (toolName, args, cwd) => {
+  if (!['write', 'edit'].includes(toolName)) return false;
+  const file = args.filePath || args.file_path || args.path;
+  return typeof file === 'string' && path.resolve(cwd, file) === path.join(cwd, '.onescience', 'gaps.jsonl');
 };
 
 // Detect knowledge_gap=true inside the primitives skill's own result text
@@ -538,7 +588,7 @@ const PROV_GATE_NOTE = [
   '[oneskills] PROVENANCE GATE - before delivering the final answer, run:',
   '  python skills/onescience-online-knowledge/scripts/check_provenance.py --answer <draft.md> --workdir <online dir>',
   'Every concrete identifier (DOI / COD / arXiv / PDB / UniProt id) must appear verbatim in tool-produced',
-  'evidence (lit_result.json / structure_result.json / param_result.json / formula-verified CIF), or be',
+  'evidence (lit_result.json / structure_result.json / param_result.json / readme_result.json / formula-verified CIF; include the README evidence directory with --extra-workdir), or be',
   'marked as a model prior on the same line. Exit code 2 means fix the draft before delivery, and the',
   'agent-authored online_knowledge.json does not count as a source (circular).',
   'Never present an identifier that cannot be traced to a retrieval receipt.',
@@ -554,6 +604,7 @@ const getSessionState = (sessionID) => {
       orchestratorLoaded: false,
       primitivesCalled: false,
       onlineFallbackCalled: false,
+      recallStartedAt: 0,
       gapPending: false,
       awaitPrimitivesResult: false,
       runsiteCalled: false,
@@ -603,8 +654,8 @@ When OneSkills prompts request actions, substitute OpenCode equivalents:
 - Breakpoint 1: after \`onescience-orchestrator\` is loaded, before \`onescience-primitives\` has been invoked, execution tools (bash / write / edit / apply_patch / task) are blocked. Load primitives first and complete resource recall.
 - Do not read or grep \`onescience-primitives/assets/\` directly. Invoke the \`onescience-primitives\` skill first; only its own retrieval may touch the assets.
 - Breakpoint 2: after calling primitives, before any run / write / calculation, record the retrieval decision by appending a \`gaps.jsonl\` line under \`.onescience/\` with a \`knowledge_gap\` boolean (primitives step 10).
-- If \`knowledge_gap=true\` (no domain-specific local hit), you MUST call \`onescience-online-knowledge\` to retrieve verified, cited evidence before writing scripts, submitting jobs, or answering domain parameters. The literature channel is always lit_search (OpenAlex + Europe PMC + Crossref); the structure/parameter channel is chosen BY DOMAIN, not a fixed COD mandate: materials/crystal->COD, bio/protein/docking->PDB/UniProt/DrugBank, climate/weather->reanalysis datasets (e.g. ERA5), fluid/CFD/plasma->property model libraries; if the domain has no structured reference database, the literature channel alone suffices. Never substitute model memory, default parameters, fabricated data, or hand-rolled curl/wget queries against the authoritative domain endpoints (COD / PDB / OpenAlex / arXiv, ...) for this step — use the skill's scripts, which self-verify results.
-- Retrieved values must be consumed with provenance: literature facts carry [n] citations, structures carry a domain-appropriate identifier (COD id for crystals, PDB id for proteins, dataset DOI for climate reanalysis), software parameters carry software-doc sources; model-prior fallbacks must be explicitly marked as “⚠ 未经在线核实” and never disguised as a cited source. Before delivering the final answer, run scripts/check_provenance.py (from the onescience-online-knowledge skill) on it: every concrete identifier (DOI / COD id / arXiv id / PDB id / UniProt id) must either appear verbatim in this round's tool-produced evidence (lit_result.json / structure_result.json / param_result.json / formula-verified CIF) or be marked as model prior on the same line; exit code 2 means fix the draft before delivery, and the agent-authored online_knowledge.json does not count as a source (circular).`;
+- If \`knowledge_gap=true\`, first route missing model/dataset knowledge through primitives scripts/modelscope_knowledge.py (OneScience README). A current-recall receipt plus fallback_resolution=resolved and remaining_gaps=[] in gaps.jsonl releases Gate B; search hits alone do not. For other knowledge or remaining gaps, call \`onescience-online-knowledge\` before execution. The literature channel is always lit_search (OpenAlex + Europe PMC + Crossref); the structure/parameter channel is chosen BY DOMAIN, not a fixed COD mandate: materials/crystal->COD, bio/protein/docking->PDB/UniProt/DrugBank, climate/weather->reanalysis datasets (e.g. ERA5), fluid/CFD/plasma->property model libraries; if the domain has no structured reference database, the literature channel alone suffices. Never substitute model memory, default parameters, fabricated data, or hand-rolled curl/wget queries against the authoritative domain endpoints (COD / PDB / OpenAlex / arXiv, ...) for this step — use the skill's scripts, which self-verify results.
+- Retrieved values must be consumed with provenance: literature facts carry [n] citations, structures carry a domain-appropriate identifier (COD id for crystals, PDB id for proteins, dataset DOI for climate reanalysis), software parameters carry software-doc sources; model-prior fallbacks must be explicitly marked as “⚠ 未经在线核实” and never disguised as a cited source. Before delivering the final answer, run scripts/check_provenance.py (from the onescience-online-knowledge skill) on it: every concrete identifier (DOI / COD id / arXiv id / PDB id / UniProt id) must either appear verbatim in this round's tool-produced evidence (lit_result.json / structure_result.json / param_result.json / readme_result.json / formula-verified CIF; include the README evidence directory with --extra-workdir) or be marked as model prior on the same line; exit code 2 means fix the draft before delivery, and the agent-authored online_knowledge.json does not count as a source (circular).`;
 
   const runsiteGateNote = `**Runsite workbench gate (Gate R, enforced by this plugin):**
 - When \`~/.ssh/config\` declares 2 or more platform SSH connections, any remote commercial-software compute — handing off to \`onescience-runtime\` or \`onescience-mlmd-campaign-orchestrator\`, or running \`sbatch\`/\`srun\`/\`ssh\`/\`scp\`/\`rsync\` — is blocked until \`onescience-runsite\` has been invoked for this task.
@@ -731,6 +782,9 @@ export const OneSkillsPlugin = async ({ client, directory, worktree } = {}) => {
         }
         if (isPrimitiveSkill(name)) {
           state.primitivesCalled = true;
+          state.onlineFallbackCalled = false;
+          state.gapPending = false;
+          state.recallStartedAt = Date.now();
           state.awaitPrimitivesResult = true;
           if (!state.orchestratorLoaded) state.orchestratorLoaded = true;
           await note(client, 'info', 'primitives invoked; gate B active for this session');
@@ -774,20 +828,24 @@ export const OneSkillsPlugin = async ({ client, directory, worktree } = {}) => {
       // --- Gate B (breakpoint 2): knowledge-gap fallback gate.
       // Only after primitives has been recalled, and before an online fallback ran.
       if (state.primitivesCalled && !state.onlineFallbackCalled) {
-        const fileDecision = latestGapDecision(cwd);
+        const gapRecord = latestGapRecord(cwd);
+        const fileDecision = gapRecord && gapRecord.knowledge_gap;
         // Effective gap: file says true, or file missing but the primitives
         // result itself already reported knowledge_gap=true.
         const gapOpen = fileDecision === true || (fileDecision === undefined && state.gapPending);
         const noDecision = fileDecision === undefined && !state.gapPending;
 
-        const isExecuteAction =
+        const repositoryResolved = hasResolvedRepositoryGap(gapRecord, cwd, state.recallStartedAt);
+        const isRetrievalControl = isGapRecordUpdate(toolName, args, cwd) ||
+          (toolName === 'bash' && isModelScopeKnowledgeCommand(args.command));
+        const isExecuteAction = !isRetrievalControl && (
           toolName === 'apply_patch' ||
           toolName === 'write' ||
           toolName === 'edit' ||
           (toolName === 'skill' && isExecuteSkill(name)) ||
           (toolName === 'bash' && (looksWriteOrCompute(args.command) ||
             // Improvised retrieval bypass while the gap is open.
-            (gapOpen && IMPROVISED_RETRIEVAL_RE.test(String(args.command || '')))));
+            (gapOpen && IMPROVISED_RETRIEVAL_RE.test(String(args.command || ''))))));
 
         if (isExecuteAction) {
           if (noDecision) {
@@ -796,14 +854,16 @@ export const OneSkillsPlugin = async ({ client, directory, worktree } = {}) => {
               '[OneSkills] 已调用 primitives，但没有落盘检索结论，不能进入执行/写文件。' +
                 '请按 primitives step 10 把本轮 retrieval 结果追加到 `.onescience/gaps.jsonl`' +
                 '（含布尔字段 `knowledge_gap`）：本地确有领域实质命中则 `knowledge_gap=false`；' +
-                '若为空或仅命中泛化流程卡，则 `knowledge_gap=true` 并必须先调用 `onescience-online-knowledge`。',
+                '若为空或仅命中泛化流程卡，则 `knowledge_gap=true`；模型/数据集说明先走 primitives 的魔搭 README 脚本，剩余缺口调用 `onescience-online-knowledge`。',
             );
           }
-          if (gapOpen) {
+          if (gapOpen && !repositoryResolved) {
             await note(client, 'warn', `Gate B blocked ${toolName}: knowledge_gap=true, online fallback not called`);
             throw new Error(
               '[OneSkills] 检测到本地知识缺口（knowledge_gap=true），且尚未调用在线查证兜底。' +
-                '必须先调用 skill `onescience-online-knowledge`（文献通道走 lit_search；结构/参数通道按任务领域选权威源，而非一律 COD：材料/晶体→COD、生化/蛋白/分子对接→PDB/UniProt/DrugBank、气候/天气→再分析观测数据集(如 ERA5)、流体/CFD/等离子→物性模型库；若该领域没有对应结构化参考库，仅走文献通道即可）' +
+                '模型/数据集知识应先由 primitives 的 scripts/modelscope_knowledge.py 获取 OneScience 仓库 README；' +
+                '正文覆盖需求后追加本轮 gaps.jsonl（retrieval_id、fallback_resolution=resolved、remaining_gaps=[]、repository_receipts），门禁会核验真实回执与正文 hash。' +
+                '其他知识或剩余缺口调用 skill `onescience-online-knowledge`（文献通道走 lit_search；结构/参数通道按任务领域选权威源）' +
                 '真实联网查证并产出带该领域权威出处（文献 DOI / 结构编号 COD 或 PDB / 气候数据集 DOI / software-doc）的证据后，' +
                 '再继续写脚本、提交作业或回答领域参数。' +
                 '禁止用模型记忆、默认参数或模拟数据替代检索，也禁止自行 curl/wget 查询 COD/PDB/OpenAlex/arXiv 等权威端点——' +

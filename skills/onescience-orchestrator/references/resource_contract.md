@@ -155,8 +155,38 @@ resource_retrieval_result:
 ```
 
 - 每条 `citations` 必须带 `domain_match ∈ {exact, adjacent, cross_domain}`；orchestrator 消费 `online_evidence` 时，`domain_match=cross_domain` 的文献只能作方法学参考，不得作为本次任务的参数/阈值/几何/工况来源。
-- `domain_match_summary.exact=0` 时，orchestrator 必须要求 resource 技能触发第二轮更精准的场景锚词检索，仍为 0 则记 `gate_hit=domain_mismatch` 到 `.onescience/gaps.jsonl`，并将依赖该证据的参数降级为 `literature_candidate` 或 `pending_user_confirmation`（见 planner_contract.md B 层门禁）。
+- 实际走文献通道且 `domain_match_summary.exact=0` 时，orchestrator 必须要求 resource 技能触发第二轮更精准的场景锚词检索，仍为 0 则记 `gate_hit=domain_mismatch` 到 `.onescience/gaps.jsonl`，并将依赖该证据的参数降级为 `literature_candidate` 或 `pending_user_confirmation`（见 planner_contract.md B 层门禁）。
 - 字段级定义以 `onescience-primitives` / `onescience-live-literature` 各自 SKILL.md 为准；本段仅为 orchestrator 侧消费锚点。
+
+### 仓库 README 证据与覆盖状态
+
+本地缺口中涉及模型/数据集说明时，primitives 优先通过魔搭官方 OpenAPI 获取 OneScience README，新增：
+
+```yaml
+resource_retrieval_result:
+  knowledge_gap: true                    # 保留本地缺失事实
+  retrieval_id: <本轮唯一 ID>
+  online_fallback: modelscope            # 还可为 modelscope_then_online_knowledge
+  fallback_resolution: resolved         # not_applicable | resolved | partial | unresolved
+  remaining_gaps: []                     # partial/unresolved 时列出具体未支持的知识
+  online_evidence:
+    repository_docs:
+      - provider: modelscope
+        repo_type: model                # model | dataset，与 task_intent 分开
+        repo_id: OneScience/<name>
+        source_url: <canonical 仓库地址>
+        retrieved_at: <UTC 时间>
+        verified_online: true
+        evidence_level: repository-readme
+        readme_sha256: <正文 hash>
+        receipt_path: <本轮 readme_result.json 绝对路径>
+        readme_path: <README.md 绝对路径，仅溯源>
+        content: <按请求组织的真实正文/摘要，上层通过 content 消费>
+```
+
+`online_evidence` 非空不等于需求已经覆盖：resolved 且无剩余缺口、有真实证据才避免重复检索；partial/unresolved 只补剩余知识并保留已有文档。未带覆盖字段的旧结果需逐项判断。README 文档不进入 matched_resources 冒充本地卡，不伪造 DOI、全文等级或 domain_match；其使用规格有仓库出处即可，文献 exact=0 二轮门禁只用于实际调用的文献通道。效果声明不能当成本轮实验证据，结构坐标仍遵守回验约束。
+
+缺口完成行追加 `retrieval_id/fallback_resolution/remaining_gaps/repository_receipts`。Gate B 对 README 方案校验本轮 ID、获取时间、回执身份及正文 hash，不能只凭 search found 放行。具体命令及官方来源见 primitives `references/modelscope_fallback.md`。
 
 当在线查证走 `onescience-online-knowledge` 时，`online_evidence` 追加 `knowledge_items[]`（统一 schema 见该技能 SKILL.md 第三节），把三类承重知识 + 先验兜底都结构化承载：
 

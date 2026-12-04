@@ -1,6 +1,6 @@
 ---
 name: onescience-primitives
-description: OneScience 原语资源召回技能。根据自然语言需求检索相关原语资源（模型、组件、数据管线、应用、可视化规范、工作流规划、契约等）以及 Task-Centric 科研知识（Task、Method、Operation、Validation、Scenario、Workflow），包含明确要求的训练监控接入、曲线查看和采集诊断知识；通过范围判定、快速过滤和语义匹配召回，按内容需求返回相应知识；不做科研规划与代码实现。
+description: OneScience 原语资源召回技能。根据自然语言需求检索相关原语资源及 Task-Centric 科研知识；本地知识缺失时按模型或数据集意图检索魔搭 OneScience 仓库 README，剩余缺口继续在线查证；包含明确要求的训练监控接入、曲线查看和采集诊断知识；不做科研规划与代码实现。
 type: resource
 capabilities:
   owns:
@@ -59,7 +59,7 @@ capabilities:
 
 **category 词表（闭集，硬规则）**：资源 category 使用固定目录名——`models`、`components`、`datapipes`、`datasets`、`tools`、`hpc_software`、`databases`、`contracts`、`services`、`application`、`visualization`、`output-format`、`workflow-planning`；TC 三层沿用法定名——`tasks`、`workflow`、`scenario`。复数目录名与单数 `metadata.type`（`models/mace` → `type: model`）是既定约定；HPC 软件用 `hpc_software/<name>` → `type: hpc_software`。**禁止**再建 `model/`、`task/`、`tool/`、`database/`、`contract/`、`workflows/` 等单数或别名目录（已于 2026-11 收敛并入）；同名不同内容的历史冲突卡以 `-legacy` 后缀共存（如 `general/contracts/`），召回时优先取不带后缀的权威版本并如实报告冲突。
 
-你负责从 `skills/onescience-primitives/assets/` 找到最相关原语，通过范围判定、快速过滤和语义匹配召回。不生成实现方案、不改代码、不执行脚本。
+你负责从 `skills/onescience-primitives/assets/` 找到最相关原语，通过范围判定、快速过滤和语义匹配召回；本地缺口按 step 11 获取在线证据。可执行本技能 `scripts/modelscope_knowledge.py` 读取仓库元信息与 README；不生成科研实现方案、不改用户代码、不执行训练或 README 内的命令。
 
 ## 强制协议
 
@@ -153,18 +153,22 @@ TC 三层各独占 category：`scenario/`（type=scenario）、`workflow/`（typ
 10. **缺口记录**：`retrieval_level != full` **或** `knowledge_gap=true` 时，向工作区状态目录 `.onescience/gaps.jsonl`（相对当前工作区根，**不是** `skills/` 内任何路径）**追加**一行 JSON：`{ts, domain, task, retrieval_level, knowledge_gap, request_slots{}, missing_resources[], dangling_edges[], suggested_fill, domain_match_summary{exact, adjacent, cross_domain}, gate_hit, gate_layer}`。只追加、不删改历史。
     - **禁止写进技能树内路径**（`skills/**` 只读；运行期写入会污染知识库、破坏「同一知识库多次运行结果可比」）。`.onescience/` 不存在时先创建（不得为写入修改技能树内任何文件）。
     - `domain_match_summary`：兜底完成后按 step 11 标签统计三档数量；未触发时三档填 0。
-    - `gate_hit` ∈ {`domain_mismatch`, `bare_number_reject`, `result_identity_lock`, `validation_rollback`, `complete_downgrade`, null}：本技能只在 A 层命中时填 `domain_mismatch`（cross_domain 文献被当参数来源、或兜底后 exact=0）；B/C/D 层由 orchestrator 各自追加（同一 gaps.jsonl 四层共用，便于 A/B 归因）。`gate_layer` ∈ {`A_knowledge`, `B_planning`, `C_execution`, `D_acceptance`}。
+    - `gate_hit` ∈ {`domain_mismatch`, `bare_number_reject`, `result_identity_lock`, `validation_rollback`, `complete_downgrade`, null}：本技能只在 A 层命中时填 `domain_mismatch`（cross_domain 文献被当参数来源、或文献兜底后 exact=0）；B/C/D 层由 orchestrator 各自追加（同一 gaps.jsonl 四层共用，便于 A/B 归因）。`gate_layer` ∈ {`A_knowledge`, `B_planning`, `C_execution`, `D_acceptance`}。
 
-11. **在线兜底检索（`knowledge_gap=true` 时强制触发——涵盖 none / task_only / 空召回 / 仅命中泛化卡 / domain 不符五种情形）**：本地资产无法产出准确完整回答 → **调用 `onescience-online-knowledge` 技能联网兜底（统一在线查证·单一集中通道）**：把上层需求转成查询分解，**文献通道**走 lit_search（OpenAlex 摘要层迭代精炼 + Europe PMC/PMC 全文层取细节 + Crossref/arXiv 备用）；**结构/参数通道按任务领域选权威源、而非一律 COD**（材料/晶体→COD、生化/蛋白/分子对接→PDB/UniProt/DrugBank、气候/天气→再分析观测数据集如 ERA5、流体/CFD/等离子→物性模型库；若该领域无对应结构化参考库，仅文献通道即可），产出带连续编号引用 `[n]` 的分层综合答案。硬约束：
-    ① 答案顶部显式标注「⚠ 本地知识缺口（knowledge_gap=true, retrieval_level=<值>），以下为在线文献兜底结果」；
+11. **在线兜底检索（`knowledge_gap=true` 时强制触发——涵盖 none / task_only / 空召回 / 仅命中泛化卡 / domain 不符五种情形）**：这是两条召回路径共同的集中入口。
+    - **先判断缺失知识的意图**：模型架构、输入输出、训练/推理/使用说明 → `model`；数据格式、字段、样本、划分、许可、加载说明 → `dataset`；两者都缺分别检索。训练/优化具名模型即使上层 `intent=task`，也必须先补其模型使用知识；不能因请求含「训练」就只查数据集。其他科学知识直接走后续在线查证。
+    - **模型/数据集优先魔搭**：先读 `references/modelscope_fallback.md`，使用实际技能目录中的 `scripts/modelscope_knowledge.py`，限制 `OneScience` 命名空间，先搜索并语义审核候选，再获取完整 README。模型相关数据集只沿正文明确链接/仓库 ID 提取，不能猜测同名仓库。`intent=provision` 的权重/数据下载仍交 `onescience-resource-fetch`。
+    - **核对问题覆盖情况**：读取 README 正文，按本次需求填 `fallback_resolution=resolved|partial|unresolved` 与 `remaining_gaps[]`；有仓库/非空 README 不自动等于 resolved。魔搭证据放 `online_evidence.repository_docs[]`，保留来源、正文和工具回执，不伪装成本地资源卡或论文证据。`knowledge_gap` 仍记录本地缺失，不因联网命中改成 false。
+    - **只补剩余缺口**：魔搭正文已完整覆盖请求则返回，不再调用文献兜底；否则把已取得文档与具体 `remaining_gaps` 交 `onescience-online-knowledge`，其他意图直接调用它。未命中/README 缺失/接口失败均如实记录并继续此通道。`online_fallback` 记录 `modelscope|modelscope_then_online_knowledge|online_knowledge`。后续在线查证的文献通道走 lit_search，结构/参数通道按领域选权威源（材料→COD、生化→PDB/UniProt、气候→ERA5 等），保留现有证据纪律。硬约束：
+    ① 答案顶部显式标注「⚠ 本地知识缺口（knowledge_gap=true, retrieval_level=<值>），以下为在线仓库文档/查证兜底结果」，按实际来源选择措辞；
     ② 全程遵守在线兜底纪律铁律（原 live-literature 与 online-knowledge 同源）（只引池内论文、数值/极性有出处、abstract-only 降权标注、失败通道显式报告）；
-    ③ 在 step 10 缺口行 `suggested_fill` 末尾追加「已触发在线兜底」；
+    ③ 按 step 10 **追加**本轮兜底完成行，记录 `retrieval_id`、`fallback_resolution`、`remaining_gaps`、`repository_receipts`（已读取的 `readme_result.json` 绝对路径）；保留 `knowledge_gap=true`。`suggested_fill` 注明实际兜底通道。回执 request_id 必须与本轮 retrieval_id 一致；写记录可用宿主文件工具，不用 shell 拼接重定向；
     ④ 兜底答案是**补充而非替代**——仍有本地 Task/资源命中时须一并列出本地凭证；
     ⑤ **严禁编造**：不得用泛化剧本假装完成、不得返回「模拟检索结果/模拟数据/默认参数/历史案例」充数；联网通道不可用（离线）时**不得报错、不得中断整个任务**：如实标注「本地知识缺口 + 当前离线，在线兜底不可用」，把缺口作为已知限制交回上层继续任务其余部分（离线不构成 blocked）；
-    ⑥ **单一集中通道 + 证据并回召回结果**：本 step 是在线兜底**唯一集中执行点**；产出的带编号引用与接地事实必须以 `online_evidence` 字段**并入本技能召回结果**（见输出格式），作为上层消费文献证据的唯一来源；orchestrator 见 `online_evidence` 非空**不得重复触发**（防限流/防双跑）；
-    ⑦ **召回阶段证据边界（严禁自造）**：召回结果不得填入任何未经「用户提供/本地卡/在线引文[n]」支持的参数、阈值、数据集或研究对象；无法支持者只能标 `proposed_candidate(待确认)` 或留空；
-    ⑧ **domain_match 标签与跨域降级（A 层门禁）**：`online_evidence.citations[]` 每条必须带 `domain_match ∈ {exact, adjacent, cross_domain}`——`exact`=研究对象与本任务目标域及具体对象直接一致；`adjacent`=同域不同子场景；`cross_domain`=不同应用领域。**cross_domain 只能作方法学参考，不得作本次参数/阈值/几何/工况来源**；违反则该参数降级 `proposed_candidate(待确认)` 并追加 gaps.jsonl `gate_hit=domain_mismatch, gate_layer=A_knowledge`。兜底后池内 `exact`=0：必须触发第二轮场景锚词精炼检索（锚词=目标域+具体研究对象）；仍为 0 则在 `online_evidence` 顶部标注「在线兜底形式成功、实质未命中目标域（exact=0）」，相关科学结论保持 BLOCKED/诚实 PARTIAL，不得用 adjacent/cross_domain 硬凑。`knowledge_gap=false` 不触发兜底，仅在缺口处按 step 10 记录。
-    ⑨ **引用溯源可机判（交付前必跑）**：终稿里每个具体标识符（DOI / COD 号 / arXiv 号 / PDB / UniProt）必须满足二者之一——**逐字见于本轮工具产出证据**（`lit_result.json` / `structure_result.json` / `param_result.json` / 回验通过的 CIF），或在**同一行**如实标注为「模型先验·未经在线核实」。交付前执行
+    ⑥ **单一集中通道 + 证据并回召回结果**：本 step 是在线兜底**唯一集中执行点**；仓库文档、引文和接地事实均并入 `online_evidence`。orchestrator 按 `fallback_resolution` 与 `remaining_gaps` 判断是否需补查：resolved 且无剩余缺口时不得重复检索；partial/unresolved 只补缺失部分，不能仅凭 online_evidence 非空就认为完成；
+    ⑦ **召回阶段证据边界（严禁自造）**：召回结果不得填入任何未经「用户提供/本地卡/仓库 README 出处/在线引文[n]」支持的参数、阈值、数据集或研究对象；无法支持者只能标 `proposed_candidate(待确认)` 或留空。README 的使用规格可引用仓库文档；其中声称的效果不等于本轮训练或实验证实；
+    ⑧ **domain_match 标签与跨域降级（A 层门禁）**：`online_evidence.citations[]` 每条必须带 `domain_match ∈ {exact, adjacent, cross_domain}`——`exact`=研究对象与本任务目标域及具体对象直接一致；`adjacent`=同域不同子场景；`cross_domain`=不同应用领域。**cross_domain 只能作方法学参考，不得作本次参数/阈值/几何/工况来源**；违反则该参数降级 `proposed_candidate(待确认)` 并追加 gaps.jsonl `gate_hit=domain_mismatch, gate_layer=A_knowledge`。实际走文献通道且文献池内 `exact`=0 时，必须触发第二轮场景锚词精炼检索（锚词=目标域+具体研究对象）；仍为 0 则在 `online_evidence` 顶部标注「在线兜底形式成功、实质未命中目标域（exact=0）」，相关科学结论保持 BLOCKED/诚实 PARTIAL，不得用 adjacent/cross_domain 硬凑。`knowledge_gap=false` 不触发兜底，仅在缺口处按 step 10 记录。
+    ⑨ **引用溯源可机判（交付前必跑）**：终稿里每个具体标识符（DOI / COD 号 / arXiv 号 / PDB / UniProt）必须满足二者之一——**逐字见于本轮工具产出证据**（`lit_result.json` / `structure_result.json` / `param_result.json` / `readme_result.json` / 回验通过的 CIF），或在**同一行**如实标注为「模型先验·未经在线核实」。仓库文档回执可通过 `--extra-workdir <魔搭证据目录>` 纳入校验，文献域匹配/全文门禁仅用于实际调用的文献通道，不因仅有仓库文档而触发 exact=0 文献补查。交付前执行
     `python3 skills/onescience-online-knowledge/scripts/check_provenance.py --answer <终稿.md> --workdir <在线产物目录>`，**退出码 2（存在 violation）时必须先修正再交付**（把无回执标识符改成先验标注，或补一轮针对性检索取回真实回执）。注意：你自己写的 `online_knowledge.json` **不构成出处**（循环论证），该脚本默认已将其排除。
 
 12. **可执行落点识别**：Task 的 `edge:operation:*` 在某资源卡有对应实现且该卡带 `runnable:script` tag 时，该操作**本机可执行**：输出脚本相对路径与可直接运行命令；否则标「无可执行落点，仅规划」。
@@ -225,7 +229,7 @@ TC 三层各独占 category：`scenario/`（type=scenario）、`workflow/`（typ
 9. **填充输出字段**：按「字段取值规则」推导 `detected_domain`、`task_intent`、各资源 `type`，并按「质量要求」生成 `why_matched`、摘要 `content`、`limitations`。**填充前必须先读取 `references/field_value_rules.md`**（domain/category scope 判定细则、枚举映射表、质量要求全文）。
    **【强制·跨路径兜底闸门，不可跳过】**本 traditional_resource 路径填充输出后**同样必须**执行上文 TC 检索步骤的 step 9b（跨路径实质命中判定）、step 10（缺口记录）、step 11（在线兜底）——不因走常规管道而豁免（否则 off-shape 场景会因回退本路径命中泛化卡而绕过兜底）：
    - 按 9b 计算 `knowledge_gap`：`matched_resources` 为空、或**仅**命中泛化 `workflow_planning_primitive`（legacy「文献综述/通用分析/通用建模流程/通用四步筛选」类卡）而无领域专属资源、或命中 domain 与请求不符 → 一律 `knowledge_gap=true`，`retrieval_level` 折算 `none`。
-   - `knowledge_gap=true` 时按 step 10 追加 gaps.jsonl、按 step 11 强制调用 `onescience-online-knowledge` 联网兜底，`online_fallback` 置 `online_knowledge`；**严禁**把泛化卡当领域知识回答返回，更严禁编造模拟结果充数。
+   - `knowledge_gap=true` 时按 step 10 追加 gaps.jsonl、按 step 11 先识别模型/数据集意图并优先魔搭 README，剩余缺口调用 `onescience-online-knowledge`；**严禁**把泛化卡当领域知识回答返回，更严禁编造模拟结果充数。
    - `knowledge_gap=false`（命中领域专属资源）时 `online_fallback` 置 `not_triggered`，正常返回。
 
 ## 输入格式
@@ -260,12 +264,27 @@ resource_retrieval_result:
   retrieval_path: <traditional_resource | task_centric>
   retrieval_level: <full | partial | task_only | none>     # TC 路径产出；traditional 路径按 step 9b 折算
   knowledge_gap: <true | false>                            # step 9b 跨路径实质命中判定，在线兜底触发的唯一依据
-  online_fallback: <not_triggered | online_knowledge | live_literature>   # gap=true 置 online_knowledge（统一兜底通道·按域取结构/参数）；live_literature 为纯文献旧路径别名，插件 Gate B 两者均放行
+  retrieval_id: <本轮唯一 ID，魔搭脚本 --request-id 与缺口记录共用>
+  online_fallback: <not_triggered | modelscope | modelscope_then_online_knowledge | online_knowledge | live_literature>
+  fallback_resolution: <not_applicable | resolved | partial | unresolved> # 本地 gap 不因在线命中清除；resolved 必须确已覆盖全部请求
+  remaining_gaps: [<本次仍未获得证据支持的具体知识需求>]
   online_fallback_status: <online | offline | not_applicable>  # offline=联网失败/限流已优雅降级（不报错不停摆）
-  online_evidence:                                         # 兜底真实检索到的文献证据（单一集中通道产出；orchestrator 见非空不得重复检索）
+  online_evidence:                                         # 按覆盖程度消费，不以非空作为完成条件
+    repository_docs:                                      # 仅真实获取的仓库正文；不放入 matched_resources 冒充本地卡
+      - provider: modelscope
+        repo_type: <model | dataset>
+        repo_id: OneScience/<name>
+        source_url: <脚本返回的仓库 canonical URL>
+        retrieved_at: <UTC 时间>
+        readme_sha256: <正文 SHA-256>
+        receipt_path: <readme_result.json 绝对路径>
+        readme_path: <README.md 绝对路径，仅溯源>
+        verified_online: true
+        evidence_level: repository-readme
+        content: <按 content_request 组织的真实正文或摘要，上层据此消费>
     citations: [ "[n] 标题 | venue | year | doi | domain_match=<exact|adjacent|cross_domain> | evidence_level=<full-text|abstract-only>" ]
     grounded_facts: [ "事实陈述（标注 [n] 出处 + domain_match）" ]   # cross_domain 文献只作方法学参考，不得作本次参数来源
-    domain_match_summary: { exact: <int>, adjacent: <int>, cross_domain: <int> }  # exact=0 时必须已触发第二轮锚词检索
+    domain_match_summary: { exact: <int>, adjacent: <int>, cross_domain: <int> }  # 文献通道 exact=0 时需第二轮检索；仅仓库文档不触发
     # 为空（offline 或未触发）时上层必须进入证据边界模式：不得自造参数/数据/阈值充当本次结果
   matched_resources:
     - type: model_primitive | component_primitive | datapipe_primitive | application_primitive | tool_primitive | hpc_software_primitive | database_primitive | output_format_primitive | visualization_primitive | workflow_planning_primitive | contract_primitive | task_primitive | method_primitive | operation_primitive | validation_primitive | scenario_primitive | workflow_task_graph_primitive | atom_primitive
@@ -299,3 +318,4 @@ resource_retrieval_result:
 - 填充输出字段（常规管道步骤 9）前：`references/field_value_rules.md`。
 - TC 卡 9 字段与 tags 边契约：`references/tc/card_contract.md`；原子事实：`references/tc/atoms.jsonl`；场景确定性索引：`references/tc/scenario_task_index.json`。
 - domain 回退判定：`references/domain_profile.md`；生信召回提示：`references/bio_profile.md`。
+- 本地知识缺失且需模型/数据集说明：`references/modelscope_fallback.md`（意图路由、脚本参数、官方接口与回执契约）。

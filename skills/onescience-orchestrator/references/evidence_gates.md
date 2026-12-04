@@ -44,6 +44,7 @@
 （修 ws07 planning-time 参数越界 + ws09 execution/acceptance-time 身份抬高与验证 FAIL 后仍 complete 两个病灶；与上文证据边界契约配套生效，对老架构与新架构一视同仁）
 
 **A. 知识层门禁（domain_match，修文献跨域迁移当本次参数）**：
+- 仓库文档来自 `online_evidence.repository_docs[]`，核对本轮 README 回执、需求覆盖与 source_url；模型规格/数据格式可引用正文，不冒充论文或本轮实验证据。下述 domain_match/二轮 exact=0 门禁仅用于实际走文献通道的知识缺口，不因只有有效 README 而强制补文献；结构回验要求不变。是否继续检索按 fallback_resolution 与 remaining_gaps，不以 online_evidence 非空判定完成。
 - `resource_retrieval_result.online_evidence.citations[]` 每条必须带 `domain_match ∈ {exact, adjacent, cross_domain}` 标签（由 primitives step 11 / live-literature Step 5 产出；orchestrator 消费时复核）。
 - `domain_match=cross_domain` 的文献**只能作为方法学参考**（验证思路、网格无关性方法、湍流模型候选等），**不得作为本次任务的参数/阈值/几何/工况来源**；若被引为参数来源，该参数自动降级为 `pending_user_confirmation`，并向 gaps.jsonl 追加 `gate_hit=domain_mismatch` 缺口行。
 - 兜底检索完成后池内 `domain_match=exact` 数为 0 时：必须触发第二轮更精准 query（query 强制包含场景锚词，如「immersion cooling」「data center」），仍为 0 则如实标注「在线兜底形式成功、实质未命中目标域」，相关科学结论保持 BLOCKED 或诚实 PARTIAL，不得用 adjacent/cross_domain 文献硬凑本次参数。
