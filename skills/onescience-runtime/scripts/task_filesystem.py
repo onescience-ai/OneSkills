@@ -18,6 +18,11 @@ PROTECTED_ROOTS = ("/", "/home", "/public", "/public/home", "/root", "/tmp", "/v
 DEVICE_PREFIXES = ("/dev/nvidia", "/dev/dri/renderD", "/dev/kfd", "/dev/hcu", "/dev/hycu")
 
 
+def within(path, root):
+    root = Path(root)
+    return path == root or root in path.parents
+
+
 def absolute_path(value):
     if not isinstance(value, str) or not Path(value).is_absolute() or ".." in Path(value).parts:
         raise ValueError("filesystem policy requires absolute paths")
@@ -25,7 +30,7 @@ def absolute_path(value):
 
 
 def normalize_policy(value):
-    if not isinstance(value, dict) or set(value) - {"write_root", "read_only", "devices"}:
+    if not isinstance(value, dict) or set(value) - {"write_root", "read_only", "devices", "allocated_dcu"}:
         raise ValueError("invalid task filesystem policy")
     root = str(absolute_path(value.get("write_root")))
     result = {"write_root": root}
@@ -34,7 +39,30 @@ def normalize_policy(value):
         if not isinstance(entries, list):
             raise ValueError(f"filesystem policy {field} must be a list")
         result[field] = sorted({str(absolute_path(entry)) for entry in entries})
+    if "allocated_dcu" in value:
+        if value["allocated_dcu"] is not True or result["devices"]:
+            raise ValueError("allocated DCU policy requires scheduler-selected devices")
+        result["allocated_dcu"] = True
     return result
+
+
+def allocated_dcu_devices():
+    job_gpus = os.environ.get("SLURM_JOB_GPUS", "")
+    if not os.environ.get("SLURM_JOB_ID") or not job_gpus.isdecimal():
+        raise ValueError("the filesystem policy requires a single Slurm-allocated DCU")
+    accessible = []
+    for node in sorted(Path("/dev/dri").glob("renderD*")):
+        if node.is_symlink() or not stat.S_ISCHR(node.stat().st_mode):
+            continue
+        try:
+            fd = os.open(node, os.O_RDWR | os.O_CLOEXEC)
+        except PermissionError:
+            continue
+        os.close(fd)
+        accessible.append(str(node))
+    if len(accessible) != 1:
+        raise ValueError(f"Slurm must restrict access to one DCU render device; found {len(accessible)}")
+    return ["/dev/kfd", *accessible]
 
 
 def check_tree(root, *, read_only=False):
@@ -64,15 +92,15 @@ def _raise(error):
 
 def safe_read_mount(path, root, home):
     source = path.resolve(strict=True)
-    if root.is_relative_to(source) or home.is_relative_to(source):
+    if within(root, source) or within(home, source):
         raise ValueError(f"read-only mount would expose a parent directory: {path}")
-    if source.is_relative_to(home):
+    if within(source, home):
         relative = source.relative_to(home)
         if len(relative.parts) < 2 or relative.parts[0] not in {".conda", ".local", ".cache"}:
             raise ValueError(f"read-only mount points into the protected home: {path}")
-    if path.is_relative_to(root) or source.is_relative_to(root):
+    if within(path, root) or within(source, root):
         raise ValueError(f"read-only mount overlaps the task workspace: {path}")
-    if source.is_relative_to("/dev") or source.is_relative_to("/proc") or source.is_relative_to("/sys"):
+    if within(source, "/dev") or within(source, "/proc") or within(source, "/sys"):
         raise ValueError(f"invalid read-only input: {path}")
     check_tree(source, read_only=True)
     return source
@@ -83,12 +111,12 @@ def launcher(policy, cwd, argv, *, allow_control=False):
     root = Path(policy["write_root"])
     home = Path.home().resolve()
     if (root.resolve(strict=True) != root or not root.is_dir()
-            or root.is_relative_to("/proc") or root.is_relative_to("/sys")
-            or root.is_relative_to("/dev") or root.is_relative_to("/usr") or root.is_relative_to("/etc")
-            or str(root) in PROTECTED_ROOTS or home.is_relative_to(root) or root == home / "workspace"):
+            or within(root, "/proc") or within(root, "/sys")
+            or within(root, "/dev") or within(root, "/usr") or within(root, "/etc")
+            or str(root) in PROTECTED_ROOTS or within(home, root) or root == home / "workspace"):
         raise ValueError("a dedicated task directory is required")
     work = absolute_path(cwd).resolve(strict=True)
-    if not work.is_dir() or not work.is_relative_to(root):
+    if not work.is_dir() or not within(work, root):
         raise ValueError("command working directory escapes the task workspace")
     bwrap = shutil.which("bwrap", path="/usr/bin:/bin")
     if not bwrap:
@@ -99,33 +127,44 @@ def launcher(policy, cwd, argv, *, allow_control=False):
         "--die-with-parent", "--cap-drop", "ALL",
         "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/dev/shm",
     ]
-    supported = subprocess.run([bwrap, "--help"], text=True, capture_output=True,
-                               env={"PATH": "/usr/bin:/bin"}, check=True).stdout
+    supported = subprocess.run([bwrap, "--help"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               universal_newlines=True, env={"PATH": "/usr/bin:/bin"}, check=True).stdout
     if "--disable-userns" in supported:
         command.append("--disable-userns")
     for name in (*SYSTEM_DIRS, *SYSTEM_FILES):
         path = Path(name)
-        if path.exists() and not home.is_relative_to(path.resolve()):
+        if path.exists() and not within(home, path.resolve()):
             command.extend(("--ro-bind", name, name))
     for item in policy["read_only"]:
         path = Path(item)
         source = safe_read_mount(path, root, home)
-        if path.is_relative_to(home) and path != source:
+        if within(path, home) and path != source:
             raise ValueError(f"symbolic alias for a home mount: {path}")
-        if any(path.is_relative_to(name) for name in ("/dev", "/proc", "/sys")):
+        if any(within(path, name) for name in ("/dev", "/proc", "/sys")):
             raise ValueError(f"reserved sandbox location for read-only input: {path}")
         command.extend(("--ro-bind", str(source), str(path)))
-    if policy["devices"]:
-        for path in ("/sys/devices", "/sys/class", "/sys/bus"):
+    devices = policy["devices"]
+    sys_paths = ["/sys/devices", "/sys/class", "/sys/bus"]
+    if policy.get("allocated_dcu"):
+        devices = allocated_dcu_devices()
+        sys_paths.extend(("/sys/dev/char", "/sys/module/hycu/version"))
+        passwd_file = root / ".onescience" / "hpc" / "passwd"
+        if passwd_file.resolve() != passwd_file or not passwd_file.is_file():
+            raise ValueError("isolated DCU launch requires the task-local passwd entry")
+        command.extend(("--ro-bind", str(passwd_file), "/etc/passwd"))
+        if Path("/usr/local").is_dir():
+            command.extend(("--tmpfs", "/usr/local"))
+    if devices:
+        for path in sys_paths:
             if Path(path).exists():
                 command.extend(("--ro-bind", path, path))
-    for item in policy["devices"]:
+    for item in devices:
         node = Path(item)
         if (not item.startswith(DEVICE_PREFIXES) or node.is_symlink()
                 or not stat.S_ISCHR(node.stat().st_mode)):
             raise ValueError(f"invalid accelerator device: {node}")
         command.extend(("--dev-bind", item, item))
-    if root.is_relative_to("/tmp"):
+    if within(root, "/tmp"):
         command.extend(("--dir", "/tmp"))
     command.extend(("--bind", str(root), str(root), "--chdir", str(work)))
     # Runtime records and the launch policy remain under the control plane.
@@ -140,6 +179,8 @@ def launcher(policy, cwd, argv, *, allow_control=False):
     scratch.mkdir(mode=0o700, exist_ok=True)
     if scratch.is_symlink() or not scratch.is_dir():
         raise ValueError("invalid task temporary directory")
+    if policy.get("allocated_dcu"):
+        command.extend(("--bind", str(scratch), "/tmp"))
     for name, value in {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
         "TMPDIR": str(scratch),
@@ -153,7 +194,7 @@ def launcher(policy, cwd, argv, *, allow_control=False):
     for name, value in os.environ.items():
         if name.startswith(("PMI_", "PMIX_", "CUDA_", "HIP_", "ROCR_", "OMP_", "NCCL_", "UCX_")) or name in {
             "SLURM_JOB_ID", "SLURM_JOB_NODELIST", "SLURM_PROCID", "SLURM_LOCALID", "SLURM_NODEID",
-            "SLURM_NTASKS", "SLURM_CPUS_PER_TASK", "MASTER_ADDR", "MASTER_PORT", "GPU_DEVICE_ORDINAL", "LANG",
+            "SLURM_NTASKS", "SLURM_CPUS_PER_TASK", "SLURM_JOB_PARTITION", "SLURM_JOB_GPUS", "MASTER_ADDR", "MASTER_PORT", "GPU_DEVICE_ORDINAL", "LANG",
             "LD_LIBRARY_PATH", "ONECODE_TENSORBOARD_DIR", "ONECODE_RUNTIME_MANIFEST",
             "ONESCIENCE_DATASETS_DIR", "ONESCIENCE_MODELS_DIR",
         }:

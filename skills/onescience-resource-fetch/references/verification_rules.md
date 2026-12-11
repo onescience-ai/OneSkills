@@ -29,9 +29,9 @@
 
 没有取证依据时**不要**臆造 `required_files`；缺省只校验"非空 + 有可见文件"，并在 `limitations` 里说明未做语义级校验。
 
-## 3. 注册表 `~/.onescience/resource_registry.json`
+## 3. 注册表 `<任务根>/.onescience/resources/resource_registry.json`
 
-路径跟着缓存根走：设了 `ONESCIENCE_RESOURCE_HOME` 时注册表就在该目录下（与 `datasets/`、`models/` 同根，不会出现缓存与索引分居两盘）。
+索引跟随任务的资源管理目录。覆盖 `ONESCIENCE_RESOURCE_HOME` 时，仍以任务根为写入边界。索引和资源回执记录实际发布路径或共享资源引用。
 
 ```json
 {
@@ -62,7 +62,7 @@
 
 | 文件 | 归属 | 内容 |
 | --- | --- | --- |
-| `~/.onescience/resource_registry.json` | 本技能 | 原始 dataset/model 的本地位置与指纹 |
+| `<任务根>/.onescience/resources/resource_registry.json` | 本技能 | 原始 dataset/model 的本地位置与指纹 |
 | `~/.onescience/data_management.json` | `onescience-data-standardizer` | AI-Ready 标准化后的数据集登记 |
 | `.onescience/task_state.json` | orchestrator | 任务状态 |
 

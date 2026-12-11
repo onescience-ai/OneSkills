@@ -8,7 +8,8 @@
 
 - `execution_channel=ssh_slurm`
 - `submission_target`
-- `runtime.conda`
+- `runtime.environment.mode`
+- `runtime.conda`（`direct` 模式）或 `runtime.overlay`（`overlay` 模式）
 - `execution_target.modules`
 - `runtime.script.work_dir`
 - `runtime.script.code_path`
@@ -28,12 +29,12 @@
 ## Steps
 
 1. 先确定本地测试目录 `work_dir`，优先取 `runtime.script.work_dir`。
-2. 先在本地生成 `run_job.slurm`：`ssh_slurm` 必须先根据目标硬件选择唯一模板，CPU 匹配 `./assets/templates/slurm_cpu.sh`，DCU 匹配 `./assets/templates/slurm_dcu.sh`，GPU 匹配 `./assets/templates/slurm_gpu.sh`；仅当预检已明确是多机多卡 torchrun 入口时，才允许改用 `./assets/templates/slurm_gpu_multinode_torchrun.sh`。选定模板后，将预检通过的 `job_cluster` 映射到 `cluster.*`，其余字段由 `runtime.target.*`、`execution_target.modules`、`runtime.script.*`、`execution_target.env_vars` 和 `runtime.conda.enabled` 渲染。随后按 [资源解析](job-resource-resolution.md) 挂接必要的容量守卫，sidecar 随脚本交接，提交时传 `resource_resolution_path`。
+2. 先在本地生成 `run_job.slurm`：`ssh_slurm` 必须先根据目标硬件选择唯一模板，CPU 匹配 `./assets/templates/<mode>/slurm_cpu.sh`，DCU 匹配 `./assets/templates/<mode>/slurm_dcu.sh`，GPU 匹配 `./assets/templates/<mode>/slurm_gpu.sh`；仅当预检已明确是多机多卡 torchrun 入口时，才允许改用 `./assets/templates/<mode>/slurm_gpu_multinode_torchrun.sh`。选定模板后，将预检通过的 `job_cluster` 映射到 `cluster.*`，其余字段由 `runtime.target.*`、`execution_target.modules`、`runtime.script.*`、`execution_target.env_vars` 和 `runtime.conda.enabled` 渲染。随后按 [资源解析](job-resource-resolution.md) 挂接必要的容量守卫，sidecar 随脚本交接，提交时传 `resource_resolution_path`。
 3. 使用 `execution_target.remote_work_dir` 与 `runtime.ssh.remote_work_dir` 绑定的最终任务目录。已有旧配置没有 Runsite 回执时，沿用其旧目录约定。
 4. 按任务清单保留输入的相对路径。
 5. 创建选定的远端任务目录并上传输入，保留文件相对路径。
-6. 如果 `runtime.conda.enabled=true`，远端脚本中保留 `runtime.conda.activate_script`；如果 `runtime.conda.enabled=false`，远端脚本中跳过激活步骤。
-7. DCU 脚本用 `prepare_slurm_job.py` 的模板渲染入口，从任务配置读取 `runtime.conda`，按模板固定加载 `sghpc-mpi-gcc/26.3` 和 `sghpcdas/25.6`。其余模板按 `execution_target.modules` 的顺序加载。DCU 设备检查与训练在同一远端 Slurm 脚本内运行，共用解释器和隔离入口。
+6. `direct` 模式按 `runtime.conda.enabled` 决定是否在脚本中加入 `runtime.conda.activate_script`。`overlay` 模式写入[已验证的初始化片段](overlay/environment.md)，在目标节点加载。
+7. DCU 脚本使用 `prepare_slurm_job.py` 渲染初始化。直接安装模式沿用模板的 DTK 模块。Overlay 模式加载 Runsite 回执中的模块。DCU 设备检查与训练在同一远端 Slurm 脚本内使用同一解释器和隔离入口。
 8. 按 [输入清单](job-resource-resolution.md#输入与完成) 核对远端真实数据、权重和变换路径，上传 `run_job.slurm` 到同一远端目录。
 9. 提交前在远端测试目录创建 `logs/`；SLURM 的 `#SBATCH -o logs/%j.out` / `#SBATCH -e logs/%j.err` 会在脚本正文执行前打开日志文件，因此该目录必须先存在。
 10. 托管作业把已上传脚本及远端目录交生命周期工具提交。将 Runsite 的 `execution_target.ssh_destination` 写到生命周期 `target.host`，并从 `runtime.ssh` 传入 `target.ssh_port` 和可选的 `target.ssh_identity_file`。上传、提交和回收均使用同一连接。旧版同步路径通过 SSH 执行 `sbatch run_job.slurm`。

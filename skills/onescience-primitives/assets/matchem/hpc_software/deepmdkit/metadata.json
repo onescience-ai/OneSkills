@@ -26,7 +26,7 @@
       "title": "DeepMD-kit 集群环境与算例补充",
       "purpose": "核对软件构建、应用依赖、算例及适配边界。",
       "source": "onesc-ai/skills/onescience-deepmdkit-adaptive-slurm/references/deepmdkit.md",
-      "sha256": "31111c4541ee9a1a45acc882beb35d0462168ae292137eef3926a35ae1db7812",
+      "sha256": "a54381a4cf39736b1b9e5388bc36ece641cad341602652e7c44b3a0eebe3b165",
       "media_type": "text/markdown"
     },
     {
@@ -37,5 +37,17 @@
       "sha256": "5a3aab8023d8ed52368d3035f625efc922c80d5e23d0878ff97a253a0c67dffd",
       "media_type": "application/json"
     }
-  ]
+  ],
+  "installation": {
+    "packages": [
+      {
+        "version": "3.2.0",
+        "build": "deepmdkit-v3.2.0.dtk2604-17Nov2026",
+        "archive_name": "deepmdkit-v3.2.0.dtk2604-17Nov2026.tar.gz",
+        "package_url": "https://zzefile.scnet.cn:65011/efile/s/d/aHBjX3Rlc3QwMQ==/7e6ab70ac5b0a4a6",
+        "accelerator": "dcu",
+        "dtk_version": "26.04"
+      }
+    ]
+  }
 }

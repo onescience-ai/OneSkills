@@ -16,13 +16,15 @@ preflight 是提交新作业前的门禁。Runtime 核对编排器绑定的环�
    - `submission_target_candidates`
 3. 收集需要传递给 installer 的上下文：
    - `execution_channel`
-   - `runtime.conda`（完整结构）
+   - `runtime.environment.mode` 和对应的环境绑定。`direct` 使用 `runtime.conda`，`overlay` 使用已验证的 `runtime.overlay`
    - `runtime.target`（硬件类型）
    - `runtime.script.work_dir` / `runtime.script.code_path`
    - 入口脚本路径
    - 业务依赖列表（如有）
 
 具名 HPC 软件是任务的执行入口时，业务依赖包含实际可执行路径、环境初始化方式及适用的 `install_result` 引用。沿用本次站点与作业资源核对预检回执，复用安装时也核对回执对该入口和环境的适用性。
+
+带 `hpc_runtime_required` 的单节点 Slurm 入口按[HPC 隔离运行](../../onescience-installer/references/hpc/isolated-runtime.md)提交独立节点探测。正式作业只接受与安装回执、资源及任务隔离策略匹配的节点预检证据。
 
 ## 2. 委托 Installer 执行环境就绪预检
 
@@ -34,7 +36,10 @@ preflight 是提交新作业前的门禁。Runtime 核对编排器绑定的环�
 - 传入选站使用的 `resource_requirements`。本地直跑按目标进程核验资源，Slurm 按作业目标核验。
 - 无需向用户二次确认
 
-installer 读取 `./references/preflight-validation.md` 执行完整的环境就绪检查：
+Installer 按 [直接安装预检](../../onescience-installer/references/direct/preflight-validation.md)或[个人 Overlay 预检](../../onescience-installer/references/overlay/environment.md)执行环境就绪检查。
+
+- 对新版 Runsite 回执，在 `environment_evidence` 写入当前的 `config_sha256`、`target_identity`、`environment_selection_sha256` 及 `environment_sha256`。后者取 Installer 绑定的 `conda_sha256` 或 `overlay_sha256`，Overlay 同时保留 `overlay_sha256`。
+- 环境重新安装、补包或切换后，重新获取 Installer 回执并执行验证。以下为通用预检项。
 - Conda 配置校验
 - Python 解释器检查
 - onescience / torch 及业务依赖导入检查
@@ -48,9 +53,11 @@ installer 读取 `./references/preflight-validation.md` 执行完整的环境就
 
 ## 3. 处理 Installer 返回结果
 
-Installer 返回 `preflight_result`。遇到 `installer_ssh_config_missing` 或 `installer_ssh_connection_failed` 时，将 `purpose=installer_ssh` 的依赖交给编排器，由 Runsite 补齐同一任务的 SSH 连接。成功后恢复原 Installer 预检，预检通过后继续作业流程。`deferred_device_check=true` 仅允许执行阶段挂接已确认的容量守卫。
+Installer 返回 `preflight_result`。遇到 `installer_ssh_config_missing` 或 `installer_ssh_connection_failed` 时，将 `purpose=installer_ssh` 的依赖交给编排器，由 Runsite 补齐同一任务的 SSH 连接。成功后恢复原 Installer 预检，预检通过后继续作业流程。`deferred_device_check=true` 须绑定现有容量守卫或站点允许的[单节点 Slurm Overlay 启动守卫](overlay/environment.md)。
 
 Slurm 预检返回 `deferred_lib_checks=true` 时，按 `deferred_imports` 复验受影响的导入。若排入业务作业验证，先用与业务入口相同的 module、Conda 激活命令和 Python 运行导入检查，再启动业务代码。导入失败时退出并记录模块和错误。脚本尚未具备该检查且计算节点尚未复验时，按预检缺项续接。
+
+首次解析队列后，用 `--resolution` 和 `--preflight-receipt` 从同一份资源解析和预检回执渲染脚本。每次渲染或提交分别核对 Runsite、Installer 绑定与适用预检，并在该次调用内复用已核验的数据。更新环境或预检后，使用对应回执重新渲染。
 
 | status | 含义 | runtime 处理 |
 |--------|------|-------------|

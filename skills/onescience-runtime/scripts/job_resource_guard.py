@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import re
 import shlex
 import shutil
 import socket
@@ -15,6 +16,13 @@ BEGIN = "# onescience:resource-guard:begin"
 END = "# onescience:resource-guard:end"
 SIDECAR = ".onescience_resource_guard.py"
 CONFIG = ".onescience_resource_guard.json"
+
+
+def accelerator_family(gpu_type):
+    family, _, model = gpu_type.partition(":")
+    if family == "dcu" or re.match(r"hygon|dcu|amd|mi[123]\d\d|[kz]100|rocm", model, re.I):
+        return "dcu"
+    return family
 
 
 def requirements(result):
@@ -113,8 +121,9 @@ def check(required):
     devices = inventory["devices"]
     if len(devices) < count:
         raise ValueError("allocated process sees fewer devices than the training topology requires")
-    if required["gpu_type"].split(":", 1)[0] in {"gpu", "dcu"}:
-        expected = "hip" if required["gpu_type"].startswith("dcu") else "cuda"
+    kind = accelerator_family(required["gpu_type"])
+    if kind in {"gpu", "dcu"}:
+        expected = "hip" if kind == "dcu" else "cuda"
         if inventory["backend"] != expected:
             raise ValueError("target accelerator backend differs from the selected device kind")
     if any(device["free_gib"] < required["device_memory_gib"] for device in devices[:count]):

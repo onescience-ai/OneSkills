@@ -37,9 +37,11 @@ import math
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tarfile
 import urllib.error
@@ -51,6 +53,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 LOCK_NAME = ".fetch.lock"
+_PROVIDER_ENV_LOCK = threading.RLock()
 LOCK_TIMEOUT_SECONDS = 30 * 60
 DOWNLOAD_TIMEOUT_SECONDS = 3 * 60 * 60
 MAX_RETRIES = 3
@@ -161,7 +164,11 @@ def _openapi_get(path: str) -> Dict[str, Any]:
         url,
         headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=SEARCH_TIMEOUT_SECONDS) as resp:
+    options = {}
+    if bundle := os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("CURL_CA_BUNDLE"):
+        if not os.environ.get("SSL_CERT_FILE"):
+            options["context"] = ssl.create_default_context(cafile=bundle)
+    with urllib.request.urlopen(req, timeout=SEARCH_TIMEOUT_SECONDS, **options) as resp:
         return json.loads(resp.read().decode("utf-8", "replace"))
 
 
@@ -460,6 +467,46 @@ def _prune_work_dir(work_dir: Path, payload: Path) -> None:
 
 
 @contextlib.contextmanager
+def provider_cache(cache: Path, staging: Path):
+    """Scope SDK caches and scratch space before importing provider libraries."""
+    scratch = staging / "tmp"
+    with _PROVIDER_ENV_LOCK:
+        hf_home = os.environ.get("HF_HOME") or str(
+            Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "huggingface"
+        )
+        overrides = {
+            "XDG_CACHE_HOME": str(cache / "xdg"),
+            "MODELSCOPE_CACHE": str(cache / "modelscope"),
+            "MODELSCOPE_HOME": str(cache / "modelscope"),
+            "HF_HOME": str(cache / "huggingface"),
+            "HF_HUB_CACHE": str(cache / "huggingface" / "hub"),
+            "HUGGINGFACE_HUB_CACHE": str(cache / "huggingface" / "hub"),
+            "HF_ASSETS_CACHE": str(cache / "huggingface" / "assets"),
+            "HF_XET_CACHE": str(cache / "huggingface" / "xet"),
+            "HF_TOKEN_PATH": os.environ.get("HF_TOKEN_PATH") or str(Path(hf_home) / "token"),
+            "TMPDIR": str(scratch), "TEMP": str(scratch), "TMP": str(scratch),
+        }
+        if any(not Path(value).resolve().is_relative_to(cache)
+               for key, value in overrides.items() if key not in {"TMPDIR", "TEMP", "TMP", "HF_TOKEN_PATH"}):
+            raise ValueError("provider cache path escapes the task cache")
+        cache.mkdir(parents=True, exist_ok=True)
+        scratch.mkdir()
+        previous = {key: os.environ.get(key) for key in overrides}
+        previous_tempdir = tempfile.tempdir
+        os.environ.update(overrides)
+        tempfile.tempdir = str(scratch)
+        try:
+            yield
+        finally:
+            tempfile.tempdir = previous_tempdir
+            for key, value in previous.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+
+@contextlib.contextmanager
 def _fetch_lock(lock_dir: Path):
     lock_dir.mkdir(parents=True, exist_ok=True)
     lock_file = lock_dir / LOCK_NAME
@@ -572,8 +619,11 @@ def _via_cli(repo_id: str, repo_type: str, dest: Path,
     if allow_patterns:
         cmd += ["--include", *allow_patterns]
     try:
+        environment = os.environ.copy()
+        if environment.get("SSL_CERT_FILE") and not environment.get("REQUESTS_CA_BUNDLE"):
+            environment["REQUESTS_CA_BUNDLE"] = environment["SSL_CERT_FILE"]
         proc = subprocess.run(cmd, capture_output=True, text=True,
-                              timeout=DOWNLOAD_TIMEOUT_SECONDS)
+                              timeout=DOWNLOAD_TIMEOUT_SECONDS, env=environment)
     except subprocess.TimeoutExpired as exc:
         raise FetchError("modelscope CLI timed out",
                          reason=REASON_NETWORK) from exc
@@ -597,9 +647,9 @@ def _via_git_lfs(repo_id: str, repo_type: str, dest: Path) -> Dict[str, Any]:
         shutil.rmtree(dest, ignore_errors=True)
     dest.parent.mkdir(parents=True, exist_ok=True)
     try:
-        subprocess.run([git, "lfs", "install"], check=True,
-                       capture_output=True, text=True, timeout=60)
-        subprocess.run([git, "clone", url, str(dest)], check=True,
+        subprocess.run([git, "-c", "filter.lfs.process=git-lfs filter-process",
+                        "-c", "filter.lfs.required=true",
+                        "clone", "--", url, str(dest)], check=True,
                        capture_output=True, text=True,
                        timeout=DOWNLOAD_TIMEOUT_SECONDS)
     except subprocess.CalledProcessError as exc:
@@ -612,13 +662,15 @@ def _via_git_lfs(repo_id: str, repo_type: str, dest: Path) -> Dict[str, Any]:
 
 def classify_error(msg: str) -> str:
     low = (msg or "").lower()
+    if "modulenotfounderror:" in low or "importerror:" in low:
+        return REASON_BACKEND_MISSING
     if "401" in low or "403" in low or "token" in low or "auth" in low:
         return REASON_AUTH
     # Network signals are checked before repo phrasing: DNS/outage tracebacks
     # from modelscope's wrapper often mention a repo "not exist", and treating
     # those as repo_not_found would skip a retryable failure.
     if re.search(r"connection|\btimeout\b|timed out|\bnetwork\b|name resolution"
-                 r"|gaierror|unreachable|temporarily unavailable|max retries", low):
+                 r"|gaierror|unreachable|temporarily unavailable|max retries|certificate.verify.failed", low):
         return REASON_NETWORK
     if "space" in low or "quota" in low or "disk" in low:
         return REASON_DISK
@@ -1020,14 +1072,19 @@ def _normalize(landed_raw: str, tmp_dir: Path, cache_dir: Path,
     downstream probing and the registry always see one path.
     """
     landed = Path(landed_raw)
-    cache_dir.parent.mkdir(parents=True, exist_ok=True)
     if landed.resolve() == cache_dir.resolve():
         return cache_dir
+    if not landed.resolve().is_relative_to(tmp_dir.resolve()):
+        raise FetchError("download provider returned a location outside its staging directory",
+                         reason=REASON_CHECKSUM)
+    cache_dir.parent.mkdir(parents=True, exist_ok=True)
     children = [c for c in landed.iterdir()] if landed.is_dir() else []
     single_repo_child = (len(children) == 1 and children[0].is_dir()
                          and children[0].name.lower() in
                          (repo_id.split("/")[-1].lower(), name.lower()))
     source = children[0] if single_repo_child else landed
+    if source.is_symlink():
+        raise FetchError("download provider returned a symbolic-link payload", reason=REASON_CHECKSUM)
     if cache_dir.exists():
         shutil.rmtree(cache_dir, ignore_errors=True)
     shutil.move(str(source), str(cache_dir))

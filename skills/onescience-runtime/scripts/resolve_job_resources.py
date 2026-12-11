@@ -91,10 +91,19 @@ def resolve(spec):
     defaults = set(raw_defaults)
     if not isinstance(estimated, dict):
         raise ValueError("resource_requirements.slurm must be an object")
-    if set(base) - FIELDS or set(explicit) - FIELDS or set(estimated) - SIZES or defaults - FIELDS:
-        raise ValueError("unsupported resource field; estimates cannot select a partition or device type")
+    for name, fields, allowed in (("cluster", base, FIELDS), ("job_resources", explicit, FIELDS),
+                                  ("resource_requirements.slurm", estimated, SIZES),
+                                  ("default_fields", defaults, FIELDS)):
+        if unexpected := set(fields) - allowed:
+            raise ValueError(f"{name} has unsupported fields: {', '.join(sorted(unexpected))}")
     cluster, sources, conflicts = {}, {}, []
     for field in sorted(FIELDS):
+        if field == "gpu_type" and present(base.get(field)):
+            cluster[field], sources[field] = normalize(field, base[field]), "protected_config"
+            if present(explicit.get(field)) and explicit[field] != cluster[field]:
+                conflicts.append({"field": field, "reason": "configured_device_type",
+                                  "requested": explicit[field], "configured": cluster[field]})
+            continue
         candidates = [("job_resources", explicit.get(field))]
         if field not in defaults:
             candidates.append(("protected_config", base.get(field)))

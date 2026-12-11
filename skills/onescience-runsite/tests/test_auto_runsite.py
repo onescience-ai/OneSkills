@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import auto_runsite
+import environment_mode
 import runsite_config
 
 
@@ -105,6 +106,101 @@ exec 3>&2
 
 
 class AutoRunsiteTests(unittest.TestCase):
+    def overlay_profile(self, base):
+        return {"base_environment": base,
+                "detect": ["manager", "detect", "{overlay_name}"],
+                "create": ["manager", "create", "{overlay_name}"],
+                "install": ["manager", "install", "{overlay_name}", "{packages}"]}
+
+    def test_fixed_base_scripts_use_the_overlay_option(self):
+        from environment_mode import overlay_activation_command
+
+        root = "/work2/share/sghpc_sdk/Linux_x86_64/26.10/AIFramework/miniconda3/envs"
+        self.assertEqual(overlay_activation_command("onescience", "user-onescience"),
+                         f"source {root}/onescience/activate.sh --overlay user-onescience || exit 1")
+        self.assertEqual(overlay_activation_command("flagos-onescience", "user-flagos-onescience"),
+                         f"source {root}/flgos-onescience/activate.sh --overlay user-flagos-onescience || exit 1")
+        self.assertEqual(overlay_activation_command("onescience"),
+                         f"source {root}/onescience/activate.sh -- || exit 1")
+
+    @patch.object(auto_runsite, "command", return_value="runner")
+    def test_local_sdk_overlay_binds_user_directories(self, _command):
+        directories = {
+            "ONESCIENCE_USER_VENV_ROOT": str(self.task / "venvs"),
+            "ONESCIENCE_USER_CACHE_ROOT": str(self.task / "cache"),
+        }
+        with patch.dict(os.environ, directories), patch.object(environment_mode.os, "access", return_value=True):
+            profiles = environment_mode.local_sdk_overlay_profiles()
+        request = {**self.spec, "environment_mode": "overlay", "base_environment": "onescience"}
+        facts = {**self.local, "overlay_profiles": profiles}
+        result = auto_runsite.select_site(self.task, self.config, request, facts, {})
+        self.assertEqual(result["status"], "success")
+        selected = json.loads(self.config.read_text())["runtime"]["environment"]
+        self.assertEqual(selected["overlay_profile"]["sdk_dirs"], directories)
+
+    def test_overlay_without_base_returns_both_choices_before_binding(self):
+        profiles = {base: self.overlay_profile(base) for base in ("onescience", "flagos-onescience")}
+        for preferred in (None, "retired-base"):
+            with self.subTest(preferred=preferred):
+                request = {**self.spec, "environment_mode": "overlay", "environment_profiles": {
+                    "overlay": profiles, "default_base_environment": preferred,
+                }}
+                result = auto_runsite.select_site(self.task, self.config, request, self.local, {})
+                self.assertEqual(result["status"], "partial")
+                self.assertEqual(result["next_action"], "choose_base_environment")
+                self.assertEqual([item["base_environment"] for item in result["candidates"]],
+                                 ["onescience", "flagos-onescience"])
+                self.assertFalse(self.config.exists())
+
+    @patch.object(auto_runsite, "command", return_value="runner")
+    def test_default_overlay_binds_the_only_base_and_reuses_it_on_resume(self, _command):
+        base = "onescience"
+        request = {"resource_requirements": self.spec["resource_requirements"],
+                   "environment_profiles": {"overlay": {base: self.overlay_profile(base)}}}
+        initial = auto_runsite.select_site(self.task, self.config, request, self.local, {})
+        self.assertEqual(initial["execution_target"]["base_environment"], base)
+        request["environment_profiles"]["overlay"]["flagos-onescience"] = self.overlay_profile("flagos-onescience")
+        resumed = auto_runsite.select_site(self.task, self.config, {**request, "resume_environment": True},
+                                           self.local, {}, initial)
+        self.assertEqual(resumed["status"], "success")
+        self.assertEqual(resumed["environment_selection_sha256"], initial["environment_selection_sha256"])
+
+    @patch.object(auto_runsite, "command", return_value="runner")
+    def test_new_execution_defaults_to_overlay_and_same_site_can_switch_modes(self, _command):
+        profiles = {base: self.overlay_profile(base) for base in ("onescience", "flagos-onescience")}
+        request = {**self.spec, "environment_profiles": {
+            "overlay": profiles, "direct": True, "default_base_environment": "flagos-onescience",
+        }}
+        request.pop("environment_mode")
+        overlay = auto_runsite.select_site(self.task, self.config, request, self.local, {})
+        self.assertEqual(overlay["execution_target"]["base_environment"], "flagos-onescience")
+        direct = auto_runsite.select_site(self.task, self.config, self.spec, self.local, {})
+        self.assertEqual(overlay["config_sha256"], direct["config_sha256"])
+        self.assertNotEqual(overlay["environment_selection_sha256"], direct["environment_selection_sha256"])
+        with self.assertRaisesRegex(ValueError, "selected environment"):
+            auto_runsite.verify_handoff(overlay, self.task, self.config)
+        auto_runsite.verify_handoff(direct, self.task, self.config)
+        overlay = auto_runsite.select_site(self.task, self.config, request, self.local, {})
+        self.assertEqual(overlay["execution_target"]["environment_mode"], "overlay")
+
+    def test_missing_overlay_requests_profiles_even_when_direct_is_supported(self):
+        request = {"project_name": self.spec["project_name"], "resource_requirements": self.spec["resource_requirements"]}
+        result = auto_runsite.select_site(self.task, self.config, request, self.local, {})
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["next_action"], "resolve_environment_profiles")
+        self.assertEqual(result["reason"], "overlay_profile_missing")
+        self.assertEqual(result["candidates"], [])
+        self.assertFalse(self.config.exists())
+
+    def test_missing_selected_base_offers_only_available_overlay_base(self):
+        request = {**self.spec, "environment_mode": "overlay", "base_environment": "flagos-onescience",
+                   "environment_profiles": {"overlay": {"onescience": self.overlay_profile("onescience")}}}
+        result = auto_runsite.select_site(self.task, self.config, request, self.local, {})
+        self.assertEqual(result["next_action"], "choose_base_environment")
+        self.assertEqual([item["base_environment"] for item in result["candidates"]], ["onescience"])
+        self.assertTrue(all(item["environment_mode"] == "overlay" for item in result["candidates"]))
+        self.assertFalse(self.config.exists())
+
     def setUp(self):
         working_dir = tempfile.TemporaryDirectory()
         self.addCleanup(working_dir.cleanup)
@@ -113,6 +209,7 @@ class AutoRunsiteTests(unittest.TestCase):
         self.config = self.task / ".onescience" / "onescience.json"
         self.spec = {
             "project_name": "model-project",
+            "environment_mode": "direct",
             "resource_requirements": {
                 "device_memory_gib": 20,
                 "slurm": {"nodes": 1, "gpus_per_node": 2, "cpus_per_task": 8,
@@ -125,7 +222,8 @@ class AutoRunsiteTests(unittest.TestCase):
                       "devices": {"gpu": [22, 24]}, "cpu_count": 8, "memory_gib": 32}
 
     def choose(self, facts, seed=None):
-        return auto_runsite.select_site(self.task, self.config, self.spec, facts, seed or {})
+        return auto_runsite.select_site(self.task, self.config, {"environment_mode": "direct", **self.spec},
+                                        facts, seed or {})
 
     def test_compute_node_runs_direct_with_sufficient_resources(self):
         result = self.choose(self.local, {"runtime": {"script": {"code_path": "train.py"},
@@ -141,7 +239,7 @@ class AutoRunsiteTests(unittest.TestCase):
 
     def test_explicit_local_cpu_writes_config_and_receipt_without_slurm(self):
         request = self.task / "request.json"
-        request.write_text(json.dumps({"run_site": "local", "accelerator_kind": "cpu",
+        request.write_text(json.dumps({"run_site": "local", "accelerator_kind": "cpu", "environment_mode": "direct",
                                        "user_cpu_request": "local_cpu"}))
         args = SimpleNamespace(task_dir=str(self.task), config_path=None, input=str(request),
                                verify=False, inspect=False)
@@ -219,6 +317,21 @@ class AutoRunsiteTests(unittest.TestCase):
             self.config.write_text(json.dumps(runtime))
             with self.assertRaisesRegex(ValueError, "does not match"):
                 auto_runsite.cmd_auto(args)
+
+    def test_identical_slurm_request_reuses_handoff_until_site_refresh(self):
+        request = self.task / "request.json"
+        request.write_text(json.dumps({**self.spec, "execution_mode": "slurm"}))
+        args = SimpleNamespace(task_dir=str(self.task), config_path=None, input=str(request),
+                               verify=False, inspect=False, refresh_site=False)
+        with patch.object(auto_runsite.socket, "gethostname", return_value=self.local["host"]), \
+             patch.object(auto_runsite, "local_facts", return_value=self.local) as probe, redirect_stdout(StringIO()):
+            auto_runsite.cmd_auto(args)
+            self.assertEqual(json.loads(self.config.read_text())["runtime"]["execution_profile"]["execution_mode"], "slurm")
+            auto_runsite.cmd_auto(args)
+            probe.assert_called_once_with(None, slurm_only=True)
+            args.refresh_site = True
+            auto_runsite.cmd_auto(args)
+            self.assertEqual(probe.call_count, 2)
 
     def test_legacy_fields_move_out_of_the_configuration(self):
         self.config.parent.mkdir()
@@ -477,7 +590,7 @@ class InstallerSSHTests(unittest.TestCase):
         return json.loads(output.getvalue())
 
     def select_over_ssh(self, connections=(), **values):
-        request = {"task_name": "run01", "accelerator_kind": "gpu",
+        request = {"task_name": "run01", "accelerator_kind": "gpu", "environment_mode": "direct",
                    "provider_status": {"mcp": "unavailable", "scnet": "unavailable"}, **values}
         source = self.task / "site-request.json"
         source.write_text(json.dumps(request), encoding="utf-8")
@@ -571,7 +684,7 @@ class InstallerSSHTests(unittest.TestCase):
         config = json.loads(self.config.read_text())
         config["runtime"]["ssh"]["remote_work_dir"] = "/home/runner/custom"
         auto_runsite.write_json(self.config, config)
-        selected["config_sha256"] = auto_runsite.training_config_digest(config)
+        selected["config_sha256"] = auto_runsite.training_config_digest(config, selected)
         auto_runsite.write_json(self.site_receipt, selected)
         with self.assertRaisesRegex(ValueError, "remote task directory"):
             auto_runsite.verify_handoff(selected, self.task, self.config)

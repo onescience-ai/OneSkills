@@ -64,8 +64,12 @@ Runsite 根据任务约束、已有配置和站点事实解析执行目标。站
 
 ## 配置与交接
 
+`accelerator_kind` 和分区描述算力，`execution_mode` 描述调度，`environment_mode` 描述软件环境。同一个 DCU Slurm 分区可以使用个人 Overlay 或直接安装环境。
+
+新执行缺省使用[个人 Overlay](references/overlay/environment.md)。用户明确选择 `environment_mode=direct` 时进入[直接安装模式](references/direct/environment.md)。Overlay 有可用的首选 Base 或唯一可用 Base 时直接绑定。多个 Base 可用、无有效首选且用户未选定 Base 时，返回 `choose_base_environment` 交给宿主单选。继续同一次执行时传 `resume_environment=true` 或明确传入原模式和 Base，沿用有效绑定。
+
 先根据当前任务选择参考分支。已有配置作为解析和增量写入的基础。核对站点身份、调度方式与接入方式后，通过 `runsite_handoff` 向调用方回传配置路径、目标和证据。缺项按当前分支续接。
 
-Runsite 执行只读站点探测并维护站点字段。保留 Installer 管理的 `runtime.conda` 和其他调用方字段。作业提交、观察和执行恢复由 Runtime 负责。
+Runsite 执行只读站点探测并维护站点字段。Installer 管理 `runtime.conda` 和 `runtime.overlay`。作业提交、观察和执行恢复由 Runtime 负责。
 
 收到 `purpose=installer_ssh` 时，走 [Installer 专用 SSH 配置](references/remote_runsite.md#installer-专用-ssh-配置)。

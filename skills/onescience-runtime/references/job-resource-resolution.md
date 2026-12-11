@@ -15,7 +15,7 @@
 
 `scope` 仅接受 `target_partition|target_node|allocation|target_process` 作为目标容量证据，其 `target_identity` 必须与本次选定目标完整一致，且 `partition`、加速任务的 `gpu_type` 必须与申请一致；缺身份或跨站点事实保留待验，不用于放行容量/站点限制。登录/提交机事实不能替代目标事实。内存使用正的 Slurm 单位（无后缀为 MiB），时限为 `[days-]HH:MM:SS`。
 
-合并顺序：明确作业参数 > 受保护配置 > 估算 > 站点默认值。固定拓扑与绑定估算不一致、需求超过明确参数或预算/目标上限时输出 `conflict`；缺字段输出 `incomplete`。不截小需求或变更训练并行策略来绕过冲突。
+从 `onescience.json.runtime.cluster` 的所选条目取得 `gpu_type`、CPU 和内存配置。明确的 `gpu_type` 可以约束选站，解析时与所选条目不一致则返回 `conflict`。作业大小按明确作业参数、受保护配置、估算、站点默认值依次取值。固定拓扑、CPU 或内存与要求或目标上限冲突时输出 `conflict`，缺字段输出 `incomplete`。
 
 消费结果：
 
@@ -36,13 +36,15 @@
 本地直跑也消费训练需求，Installer 核验当前进程有效设备、可用显存/主机内存、CPU 与后端。不足或未知时返回事实，由 Runsite 按既定策略确定站点；Runtime 不自行切至 SCNet。
 ## 提交前选择原生 Slurm 队列
 
-本地和 SSH Slurm 的新尝试，从任务目录的 `.onescience/onescience.json` 读取候选队列及 `runtime.conda`。在提交前调用下面的入口，输入沿用本节的资源解析对象。DCU 可同时传 `--script run_job.slurm --entry <训练入口>`，入口有参数时逐项传 `--entry-arg`。
+本地和 SSH Slurm 的新尝试从任务配置读取候选队列及所选环境绑定。先解析资源并保存 JSON，再把选定的资源交给 Installer 预检。预检通过后用原请求、已保存的资源解析和 Installer 回执渲染脚本。
 
 ```sh
-python3 scripts/prepare_slurm_job.py --task-dir <任务目录> --input <资源请求JSON>
+python3 scripts/prepare_slurm_job.py --task-dir "$task_dir" --input "$request" > "$resolution"
+python3 scripts/prepare_slurm_job.py --task-dir "$task_dir" --input "$request" \
+  --resolution "$resolution" --preflight-receipt "$preflight" --script run_job.slurm --entry "$entry"
 ```
 
 - `next_action=onescience-runsite` 时，将缺失的任务配置或站点回执交编排器派发 Runsite。返回后继续原步骤。
 - `next_action=onescience-installer` 时，将缺失的 `runtime.conda` 交编排器派发 Installer，写回同一任务配置后重新读取。
-- `next_action=choose_slurm_partition` 时，候选队列满足请求但可用于此作业的节点当前不足。将 `candidates` 交编排器弹出队列选择。用户选定后加 `--selected-partition <队列>` 恢复，提交该队列等待调度。保留原任务、步骤、尝试与资源需求。
-- `status=resolved` 时，将 JSON 保存到当前步骤的 `resource_resolution_path`，用其中的单个 `job_cluster` 渲染或核对脚本。按现有生命周期提交。实时资源查询失败或静态资源冲突时，按返回的 `reason` 处理。
+- 兼容且已启用的队列当前都忙时，资源输入的 `autonomous_mode=true` 沿 Runsite 顺序选取首个兼容队列等待调度。交互流程返回 `next_action=choose_slurm_partition` 与 `candidates`，选定后用 `--selected-partition` 恢复。保留原任务、步骤、尝试与资源需求。
+- `status=resolved` 时，使用同一份 JSON 作为提交的 `resource_resolution_path`。渲染校验站点、请求与预检回执，沿用已选定队列。Runtime 回执记录申请资源，Slurm 账本提供 `AllocTRES` 时同时记录实际分配。实时资源查询失败或静态资源冲突时按返回的 `reason` 处理。

@@ -1,16 +1,20 @@
 # 运行通道与可恢复性
 
-核对目标任务当前可用的 `runtime.execution_profile`。记录 `run_site`、`execution_mode` 和 `access_mode` 三元组，由 runtime 按当前契约派生通道。下面的映射用于比较，实际目标经 runsite 确认，目标环境经 installer 预检。 [运行通道说明](../../onescience-runtime/SKILL.md) · [执行站点契约](../../onescience-runsite/references/runsite_contract.md)
+按 `runtime.execution_profile` 中的 `run_site`、`execution_mode` 和 `access_mode` 比较候选通道。使用 Runsite 回执提供的站点与队列事实，在计划中记录每个候选的资源、适用条件和待补证据。 [运行通道说明](../../onescience-runtime/SKILL.md) · [执行站点契约](../../onescience-runsite/references/runsite_contract.md)
 
 | 通道 | 规划要点 |
 |---|---|
 | `local_direct` | 本机入口、数据和资源都足够，任务可由当前进程或现有本地运行机制跟踪。 |
-| `local_slurm` | 站点存在 Slurm 调度，执行脚本与数据可见，依目标队列确认 walltime、内存、GRES 与配额。 |
+| `local_slurm` | 按候选队列的时限、CPU、内存、GRES 和配额计算可行组合，记录入口和数据的可见性要求。 |
 | `ssh_direct` | 已确认远端 SSH 目标及可用设备，关注环境初始化、远端工作目录、断线时的进程/退出凭据。 |
-| `ssh_slurm` | 已确认远端 SSH 和 Slurm，检查共享文件系统、回收路径、调度状态和通信能力。 |
+| `ssh_slurm` | 按远端候选队列计算资源，记录共享文件系统、产物回收路径和通信要求。 |
 | `scnet_mcp` | 沿现有 `scnet` 或 `mcp` 访问规则。记录原绑定区域/队列与作业标识，状态、取消和文件回收以实际通道可用性为准。 |
 
-比较候选时先应用用户约束和数据访问边界。GPU 与 DCU 分别核对框架、后端、内核扩展、ABI 和通信库，硬件可见不代表模型入口可跑。多节点再校验启动器、每节点 rank、设备绑定、Rendezvous、共享 checkpoint 及目标通信后端。用户限定的远端范围、设备或预算发生变化时，反馈 `conflicts` 给 orchestrator。 [Slurm 资源参数](https://slurm.schedmd.com/sbatch.html) · [Installer 预检](../../onescience-installer/references/preflight-validation.md)
+## 按候选队列计算资源
+
+1. 先应用用户限定的站点、设备、预算和数据访问范围。逐条读取 `onescience.json.runtime.cluster` 的队列配置，`gpu_type` 随该队列条目读取。使用对应分区的 Runsite 事实和资源限制。
+2. 按任务拓扑计算节点数、每节点卡数、每节点 task 数和 `cpus_per_task`，分开计算每节点主机内存、每卡显存和作业时限。若队列有每 CPU 主机内存上限，先用请求的每节点内存除以上限并向上取整，得到该内存请求所需的最少每节点 CPU 数。再按每节点 task 数向上换算每 task 的 CPU 下限，同时考虑任务自身的 CPU 需求。若队列还有每节点内存上限，两项限制都要满足。
+3. 输出每个候选的资源组合、依据、冲突和缺失的队列事实。记录框架、ABI、扩展和设备后端要求。多节点同时记录启动器、每节点 rank、设备绑定、Rendezvous、共享 checkpoint 和通信后端要求，随计划交接给下游核验。 [Slurm 资源参数](https://slurm.schedmd.com/sbatch.html)
 
 ## 恢复决策
 
@@ -26,8 +30,8 @@
 
 | 情形 | 期望决策 |
 |---|---|
-| 本地 CPU 能完成的短任务 | 给出本地候选，仅保留已有执行的必要预检。 |
+| 本地 CPU 能完成的短任务 | 给出本地候选及 CPU、内存和时长的计算依据。 |
 | 单设备容量不足 | 给出峰值依据，比较任务允许的 microbatch、资源提升或分片，先校准承重假设。 |
-| 多节点 | 把拓扑及目标通信预检置于真正提交之前。 |
+| 多节点 | 按队列容量计算节点、卡数及 rank 拓扑，并记录目标通信要求。 |
 | CUDA 专有扩展、目标却是 DCU | 保留目标限制，绑定实际兼容性证据或待验证条件，报告阻塞的执行阶段。 |
 | 队列抢占 | 先核验旧 ID 与真实终态、业务 checkpoint 和剩余预算，再建议受控恢复。 |

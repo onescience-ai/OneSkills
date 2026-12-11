@@ -8,7 +8,8 @@
 
 - `execution_channel=local_slurm`
 - `submission_target`
-- `onescience.json.runtime.conda`
+- `runtime.environment.mode`
+- `runtime.conda`（`direct` 模式）或 `runtime.overlay`（`overlay` 模式）
 - `execution_target.modules`
 - `runtime.script.work_dir`
 - `runtime.script.code_path`
@@ -26,10 +27,10 @@
 ## Steps
 
 1. 先确定测试目录 `work_dir`，优先取 `runtime.script.work_dir`。
-2. 在测试目录生成 `run_job.slurm`：`local_slurm` 必须先根据目标硬件选择唯一模板，CPU 匹配 `./assets/templates/slurm_cpu.sh`，DCU 匹配 `./assets/templates/slurm_dcu.sh`，GPU 匹配 `./assets/templates/slurm_gpu.sh`；仅当预检已明确是多机多卡 torchrun 入口时，才允许改用 `./assets/templates/slurm_gpu_multinode_torchrun.sh`。选定模板后，将预检通过的 `job_cluster` 映射到 `cluster.*`，其余字段由 `runtime.target.*`、`execution_target.modules`、`runtime.script.*`、`execution_target.env_vars` 和 `runtime.conda.enabled` 渲染。随后按 [资源解析](job-resource-resolution.md) 挂接必要的容量守卫，sidecar 随脚本交接，提交时传 `resource_resolution_path`。
-3. 如果 `runtime.conda.enabled=true`，在 `run_job.slurm` 中加入 `runtime.conda.activate_script`。
-4. 如果 `runtime.conda.enabled=false`，在 `run_job.slurm` 中跳过 conda 激活，直接使用当前目标环境。
-5. DCU 脚本用 `prepare_slurm_job.py` 的模板渲染入口，从任务配置读取 `runtime.conda`，按模板固定加载 `sghpc-mpi-gcc/26.3` 和 `sghpcdas/25.6`。其余模板按 `execution_target.modules` 的顺序加载。DCU 设备检查与训练在同一 Slurm 脚本内运行，共用解释器和隔离入口。
+2. 在测试目录生成 `run_job.slurm`：`local_slurm` 必须先根据目标硬件选择唯一模板，CPU 匹配 `./assets/templates/<mode>/slurm_cpu.sh`，DCU 匹配 `./assets/templates/<mode>/slurm_dcu.sh`，GPU 匹配 `./assets/templates/<mode>/slurm_gpu.sh`；仅当预检已明确是多机多卡 torchrun 入口时，才允许改用 `./assets/templates/<mode>/slurm_gpu_multinode_torchrun.sh`。选定模板后，将预检通过的 `job_cluster` 映射到 `cluster.*`，其余字段由 `runtime.target.*`、`execution_target.modules`、`runtime.script.*`、`execution_target.env_vars` 和 `runtime.conda.enabled` 渲染。随后按 [资源解析](job-resource-resolution.md) 挂接必要的容量守卫，sidecar 随脚本交接，提交时传 `resource_resolution_path`。
+3. `direct` 模式按 `runtime.conda.enabled` 决定是否在脚本中加入 `runtime.conda.activate_script`。
+4. `overlay` 模式使用[已验证的初始化片段](overlay/environment.md)，在设备检查和业务启动前完成加载。
+5. DCU 脚本使用 `prepare_slurm_job.py` 渲染初始化。直接安装模式沿用模板的 DTK 模块。Overlay 模式加载 Runsite 回执中的模块。DCU 设备检查与训练在同一 Slurm 脚本内使用同一解释器和隔离入口。
 6. 在 `work_dir` 中先创建 `logs/`。托管作业通过生命周期工具提交，旧版同步路径执行 `sbatch run_job.slurm`。日志由 Slurm 在脚本执行前打开。
 7. 托管作业通过运行记录观察和回收，旧版路径使用 `squeue` / `sacct`。
 8. 从本地绑定的日志目录读取本次作业的 `*.out` 和 `*.err`。回执用 `local_log_dir` 返回实际路径。

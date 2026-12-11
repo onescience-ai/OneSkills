@@ -1,5 +1,5 @@
 #!/bin/bash
-# backend_id: slurm_dcu
+# backend_id: slurm_gpu
 # runtime_status: stable
 #SBATCH -p {cluster.partition}
 #SBATCH -N {cluster.nodes}
@@ -11,39 +11,24 @@
 #SBATCH --mem={cluster.memory}
 #SBATCH -o logs/%j.out
 #SBATCH -e logs/%j.err
-#SBATCH --exclusive
 
-set -e
 echo "START TIME: $(date)"
 if [ -r /etc/profile ]; then
     source /etc/profile
 fi
 if [ -r /etc/profile.d/modules.sh ]; then
     source /etc/profile.d/modules.sh
-elif [ -r /usr/share/Modules/init/bash ]; then
-    source /usr/share/Modules/init/bash
 fi
-module purge
-if [ -d /public/software/sghpc_sdk/modulefiles ]; then
-    module use /public/software/sghpc_sdk/modulefiles
-elif [ -d /work2/share/sghpc_sdk/modulefiles ]; then
-    module use /work2/share/sghpc_sdk/modulefiles
-fi
-module load sghpc-mpi-gcc/26.3
-module load sghpcdas/25.6
-source "$ROCM_PATH/cuda/env.sh"
+{overlay.setup}
 
-{conda.activate_script}
-if [ -n "${CONDA_PREFIX:-}" ]; then
-    export LD_LIBRARY_PATH="$CONDA_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-fi
-
-##### onescience datasets and models Launch env #####
 export ONESCIENCE_DATASETS_DIR={env_vars.ONESCIENCE_DATASETS_DIR}
 export ONESCIENCE_MODELS_DIR={env_vars.ONESCIENCE_MODELS_DIR}
 
 ##### Show env #####
-which python
+command -v {runtime.python}
+
+##### Set accelerator visibility #####
+{backend.device_visibility_export}
 
 export OMP_NUM_THREADS={cluster.cpus_per_task}
 nodes=$(scontrol show hostnames $SLURM_JOB_NODELIST)
@@ -55,6 +40,6 @@ echo SLURM_NNODES=$SLURM_NNODES
 echo "Nodes: ${nodes_array[*]}"
 echo SLURM_NTASKS=$SLURM_NTASKS
 
-python -c 'import sys, torch; torch.cuda.init(); count = torch.cuda.device_count(); print("HIP", torch.version.hip, "visible DCUs", count, flush=True); sys.exit(0 if torch.version.hip and count >= int(sys.argv[1]) else "Requested DCUs are unavailable")' {cluster.gpus_per_node}
+{script.startup_guard}
 # onescience:training-entry
-python {script.code_path}
+{runtime.python} {script.code_path}

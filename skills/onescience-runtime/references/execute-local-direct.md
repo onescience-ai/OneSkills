@@ -8,7 +8,8 @@
 
 - `execution_channel=local_direct`
 - `submission_target`
-- `runtime.conda`
+- `runtime.environment.mode`
+- `runtime.conda`（`direct` 模式）或 `runtime.overlay`（`overlay` 模式）
 - `execution_target.modules`
 - `runtime.script.work_dir`
 - `runtime.script.code_path`
@@ -22,12 +23,12 @@
 ## Steps
 
 1. 先确定本地测试目录 `work_dir`：优先取 `runtime.script.work_dir`，缺失时回退到 `runtime.script.code_path` 所在目录。
-2. 在测试目录生成任务执行脚本，脚本名优先使用 `run_job.sh`；`local_direct` 固定匹配 `./assets/templates/local_direct.sh` 模板，再按 `runtime.conda.enabled` 分支渲染。
+2. 在测试目录使用 `./assets/templates/<mode>/local_direct.sh` 渲染 `run_job.sh`，按任务绑定的环境模式组装初始化。
 3. 按 `execution_target.modules` 的顺序逐个执行 `module load <module>`；例如：
    - `module load sghpc-mpi-gcc/26.3`
    - `module load sghpcdas/25.6`
-4. 如果 `runtime.conda.enabled=true`，先执行 `runtime.conda.activate_script`，再进入测试目录。
-5. 如果 `runtime.conda.enabled=false`，不要激活 conda，直接进入测试目录执行测试脚本。
+4. `direct` 模式在 `runtime.conda.enabled=true` 时执行 `runtime.conda.activate_script`。未启用 Conda 时使用已核验的当前解释器。
+5. `overlay` 模式执行[已验证的初始化片段](overlay/environment.md)，然后在任务目录启动入口。
 6. 加速任务沿用 Installer 在 `evidence.gpu_info` 核验的设备绑定。进入 `work_dir` 后按作业身份选启动方式。托管作业把已生成的脚本交作业生命周期工具，旧版同步任务直接执行其既有入口。
 7. 记录 stdout/stderr、退出码、产物文件和日志目录。
 8. stdout/stderr 使用已绑定的本地日志目录。业务产物按入口的输出路径写入。

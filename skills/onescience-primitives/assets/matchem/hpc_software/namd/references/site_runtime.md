@@ -12,7 +12,7 @@
 
 ## 源技能的站点细则
 
-以下为源版本记录，不代表本集群已验证。`$PACKAGE_URL` 等变量由授权渠道提供；不收录源版站点分享链接、代理凭据和用户绝对路径。
+以下为源版本记录。包地址默认值见本卡元数据的 `installation.packages[].package_url`。示例中的地址变量使用 Installer 针对所选构建解析的值。
 
 下载来源与同级解压遵循 [共用包准备规则](../usage.md#package_preparation)：
 

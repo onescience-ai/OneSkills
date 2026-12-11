@@ -27,8 +27,20 @@
       "title": "ABACUS 集群环境与算例补充",
       "purpose": "核对软件构建、应用依赖、算例及适配边界。",
       "source": "onesc-ai/skills/onescience-abacus-adaptive-slurm/references/abacus.md",
-      "sha256": "e0e9837c0267bf8454a54730d19f97e9b6388ddc12b75a7e85bd1aab10c2d25f",
+      "sha256": "1454b906f50f722d77a3dcae0c51f778c2a5447e6f8e62cde2e0dd0bf769794e",
       "media_type": "text/markdown"
     }
-  ]
+  ],
+  "installation": {
+    "packages": [
+      {
+        "version": "3.9.0.27",
+        "build": "Abacus-3.9.0.27.dtk26.04-04Nov2026",
+        "archive_name": "Abacus-3.9.0.27.dtk26.04-04Nov2026.tar.gz",
+        "package_url": "https://zzefile.scnet.cn:65011/efile/s/d/aHBjX3Rlc3QwMQ==/0791a0c4d382fa2e",
+        "accelerator": "dcu",
+        "dtk_version": "26.04"
+      }
+    ]
+  }
 }

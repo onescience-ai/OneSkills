@@ -1,44 +1,5 @@
-"""Resource provisioning entry point for ``onescience-resource-fetch``.
+"""Resolve shared or task-local resources and publish missing inputs into the task."""
 
-Resolves one logical resource (a dataset or a model/checkpoint bundle) to a
-usable local directory through three ordered stages:
-
-    1. explicit path   — caller gave ``--local-dir`` / ``source_dir``
-    2. local probe     — unified cache, workspace data dirs, shared-store find,
-                        registry record (nearest-first, no download)
-    3. fetch           — ModelScope (default), HuggingFace (``--source hf``) or an
-                        official direct link (``--source url``) when 1-2 miss (缺即下)
-
-Which provider fills stage 3 is the host model's decision (see
-``references/source_selection.md``): ModelScope is a solid default for its CN
-reach and validated pipeline, but is *not* automatically first — a shared-store
-hit always wins, and HuggingFace/an official link is chosen when the resource's
-canonical or latest home is there rather than the ModelScope mirror.
-
-Then the payload is verified (visible files / required patterns / size floor),
-registered in ``~/.onescience/resource_registry.json``, and reported as a
-``resource_retrieval_result`` with a ``provisioned_resources`` extension.
-
-Usage:
-
-    python scripts/fetch_resource.py provision --name <name> --kind dataset|model
-    python scripts/fetch_resource.py search    --query <keyword> --kind dataset|model
-    python scripts/fetch_resource.py probe     --name <name> --kind model
-    python scripts/fetch_resource.py list
-
-Callers should not have to know an organization name: a bare ``--name`` is
-resolved through site search and *ranked* (name exactness, task-hint overlap,
-popularity, trusted namespace, size), so the top candidate is fetched and the
-runner-ups are retried in order. ``search`` exposes the same ranking for
-task-level requests that name no resource at all.
-
-Cache location honors ``ONESCIENCE_RESOURCE_HOME`` (default ``~/.onescience``).
-Task provisioning probes the OneStore root for the resource kind and defaults
-to publishing under ``<task-run-dir>/<name>``.
-
-Exit codes: 0 = usable resource delivered; 1 = blocked/failed (reason in the
-JSON); 2 = bad invocation.
-"""
 
 from __future__ import annotations
 
@@ -46,8 +7,10 @@ import argparse
 from dataclasses import replace
 import fnmatch
 import json
+import os
 import re
 import shutil
+import stat
 import sys
 import tarfile
 import tempfile
@@ -289,46 +252,6 @@ def plan_repos(name: str, kind: str, args: argparse.Namespace,
 # Stage 1 / 2: resolution without network
 # ----------------------------------------------------------------------
 
-def resolve_local(name: str,
-                  kind: str,
-                  local_dir: Optional[str],
-                  extra_probe_paths: List[str],
-                  domain: Optional[str] = None,
-                  shared_roots: Optional[List[str]] = None,
-                  find_shared: bool = False) -> Optional[Dict[str, Any]]:
-    if local_dir:
-        cand = Path(local_dir).expanduser()
-        stats = rp.dir_stats(cand) if cand.is_dir() else {"files": 0, "bytes": 0}
-        if stats["files"] == 0:
-            raise Blocked(
-                f"explicit source_dir has no visible file: {cand}",
-                "explicit_path_empty",
-                {"path": str(cand)},
-            )
-        return {"path": str(cand), "method": METHOD_EXPLICIT, **stats}
-
-    for probe in rp.probe_candidates(name, kind, extra_probe_paths, domain):
-        if probe["usable"]:
-            # A hit on the unified cache directory is a cache hit, not just some
-            # local file: callers use that label to decide whether a refresh or a
-            # re-download is warranted.
-            hit_cache = probe["path"] == str(rp.cache_dir_for(name, kind).resolve())
-            return {"path": probe["path"],
-                    "method": METHOD_CACHE_HIT if hit_cache else METHOD_PROBE,
-                    "files": probe["files"], "bytes": probe["bytes"]}
-
-    # Shared-store find: a bounded, read-only name search across the site's
-    # pre-seeded shared roots. Nearest-first — a copy that already exists on a
-    # shared volume beats any download, so it runs before stage 3. Opt-in via
-    # --find-shared / --shared-root / ONESCIENCE_SHARED_ROOTS.
-    if find_shared or shared_roots:
-        for hit in rp.find_shared(name, extra_roots=shared_roots):
-            return {"path": hit["path"], "method": METHOD_SHARED_FIND,
-                    "files": hit["files"], "bytes": hit["bytes"],
-                    "shared_root": hit["root"]}
-    return None
-
-
 # ----------------------------------------------------------------------
 # Verification
 # ----------------------------------------------------------------------
@@ -422,9 +345,8 @@ def _stage3_plan(name: str, kind: str, args: argparse.Namespace,
 
 def _stage3_fetch(name: str, kind: str, cache_dir: Path,
                   step: Dict[str, Any],
-                  args: argparse.Namespace, work: Optional[Path] = None):
+                  args: argparse.Namespace, work: Path):
     """Call the backend for the chosen provider; all share cache primitives."""
-    work = work or rp.work_dir_for(name, kind)
     download_files = getattr(args, "download_file", [])
     filters = {"allow_patterns": download_files} if download_files else {}
     if args.source == "hf":
@@ -573,45 +495,83 @@ def probe_task_candidate(path, method, alias, source, expected_repo, args, probe
         return None
 
 
-def task_local(name, kind, dest, args, probes, repo_id=None):
-    expected_repo, names = task_resource_names(name, kind, args, repo_id)
-    shared = rp.SHARED_ROOTS[kind]
+def shared_resource_at(shared, names, expected_repo, args, probes):
+    def record_error(exc):
+        probes.append({"path": str(exc.filename or shared), "method": METHOD_SHARED_FIND,
+                       "outcome": "unreadable", "error": str(exc)})
+
+    def record_limit():
+        probes.append({"path": str(shared), "method": METHOD_SHARED_FIND, "outcome": "scan_limit"})
+
     try:
-        shared.stat()
-        if not shared.is_dir():
-            probes.append({"path": str(shared), "outcome": "not_directory"})
-            shared = None
+        if not stat.S_ISDIR(shared.stat().st_mode):
+            probes.append({"path": str(shared), "method": METHOD_SHARED_FIND, "outcome": "not_directory"})
+            return None
     except FileNotFoundError:
-        probes.append({"path": str(shared), "outcome": "missing_root"})
-        shared = None
+        probes.append({"path": str(shared), "method": METHOD_SHARED_FIND, "outcome": "missing_root"})
+        return None
     except OSError as exc:
-        probes.append({"path": str(shared), "outcome": "unreadable", "error": str(exc)})
-        shared = None
-    if shared:
-        documented_paths = {alias for alias in args.local_alias if "/" in alias and alias in names}
-        exact_paths = ((shared / alias, alias) for alias in names if alias in documented_paths)
-        exact_names = ((shared / alias, alias) for alias in names if alias not in documented_paths)
-        for matches in (exact_paths, exact_names, rp.task_shared_matches(shared, names, max_depth=1),
-                        rp.task_shared_matches(shared, names, min_depth=2)):
-            hits = {}
-            for path, alias in matches:
-                hit = probe_task_candidate(path, METHOD_SHARED_FIND, alias, names[alias],
-                                           expected_repo, args, probes, root=shared)
-                if hit:
-                    hits.setdefault(hit["path"], hit)
-            if hits:
-                identified = [hit for hit in hits.values()
-                              if expected_repo and hit["receipt"].get("repo_id") == expected_repo]
-                best = identified or list(hits.values())
-                if len(best) != 1:
-                    raise Blocked("multiple verified shared paths match this resource",
-                                  "shared_resource_ambiguous", {"probed": probes, "candidates": list(hits)})
-                best[0]["match"]["outcome"] = "hit"
-                return best[0]
-    task_dir = Path(args.task_run_dir).expanduser().resolve()
+        record_error(exc)
+        return None
+    documented_paths = {alias for alias in args.local_alias if "/" in alias and alias in names}
+    exact_paths = ((shared / alias, alias) for alias in names if alias in documented_paths)
+    exact_names = ((shared / alias, alias) for alias in names
+                   if alias not in documented_paths and names[alias] != "domain_path")
+    domain_paths = ((shared / alias, alias) for alias in names if names[alias] == "domain_path")
+    walk_options = {"on_error": record_error, "on_limit": record_limit}
+    for matches in (exact_paths, exact_names, domain_paths,
+                    rp.task_shared_matches(shared, names, max_depth=1, **walk_options),
+                    rp.task_shared_matches(shared, names, min_depth=2, **walk_options)):
+        hits = {}
+        for path, alias in matches:
+            hit = probe_task_candidate(path, METHOD_SHARED_FIND, alias, names[alias],
+                                       expected_repo, args, probes, root=shared)
+            if hit:
+                hits.setdefault(hit["path"], hit)
+        if hits:
+            identified = [hit for hit in hits.values()
+                          if expected_repo and hit["receipt"].get("repo_id") == expected_repo]
+            best = identified or list(hits.values())
+            if len(best) != 1:
+                raise Blocked("multiple verified shared paths match this resource",
+                              "shared_resource_ambiguous", {"probed": probes, "candidates": list(hits)})
+            best[0]["match"]["outcome"] = "hit"
+            return best[0]
+    return None
+
+
+def shared_resource(kind, names, expected_repo, args, probes):
+    bound_root = args.task_shared_root
+    if bound_root and not Path(bound_root).is_absolute():
+        raise ValueError("task shared root must be an absolute path")
+    roots = [bound_root or str(rp.SHARED_ROOTS[kind]), *args.shared_root]
+    if args.find_shared:
+        roots.extend(filter(None, os.environ.get(rp.ENV_SHARED_ROOTS, "").split(os.pathsep)))
+    for shared in dict.fromkeys(Path(root).expanduser() for root in roots):
+        hit = shared_resource_at(shared, names, expected_repo, args, probes)
+        if hit:
+            return hit
+    return None
+
+
+def require_shared_probe(probes):
+    if any(probe["method"] == METHOD_SHARED_FIND
+           and probe["outcome"] in {"unreadable", "scan_limit", "not_directory"} for probe in probes):
+        raise Blocked("shared resource availability could not be confirmed",
+                      "shared_probe_incomplete", {"probed": probes})
+
+
+def task_local(name, kind, dest, args, probes, paths, repo_id=None):
+    expected_repo, names = task_resource_names(name, kind, args, repo_id)
+    if args.domain and NAME_RE.fullmatch(args.domain):
+        names.setdefault(f"{args.domain}/{name}", "domain_path")
+    hit = shared_resource(kind, names, expected_repo, args, probes)
+    if hit:
+        return hit
+    task_dir = paths.root
     old_root = task_dir / ("data" if kind == rp.KIND_DATASET else "weights")
     old_default = old_root / ("raw" if kind == rp.KIND_DATASET else "pretrained")
-    primary_paths = (dest, old_default / name, old_root / name)
+    primary_paths = (dest, task_dir / name, old_default / name, old_root / name)
     local_paths = dict.fromkeys(primary_paths, name)
     for directory in (dest.parent, old_default, old_root):
         for alias in names:
@@ -620,21 +580,26 @@ def task_local(name, kind, dest, args, probes, repo_id=None):
         path = Path(raw).expanduser()
         path = path if path.is_absolute() else task_dir / path
         local_paths.setdefault(path, path.name)
+    indexed = rp.registry_load(paths.registry)["resources"].get(f"{kind}:{name}")
+    indexed_path = None
+    if (isinstance(indexed, dict) and indexed.get("verified") is True
+            and isinstance(indexed.get("local_path"), str)):
+        indexed_path = Path(indexed["local_path"])
+        local_paths.setdefault(indexed_path, name)
     for path, alias in local_paths.items():
-        if path not in primary_paths and expected_repo is None:
+        if path not in primary_paths and path != indexed_path and expected_repo is None:
             continue
-        root = dest.parent if path.parent == dest.parent else task_dir
         hit = probe_task_candidate(path, METHOD_CACHE_HIT, alias, "task_receipt",
-                                   expected_repo, args, probes, root=root)
+                                   expected_repo, args, probes, root=task_dir)
         if hit:
             hit["match"]["outcome"] = "hit"
             return hit
     return None
 
 
-def stage_task_resource(name, kind, dest, step, args):
+def stage_task_resource(name, kind, dest, step, args, paths):
     """Verify a temporary download before publishing it to the task directory."""
-    scope = dest.parent / ".onescience" / name
+    scope = paths.staging(dest)
     scope.mkdir(parents=True, exist_ok=True)
     with hub._fetch_lock(scope):
         existing = probe_task_candidate(dest, METHOD_CACHE_HIT, name, "task_receipt",
@@ -647,7 +612,9 @@ def stage_task_resource(name, kind, dest, step, args):
         with tempfile.TemporaryDirectory(dir=scope) as tmp:
             staging = Path(tmp)
             payload = staging / name
-            result = _stage3_fetch(name, kind, payload, step, args, work=staging / "work")
+            with hub.provider_cache(paths.writable(paths.cache / "providers"), staging):
+                result = _stage3_fetch(name, kind, payload, step, args, work=staging / "work")
+            validate_staged_payload(payload)
             report = verify(str(payload), args.required_file, args.min_files, args.min_bytes)
             if not report["passed"]:
                 raise Blocked(f"download failed verification for {name}",
@@ -656,12 +623,28 @@ def stage_task_resource(name, kind, dest, step, args):
                        "source": args.source, "revision": args.revision,
                        "download_files": args.download_file,
                        "content_digest": rp.content_digest(payload)}
-            (payload / TASK_RECEIPT).write_text(json.dumps(receipt), encoding="utf-8")
+            rp.atomic_write_json(payload / TASK_RECEIPT, receipt)
             publish_task_resource(payload, dest, staging)
             return replace(result, local_path=str(dest))
 
 
+def validate_staged_payload(payload):
+    if payload.is_symlink() or not payload.is_dir():
+        raise Blocked("downloaded resource is not a regular directory", "verification_failed")
+    for directory, children, files in os.walk(payload, followlinks=False):
+        for name in children + files:
+            path = Path(directory) / name
+            if path.is_symlink() and (path.readlink().is_absolute()
+                                      or not path.resolve().is_relative_to(payload)):
+                raise Blocked("downloaded symbolic link escapes its resource",
+                              "verification_failed", {"file": str(path)})
+    receipt = payload / TASK_RECEIPT
+    if receipt.exists() and not receipt.is_file():
+        raise Blocked("downloaded resource contains an invalid task receipt", "verification_failed")
+
+
 def publish_task_resource(payload, dest, staging):
+    dest.parent.mkdir(parents=True, exist_ok=True)
     previous = staging / ".previous"
     if dest.exists() or dest.is_symlink():
         if dest.is_symlink() or not dest.is_dir() or not read_task_receipt(dest):
@@ -676,9 +659,9 @@ def publish_task_resource(payload, dest, staging):
         raise
 
 
-def stage_shared_archive(resolved, dest, args):
+def stage_shared_archive(resolved, dest, args, paths):
     source = Path(resolved["path"])
-    scope = dest.parent / ".onescience" / dest.name
+    scope = paths.staging(dest)
     scope.mkdir(parents=True, exist_ok=True)
     with hub._fetch_lock(scope):
         stat = source.stat()
@@ -705,7 +688,7 @@ def extract_task_archive(resolved, dest, args, source, scope, origin):
         receipt = {**resolved["receipt"], "origin": origin, "source": args.source,
                    "revision": args.revision, "download_files": args.download_file,
                    "content_digest": rp.content_digest(payload)}
-        (payload / TASK_RECEIPT).write_text(json.dumps(receipt), encoding="utf-8")
+        rp.atomic_write_json(payload / TASK_RECEIPT, receipt)
         publish_task_resource(payload, dest, staging)
     return {**resolved, "path": str(dest), "report": report, "archive": False}
 
@@ -736,47 +719,34 @@ def provision_one(name: str,
                   args: argparse.Namespace) -> Dict[str, Any]:
     """Resolve one resource end to end; raises Blocked on unrecoverable misses."""
     name = validate_name(name)
-    task_dir = getattr(args, "task_run_dir", None)
-    download_name = getattr(args, "download_name", None)
+    paths = rp.TaskPaths(args.task_run_dir)
+    download_name = args.download_name
     if download_name:
         validate_name(download_name)
-    cache_dir = rp.cache_dir_for(name, kind)
-    if task_dir:
-        root = Path(getattr(args, "task_resource_dir", None) or ".").expanduser()
-        cache_dir = (Path(task_dir).expanduser().resolve() / root).resolve() / name
+    destination = paths.destination(name, kind, args.resource_role, args.task_resource_dir)
     probes = []
-    warnings: List[str] = []
-    if task_dir:
-        if args.local_dir:
-            expected_repo, _ = task_resource_names(name, kind, args)
-            path = Path(args.local_dir).expanduser()
-            if not path.is_absolute():
-                path = Path(task_dir).expanduser() / path
-            resolved = probe_task_candidate(path, METHOD_EXPLICIT, path.name, "explicit_path",
-                                            expected_repo, args, probes)
-            if not resolved:
-                raise Blocked("explicit resource path did not pass verification",
-                              "explicit_path_empty" if not path.exists() else "verification_failed",
-                              {"path": str(path), "probed": probes})
-        else:
-            resolved = task_local(name, kind, cache_dir, args, probes)
+    _, registry_warning = rp.registry_status(paths.registry)
+    warnings = [registry_warning] if registry_warning else []
+    if args.local_dir:
+        expected_repo, _ = task_resource_names(name, kind, args)
+        path = paths.root / Path(args.local_dir).expanduser()
+        resolved = probe_task_candidate(path, METHOD_EXPLICIT, path.name, "explicit_path",
+                                        expected_repo, args, probes)
+        if not resolved:
+            raise Blocked("explicit resource path did not pass verification",
+                          "explicit_path_empty" if not path.exists() else "verification_failed",
+                          {"path": str(path), "probed": probes})
     else:
-        if not task_dir:
-            _, registry_warning = rp.registry_status()
-            if registry_warning:
-                warnings.append(registry_warning)
-        resolved = resolve_local(name, kind, args.local_dir,
-                                 args.extra_probe_path, args.domain,
-                                 shared_roots=args.shared_root,
-                                 find_shared=args.find_shared)
+        resolved = task_local(name, kind, destination, args, probes, paths)
 
-    if resolved is None and args.probe_only:
-        raise Blocked(
-            f"{kind} '{name}' not found locally and probe-only mode forbids download",
-            "resource_missing",
-            {"probed": probes if task_dir else rp.probe_candidates(
-                name, kind, args.extra_probe_path, args.domain)},
-        )
+    if resolved is None:
+        require_shared_probe(probes)
+        if args.probe_only:
+            raise Blocked(
+                f"{kind} '{name}' not found locally and probe-only mode forbids download",
+                "resource_missing",
+                {"probed": probes},
+            )
 
     fetch_details: Optional[Dict[str, Any]] = None
     selection: Optional[Dict[str, Any]] = None
@@ -785,31 +755,28 @@ def provision_one(name: str,
         try:
             plan = _stage3_plan(name, kind, args, warnings)
         except Blocked as exc:
-            if task_dir:
-                exc.details["probed"] = probes
+            exc.details["probed"] = probes
             raise
         last: Optional[Blocked] = None
         for idx, step in enumerate(plan):
             new_names = step["repo_id_source"] in {SOURCE_NAME_SEARCH, SOURCE_SEARCH_RANKED}
-            if task_dir and args.source == "url" and not download_name:
+            if args.source == "url" and not download_name:
                 discovered = hub.url_download_name(step["repo_id"])
                 if discovered and NAME_RE.fullmatch(discovered):
                     args = argparse.Namespace(**{**vars(args), "download_name": discovered})
                     new_names = True
-            if task_dir and new_names:
-                resolved = task_local(name, kind, cache_dir, args, probes, repo_id=step["repo_id"])
+            if new_names:
+                resolved = task_local(name, kind, destination, args, probes, paths, repo_id=step["repo_id"])
                 if resolved:
                     selection = step["selection"]
                     break
-            free = rp.free_bytes(cache_dir)
+                require_shared_probe(probes)
+            free = rp.free_bytes(destination)
             if free is not None and free < rp.MIN_FREE_BYTES:
                 raise Blocked(f"insufficient free space on the cache volume: {free} bytes free",
                               hub.REASON_DISK, {"free_bytes": free, "required_bytes": rp.MIN_FREE_BYTES})
             try:
-                if task_dir:
-                    result = stage_task_resource(name, kind, cache_dir, step, args)
-                else:
-                    result = _stage3_fetch(name, kind, cache_dir, step, args)
+                result = stage_task_resource(name, kind, destination, step, args, paths)
             except (hub.FetchError, Blocked) as exc:
                 last = Blocked(str(exc), exc.reason, dict(exc.details or {}))
                 attempts.append({"repo_id": step["repo_id"],
@@ -817,8 +784,7 @@ def provision_one(name: str,
                                  "outcome": exc.reason})
                 if exc.reason not in RETRYABLE_REASONS or idx + 1 >= len(plan):
                     last.details["fetch_attempts"] = attempts
-                    if task_dir:
-                        last.details["probed"] = probes
+                    last.details["probed"] = probes
                     if step["selection"]:
                         last.details["selection"] = step["selection"]
                     raise last from exc
@@ -865,7 +831,7 @@ def provision_one(name: str,
             )
 
     if resolved.get("archive") and not args.probe_only:
-        resolved = stage_shared_archive(resolved, cache_dir, args)
+        resolved = stage_shared_archive(resolved, destination, args, paths)
     root = Path(resolved["path"])
     report = resolved.get("report")
     if report is None:
@@ -884,10 +850,8 @@ def provision_one(name: str,
 
     source = fetch_details or resolved.get("receipt", {})
     entry = {
-        "repo_id": source.get("repo_id") if task_dir else
-        source.get("repo_id") or registry_repo_id(name),
-        "repo_id_source": source.get("repo_id_source", "unknown" if task_dir
-                                     else "registry_or_unknown"),
+        "repo_id": source.get("repo_id"),
+        "repo_id_source": source.get("repo_id_source", "unknown"),
         "fetch_method": (fetch_details or {}).get("method", resolved["method"]),
         "provider": _provider_for(resolved["method"]),
         "local_path": resolved["path"],
@@ -898,8 +862,9 @@ def provision_one(name: str,
         "domain": args.domain or None,
     }
     registry_key = None
-    if not task_dir and not args.probe_only and not args.no_register:
-        registry_key, _ = rp.registry_upsert(name, kind, entry)
+    if not args.probe_only and not args.no_register:
+        with hub._fetch_lock(paths.writable(paths.cache / "index-lock")):
+            registry_key, _ = rp.registry_upsert(paths.registry, name, kind, entry)
 
     return {
         "type": f"{kind}_resource",
@@ -922,24 +887,13 @@ def provision_one(name: str,
         "bytes": report["bytes"],
         "verification": report,
         "warnings": warnings,
-        **({"probed": probes, "revision": args.revision, "local_match": resolved.get("match"),
-            "materialization_required": bool(resolved.get("archive"))} if task_dir else {}),
+        "probed": probes,
+        "local_match": resolved.get("match"),
+        "revision": args.revision,
+        "materialization_required": bool(resolved.get("archive")),
         "why_matched": f"resolved by {resolved['method']}",
         "limitations": _limitations(resolved["method"], fetch_details),
     }
-
-
-def registry_repo_id(name: str) -> Optional[str]:
-    """repo_id recorded by an earlier fetch; never guessed for a local hit.
-
-    A directory found by probing proves only that data exists locally, so the
-    provenance stays whatever the registry recorded (or null) instead of being
-    back-filled with the default OneScience/<name> convention.
-    """
-    for entry in rp.registry_load()["resources"].values():
-        if entry.get("name") == name and entry.get("repo_id"):
-            return entry["repo_id"]
-    return None
 
 
 def _limitations(method: str, fetch_details: Optional[Dict[str, Any]]) -> str:
@@ -1006,7 +960,7 @@ RECOMMENDATIONS = {
     hub.REASON_NETWORK:
         "网络或镜像不可达：确认出网策略/代理后重试；离线环境可先 --probe-only 只做本地判定。",
     hub.REASON_DISK:
-        "缓存所在卷空间不足：清理缓存，或用 ONESCIENCE_RESOURCE_HOME 把缓存根换到大盘后重试。",
+        "任务目录所在卷空间不足：清理本任务缓存，或将任务绑定到容量足够的目录。",
     hub.REASON_CHECKSUM:
         "下载内容校验失败：删除对应缓存目录后重新拉取。",
     hub.REASON_EMPTY:
@@ -1023,6 +977,8 @@ RECOMMENDATIONS = {
         "只探测未下载：确认允许联网后去掉 --probe-only 重新 provision。",
     "shared_resource_ambiguous":
         "核对回执中的共享候选，传入已验证的 --source-dir、仓库 ID 或版本信息。",
+    "shared_probe_incomplete":
+        "核对回执中的共享根可读性和搜索范围，或传入已核实的具体资源路径。",
     "explicit_path_empty":
         "用户显式给出的目录里没有可见数据文件：核对路径或改由本地探测/ModelScope 获取。",
     "verification_failed":
@@ -1059,8 +1015,10 @@ def _add_common(p: argparse.ArgumentParser) -> None:
 
 
 def _add_provision(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--task-run-dir", help="目标环境的任务运行目录")
+    p.add_argument("--task-run-dir", required=True, help="目标环境的任务运行目录")
+    p.add_argument("--resource-role", choices=rp.RESOURCE_DIRECTORIES, help="任务产物目录角色")
     p.add_argument("--task-resource-dir", help="已授权的任务资源目录，相对任务运行目录或绝对路径")
+    p.add_argument("--task-shared-root", help="Runsite 已绑定的任务共享目录绝对路径")
     p.add_argument("--shared-revision", help="已从共享副本证据核实的版本")
     p.add_argument("--local-alias", action="append", default=[],
                    help="任务资源的已核实目录名或相对文件路径（可重复）")
@@ -1078,9 +1036,9 @@ def _add_provision(p: argparse.ArgumentParser) -> None:
     p.add_argument("--hf-endpoint", dest="hf_endpoint", default=None,
                    help="HuggingFace endpoint 覆盖（镜像，如 https://hf-mirror.com）；缺省读 HF_ENDPOINT")
     p.add_argument("--shared-root", dest="shared_root", action="append", default=[],
-                   help="共享目录根（可重复），配合 --find-shared 按名查找现成副本；也可用 ONESCIENCE_SHARED_ROOTS")
+                   help="追加有界搜索的共享根（可重复）")
     p.add_argument("--find-shared", dest="find_shared", action="store_true",
-                   help="在本地探测未命中时，对共享目录做一次有界按名 find（就近优先，命中即免下载）")
+                   help="同时搜索 ONESCIENCE_SHARED_ROOTS 声明的额外共享根")
     p.add_argument("--repo-id", dest="repo_id", default=None,
                    help="显式 ModelScope repo_id（最高优先级）")
     p.add_argument("--repo-hint", dest="repo_hint", action="append", default=[],
@@ -1115,13 +1073,13 @@ def _add_provision(p: argparse.ArgumentParser) -> None:
     p.add_argument("--allow-git-lfs-fallback", dest="allow_git_lfs_fallback",
                    action="store_true")
     p.add_argument("--no-register", dest="no_register", action="store_true",
-                   help="不写入 ~/.onescience/resource_registry.json")
+                   help="不更新任务资源索引")
 
 
 def _emit(payload: Dict[str, Any], output: Optional[str]) -> None:
     text = json.dumps(payload, indent=2, ensure_ascii=False)
     if output:
-        Path(output).write_text(text, encoding="utf-8")
+        rp.atomic_write_json(Path(output), payload)
     try:
         print(text)
     except UnicodeEncodeError:
@@ -1172,47 +1130,9 @@ def _single_shot_args(args: argparse.Namespace) -> Optional[str]:
 
 
 def cmd_probe(args: argparse.Namespace) -> int:
-    items: List[Dict[str, Any]] = []
-    missing: List[Dict[str, Any]] = []
-    for name in args.name:
-        try:
-            name = validate_name(name)
-        except Blocked as exc:
-            missing.append(missing_item(name, args.kind, exc))
-            continue
-        resolved = resolve_local(name, args.kind, None,
-                                 args.extra_probe_path, args.domain)
-        if resolved:
-            items.append({
-                "type": f"{args.kind}_resource",
-                "name": name,
-                "kind": args.kind,
-                "domain": args.domain or "general",
-                "path": resolved["path"],
-                "local_path": resolved["path"],
-                "resolution_method": resolved["method"],
-                "files": resolved["files"],
-                "bytes": resolved["bytes"],
-                "limitations": _limitations(resolved["method"], None),
-                "details": {"probed": rp.probe_candidates(
-                    name, args.kind, args.extra_probe_path, args.domain)},
-            })
-        else:
-            missing.append({
-                "name": name,
-                "kind": args.kind,
-                "reason": "resource_missing",
-                "message": f"{args.kind} '{name}' not found locally",
-                "suggested_repo_id": hub.default_repo_id(name),
-                "details": {"probed": rp.probe_candidates(
-                    name, args.kind, args.extra_probe_path, args.domain)},
-                "next_recommendation": RECOMMENDATIONS["resource_missing"],
-            })
-    payload = build_result(items, missing,
-                           args.query_summary or f"probe {args.kind}: {args.name}",
-                           args.domain)
-    _emit(payload, args.output)
-    return 0 if items and not missing else 1
+    args.probe_only = True
+    args.query_summary = args.query_summary or f"probe {args.kind}: {args.name}"
+    return cmd_provision(args)
 
 
 def cmd_search(args: argparse.Namespace) -> int:
@@ -1266,9 +1186,10 @@ def cmd_search(args: argparse.Namespace) -> int:
     return 0 if hit else 1
 
 
-def cmd_list(_: argparse.Namespace) -> int:
-    data = rp.registry_load()
-    print(json.dumps({"registry_path": str(rp.registry_path()), **data},
+def cmd_list(args: argparse.Namespace) -> int:
+    path = rp.TaskPaths(args.task_run_dir).registry
+    data = rp.registry_load(path)
+    print(json.dumps({"registry_path": str(path), **data},
                      indent=2, ensure_ascii=False))
     return 0
 
@@ -1285,8 +1206,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     p_probe = sub.add_parser("probe", help="只读探测本地是否已有该资源")
     _add_common(p_probe)
-    p_probe.add_argument("--extra-probe-path", dest="extra_probe_path",
-                         action="append", default=[])
+    _add_provision(p_probe)
     p_probe.add_argument("--output", default=None)
     p_probe.set_defaults(func=cmd_probe)
 
@@ -1305,14 +1225,21 @@ def main(argv: Optional[List[str]] = None) -> int:
                           help="把需凭据的仓库也纳入排序")
     p_search.add_argument("--page-size", dest="page_size", type=int,
                           default=hub.SEARCH_PAGE_SIZE)
+    p_search.add_argument("--task-run-dir", help="写入结果文件时绑定任务目录")
     p_search.add_argument("--output", default=None)
     p_search.set_defaults(func=cmd_search)
 
     p_list = sub.add_parser("list", help="打印资源注册表")
+    p_list.add_argument("--task-run-dir", required=True, help="待查询的任务目录")
     p_list.set_defaults(func=cmd_list)
 
     args = parser.parse_args(argv)
-    return args.func(args)
+    try:
+        if getattr(args, "output", None):
+            args.output = rp.TaskPaths(getattr(args, "task_run_dir", None)).writable(args.output)
+        return args.func(args)
+    except (OSError, ValueError, RuntimeError) as exc:
+        parser.error(str(exc))
 
 
 if __name__ == "__main__":

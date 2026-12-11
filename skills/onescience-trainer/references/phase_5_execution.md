@@ -4,6 +4,8 @@
 
 ## Runtime 交接
 
+训练的算力与调度要求随 `runtime_request.json` 交接。编排器按[执行站点与环境交接](../../onescience-orchestrator/references/execution_handoff_contract.md#执行站点与环境交接)完成 Runsite 选站和 Overlay Base 选择，并使用通过验证的回执准备目标环境。
+
 启动 runtime 前保存 `trainer_run_manifest.json`、runtime 请求和当前阶段。在途回执保持当前尝试及 `resume_manifest_path`。恢复时读取同一 manifest，继续原运行的回收或训练验证。抢占后由 trainer 核对 checkpoint 兼容及剩余预算，交给编排决定新尝试。
 
 准备 `trainer_workdir` 下的 `runtime_request.json`，在正式结果的缺项/建议中交编排器派发 Runtime；保存阶段、输入引用和恢复位置。编排器取得运行回执后续接 Trainer，再将真实结果写入 manifest 并完成训练验收，不重复提交：

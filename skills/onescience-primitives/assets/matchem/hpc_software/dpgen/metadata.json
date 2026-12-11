@@ -25,8 +25,20 @@
       "title": "DP-GEN 集群环境与算例补充",
       "purpose": "核对软件构建、应用依赖、算例及适配边界。",
       "source": "onesc-ai/skills/onescience-dpgen-adaptive-slurm/references/dpgen.md",
-      "sha256": "a7b067439b5c7c7981923d211d6d78464a4495a7025d69717d4d051e3b3048a7",
+      "sha256": "d996d361ceb25bb12be3da860bbe225af441e9e8b41d0099635c524dd5335d1b",
       "media_type": "text/markdown"
     }
-  ]
+  ],
+  "installation": {
+    "packages": [
+      {
+        "version": "0.14.0",
+        "build": "dpgen-v0.14.0.dtk2604-17Nov2026",
+        "archive_name": "dpgen-v0.14.0.dtk2604-17Nov2026.tar.gz",
+        "package_url": "https://zzefile.scnet.cn:65011/efile/s/d/aHBjX3Rlc3QwMQ==/e4e6e64dc70f7a27",
+        "accelerator": "dcu",
+        "dtk_version": "26.04"
+      }
+    ]
+  }
 }

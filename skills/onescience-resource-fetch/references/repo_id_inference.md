@@ -6,10 +6,10 @@
 
 | kind | 典型信号 | 落点 |
 | --- | --- | --- |
-| `model` | 权重、checkpoint、`.pt/.pth/.ckpt/.safetensors/.onnx`、"加载模型推理/微调"、ModelScope `models/` 页面、`from_pretrained` 的目标 | `~/.onescience/models/<name>/` |
-| `dataset` | 训练/评测数据、`.nc/.h5/.zarr/.csv/.extxyz/.xyz`、train/val/test 切分、ModelScope `datasets/` 页面、要交给 datapipe/standardizer | `~/.onescience/datasets/<name>/raw/` |
+| `model` | 权重、checkpoint、`.pt/.pth/.ckpt/.safetensors/.onnx`、"加载模型推理/微调"、ModelScope `models/` 页面、`from_pretrained` 的目标 | `<任务根>/weights/pretrained/<name>/` 或显式角色 `models/<name>/` |
+| `dataset` | 训练/评测数据、`.nc/.h5/.zarr/.csv/.extxyz/.xyz`、train/val/test 切分、ModelScope `datasets/` 页面、要交给 datapipe/standardizer | `<任务根>/data/raw/<name>/` |
 
-线索冲突时按优先级：用户原话 > 资源卡里给出的链接前缀（`datasets/` 还是 `models/`）> 消费方契约（trainer/infer 要 model，data-standardizer/dataset-builder 要 dataset）。仍判不准时**不回问用户**：按消费方默认选定一个 `kind`，先用 `search --kind` 确认该类型下确有候选再物化；任务确实两边都要（既要权重又要评测数据）时发两条 `provision_spec`，不要为了省事把同一份数据下两遍。
+线索冲突时按优先级：用户原话 > 资源卡里给出的链接前缀（`datasets/` 还是 `models/`）> 消费方契约（trainer/infer 要 model，data-standardizer/dataset-builder 要 dataset）。仍判不准时**不回问用户**：按消费方默认选定一个 `kind`，先用 `provision --probe-only` 核对共享和本地副本，确认缺项后再用 `search --kind` 核对线上候选；任务确实两边都要（既要权重又要评测数据）时发两条 `provision_spec`，不要为了省事把同一份数据下两遍。
 
 ## 2. name 规范
 

@@ -25,8 +25,20 @@
       "title": "OpenMM 集群环境与算例补充",
       "purpose": "核对软件构建、应用依赖、算例及适配边界。",
       "source": "onesc-ai/skills/onescience-openmm-adaptive-slurm/references/openmm.md",
-      "sha256": "a0329ffa3f60fee53067d081529d38ddec423fb92636516ec2597faa928b9804",
+      "sha256": "8c79de56ce6973aaefc576b66f1e3e213902c3330bf71b416c3a6ba84386b1a5",
       "media_type": "text/markdown"
     }
-  ]
+  ],
+  "installation": {
+    "packages": [
+      {
+        "version": "8.3.1",
+        "build": "OpenMM-v8.3.1.dtk2604-23Nov2026",
+        "archive_name": "OpenMM-v8.3.1.dtk2604-23Nov2026.tar.gz",
+        "package_url": "https://zzefile.scnet.cn:65011/efile/s/d/aHBjX3Rlc3QwMQ==/e817da178a5d2dd0",
+        "accelerator": "dcu",
+        "dtk_version": "26.04"
+      }
+    ]
+  }
 }

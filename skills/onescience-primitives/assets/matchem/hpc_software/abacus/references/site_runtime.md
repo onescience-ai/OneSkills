@@ -12,7 +12,7 @@ PW 示例用 `Si_ONCV_PBE-1.0.upf`；LCAO 用 `Si.pz-vbc.UPF` 和 `Si_lda_8.0au_
 
 ## 源技能的站点细则
 
-以下为源版本记录，不代表本集群已验证。`$PACKAGE_URL` 等变量由授权渠道提供；不收录源版站点分享链接、代理凭据和用户绝对路径。
+以下为源版本记录。包地址默认值见本卡元数据的 `installation.packages[].package_url`。示例中的地址变量使用 Installer 针对所选构建解析的值。
 
 包准备按 [共用规则](../usage.md#package_preparation) 优先复用归档/已解压目录。缺失时下载：
 

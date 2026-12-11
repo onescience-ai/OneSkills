@@ -55,7 +55,7 @@ which python
 conda run -n <env_name> python --version
 ```
 
-**远程环境检查**统一使用 [Installer SSH 入口](install_flow.md)。连接缺失或失败时按 [Runsite 交接](runsite-handoff.md) 处理。
+**远程环境检查**统一使用 [Installer SSH 入口](install_flow.md)。连接缺失或失败时按 [Runsite 交接](../runsite-handoff.md) 处理。
 
 ### 3.3 核心依赖导入检查
 
@@ -114,7 +114,7 @@ conda run -n <env_name> pip list | grep <关键包名>
 
 ### 3.7 GPU 可访问性检查
 
-**适用场景**：任务需要 NVIDIA GPU 或 DCU。用实际入口的解释器、环境初始化和设备可见范围执行。若当前探测进程运行在沙箱或登录节点，由 Runtime 在实际计算节点上补验，再填写现有的 `checks.gpu_accessible` 和 `environment_evidence`。
+**适用场景**：任务需要 NVIDIA GPU 或 DCU。用实际入口的解释器、环境初始化和设备可见范围执行。若当前探测进程运行在沙箱或登录节点，由 Runtime 在实际计算节点上补验。符合[单节点 Slurm Overlay 延后条件](../overlay/environment.md)时，可将待验项绑定到正式作业的启动守卫，`checks.gpu_accessible` 在补验前记录为 `skipped`。
 
 ```bash
 python - <<'PY'
@@ -197,7 +197,7 @@ Slurm 作业优先消费上游 `resource_requirements`，按本次 `job_cluster`
 
 估算结果写入预检报告中的 `gpu_memory_budget` 字段。
 
-本地加速直跑在实际解释器和可见设备范围内按选站传入的 `resource_requirements` 检查每卡显存、卡数、CPU 与主机内存。选择满足容量的设备，在 `evidence.gpu_info` 中记录实际入口需使用的设备及绑定方式，并核验该绑定。设备不可见返回 `local_accelerator_unavailable`，卡数、CPU 或主机内存不足返回 `insufficient_local_resources`，每卡显存不足沿用 `gpu_oom_all_gpus_insufficient`。Runtime 据此处理本地推理回退。缺包、后端不兼容或 ABI 错误沿环境诊断返回。 [Runtime 预检回退](../../onescience-runtime/references/preflight.md#本地推理资源不足时重新选站)
+本地加速直跑在实际解释器和可见设备范围内按选站传入的 `resource_requirements` 检查每卡显存、卡数、CPU 与主机内存。选择满足容量的设备，在 `evidence.gpu_info` 中记录实际入口需使用的设备及绑定方式，并核验该绑定。设备不可见返回 `local_accelerator_unavailable`，卡数、CPU 或主机内存不足返回 `insufficient_local_resources`，每卡显存不足沿用 `gpu_oom_all_gpus_insufficient`。Runtime 据此处理本地推理回退。缺包、后端不兼容或 ABI 错误沿环境诊断返回。 [Runtime 预检回退](../../../onescience-runtime/references/preflight.md#本地推理资源不足时重新选站)
 
 **参考案例**：
 - AlphaFold 3 7PNM (5337 tokens, 10 recycles)：推理 35 GiB + 物化 69 GiB，单卡需求 104 GiB > 可用 83 GiB → 单卡超限。多卡聚合：最低配置 ~74 GiB/卡 < 83 GiB，8 张卡均可行 → 建议 8 seed 多卡并行。
@@ -333,6 +333,7 @@ preflight_result:
   missing_libs_on_login_node: []
   deferred_imports: []  # 各项记录 module 和 missing_library
   deferred_lib_checks: false
+  deferred_input_files: []  # 仅站点允许延后的任务资源精确绝对路径
   deferred_device_check: false  # 仅已确认可挂接目标 CUDA/HIP 守卫时为 true
   blocking_reason: <未解除的阻断或缺口；partial/blocked 时填写>
   next_action: <修复建议或 continue>
@@ -342,7 +343,7 @@ preflight_result:
 
 ## 8. 硬门禁
 
-文件系统策略由 Task State 绑定。对新业务执行，在实际目标、环境和作业分配核验隔离启动器，以受控文件验证工作区可读写、授权外部输入只读和其他路径拒绝。把验证结果交 Runtime。 [任务文件系统隔离](../../onescience-runtime/references/task_filesystem.md)
+文件系统策略由 Task State 绑定。对新业务执行，在实际目标、环境和作业分配核验隔离启动器，以受控文件验证工作区可读写、授权外部输入只读和其他路径拒绝。把验证结果交 Runtime。 [任务文件系统隔离](../../../onescience-runtime/references/task_filesystem.md)
 
 - 预检验证阶段：可直接执行所有检测命令，不需要用户确认。
 - 检测完成后只报告结果；若需进入安装/修复分支，仍需获得用户明确同意（遵循 installer 主流程的硬门禁规则）。

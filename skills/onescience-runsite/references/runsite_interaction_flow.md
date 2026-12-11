@@ -2,6 +2,14 @@
 
 本流程用于已获准执行的训练和推理。Runsite 使用任务目录、站点约束、`resource_requirements` 和作业参数判定通道。 [训练交接](../../onescience-orchestrator/references/model_training_handoff.md) · [推理交接](../../onescience-infer/references/phase_6_execution.md#runtime-交接)
 
+| 字段 | 决定的事项 |
+|---|---|
+| `accelerator_kind`、`partition` | 使用哪种加速卡、哪个分区 |
+| `execution_mode` | 通过 Slurm 调度（`slurm`）或在目标站点直跑（`null`） |
+| `environment_mode` | 使用个人 Overlay（`overlay`）或直接安装环境（`direct`） |
+
+例如，DCU Slurm 作业的 `accelerator_kind=dcu` 和 `execution_mode=slurm` 可以搭配任一站点支持的环境模式。
+
 | 当前部署 | 执行方式 |
 |---|---|
 | Windows 本地 | 依次尝试 SCNet MCP、`scnet-chat`、SSH 提交远端 Slurm 作业 |
@@ -24,11 +32,15 @@ Windows 可使用 `python`。训练或推理选站使用 `--input`。`--inspect`
 1. 以任务目录和算力需求运行 `runsite_config.py auto`。本地走 Slurm 节点、分区与当前分配的只读查询。选定站点后收集兼容队列和已知 CPU、主机内存规则，节点占用情况由 Runtime 在提交前查询。远端原生 Slurm 使用所选 SSH 站点的对应结果。
 2. 需要远端时，`next_action=probe_remote` 表示继续当前 `access_mode`。先使用会话实际可用的 SCNet MCP 只读接口查询用户可用的 Slurm 集群、队列、设备和远端目录。未提供工具或接口明确不可用时标为 `unavailable`。完成探测时标为 `checked` 并送回 `auto`。
 3. MCP 无兼容目标时，由编排器派发 `scnet-chat` 查询集群、队列和设备。复用已有 SCNet 账号与项目配置。两种平台方式无兼容目标时，`auto` 进入 SSH 分支。
-4. `auto --input` 将请求及结果分别保存在任务目录的 `.onescience/runsite_request.json` 和 `.onescience/runsite_result.json`。收到 `status=success` 后运行 `auto --task-dir <任务目录> --verify`，核对 `.onescience/onescience.json` 与请求、回执一致，再进入环境验证与资源准备。中断后用保存的请求重跑 `auto --input`，由 Runsite 重新核实站点并补回执。登录节点和计算节点使用当前环境中的任务目录。`resolve_training_requirements` 由编排器续接 Compute Planner。`blocked` 时回传证据和缺项。
+4. `auto --input` 将请求及结果分别保存在任务目录的 `.onescience/runsite_request.json` 和 `.onescience/runsite_result.json`。按回执处理[环境选择](#环境选择)。收到 `status=success` 后运行 `auto --task-dir <任务目录> --verify`，核对 `.onescience/onescience.json` 与请求、回执一致，再进入环境验证与资源准备。中断后用保存的请求重跑 `auto --input`，由 Runsite 重新核实站点并补回执。登录节点和计算节点使用当前环境中的任务目录。`resolve_training_requirements` 由编排器续接 Compute Planner。`blocked` 时回传证据和缺项。
 
 在目标资源准备和入口预检前选站，把目标运行目录和 `shared_roots` 交给资源准备。数据与模型根分别按目标站点显式配置、目标环境、对应站点默认值解析。回执记录路径、来源和目标身份。本地挂载 OneStore 时使用 `assets/runsite_profiles/onestore.json`。SSH 可从站点连接配置或远端环境取得。平台候选可带同一目标的 `env_vars`、`target_env`、`default_env_vars`。
 
 平台探测按 `provider_status.mcp` 和 `provider_status.scnet` 记录 `checked` 或 `unavailable`。`remote_candidates[]` 中每项含 `access_mode`、`available`、`slurm`、`source`、`target_identity`、`partitions`，可附站点工作根 `base_dir` 和该平台账号的家目录 `home_dir`，以及 `cpu_arch`、`modules`、站点 `cluster` 默认值及 `scnet` 连接配置。平台身份使用 `kind=scnet`、`region`、`cluster`。分区包含 `partition`、`gpu_type`，已测得时附 `nodes`、`gpus_per_node`、`device_memory_gib`。收到 `probe_remote` 且 `missing_fields` 含 `home_dir` 时，由同一平台通道按目标身份查询真实家目录。如通道无法解析家目录或提供绝对工作根，将该目标标为不可用后继续选站。
+
+## 环境选择
+
+新执行默认使用 Overlay。只有用户明确指定 `environment_mode=direct` 时进入直接安装。Runsite 根据[选定站点的 Overlay 配置](overlay/environment.md)绑定已选定的 Base、有效首选 Base 或唯一可用 Base。多个 Base 可用且仍待用户选择时，编排器按 `choose_base_environment` 回执弹出单选，并把选中的 `base_environment` 加入原请求重新运行 `auto --input`。没有可用 Overlay Base 时，按 `resolve_environment_profiles` 补齐站点能力。环境验证和安装使用选站验证通过后的回执。 [编排交接](../../onescience-orchestrator/references/execution_handoff_contract.md#执行站点与环境交接)
 
 ## SSH 连接弹窗
 

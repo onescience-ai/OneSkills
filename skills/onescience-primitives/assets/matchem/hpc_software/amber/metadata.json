@@ -26,8 +26,20 @@
       "title": "AMBER 集群环境与算例补充",
       "purpose": "核对软件构建、应用依赖、算例及适配边界。",
       "source": "onesc-ai/skills/onescience-amber-adaptive-slurm/references/amber.md",
-      "sha256": "9828e840d289288e8f00d88000a1ac3e6e230a9e3288e8e640d36921068d7657",
+      "sha256": "33b4ea20037c046411ff920fbd59571db2e146214348a5ef6fc490c916638078",
       "media_type": "text/markdown"
     }
-  ]
+  ],
+  "installation": {
+    "packages": [
+      {
+        "version": "24",
+        "build": "AMBER-v24.dtk2604-13Nov2026",
+        "archive_name": "AMBER-v24.dtk2604-13Nov2026.tar.gz",
+        "package_url": "https://zzefile.scnet.cn:65011/efile/s/d/aHBjX3Rlc3QwMQ==/05a8dbe72e4efb00",
+        "accelerator": "dcu",
+        "dtk_version": "26.04"
+      }
+    ]
+  }
 }

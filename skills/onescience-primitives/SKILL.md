@@ -306,7 +306,7 @@ resource_retrieval_result:
       name: <原语名称>
       why_matched: <匹配理由，1句话>
       limitations: <使用限制，1-2句话>
-      content: <根据 content_request 组织的内容>
+      content: <根据 content_request 组织的内容，HPC 安装及运行准备包含 installation.packages>
   gap_record:                                              # 仅 retrieval_level != full 时存在，在检索结果中交接
     gap_id: <string>
     missing_layer: <task | resource | operation | validation | atom | executable>
@@ -329,6 +329,7 @@ resource_retrieval_result:
 ## 按需读取
 
 - 组织非摘要内容或处理 `include_execution_assets` 前：`references/asset_materialization.md`。
+- 召回具名 HPC 软件的安装、下载或运行准备信息时，按 [HPC 软件安装信息](references/asset_materialization.md#hpc-软件安装信息) 返回构建和默认包地址。
 - 填充输出字段（常规管道步骤 9）前：`references/field_value_rules.md`。
 - TC 卡 9 字段与 tags 边契约：`references/tc/card_contract.md`；原子事实：`references/tc/atoms.jsonl`；场景确定性索引：`references/tc/scenario_task_index.json`。
 - domain 回退判定：`references/domain_profile.md`；生信召回提示：`references/bio_profile.md`。

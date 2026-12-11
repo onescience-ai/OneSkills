@@ -11,11 +11,11 @@
 ## 最小示例
 只给裸名（无需组织名 / repo_id）：
 
-    python scripts/fetch_resource.py provision --name pets_small
+    python scripts/fetch_resource.py provision --task-run-dir "$task_dir" --name pets_small
 
 只给任务（自动反推资源需求 + 检索 + 择优）：
 
-    python scripts/fetch_resource.py provision --name catdog_clf \
+    python scripts/fetch_resource.py provision --task-run-dir "$task_dir" --name catdog_clf \
         --search-query "猫狗 图像分类" \
         --task-hint "训练一个猫狗图像分类器" \
         --max-repo-bytes 5000000
@@ -32,7 +32,7 @@
 - `--source modelscope|hf|url`：段3 取源供应商（默认 modelscope）；判据见 `references/source_selection.md`。
 - `--hf-repo <org/name>` / `--hf-endpoint <镜像>`：HuggingFace 仓库与镜像（如 https://hf-mirror.com）。
 - `--source-url <https://…>`：官网直链（http(s) 文件或归档包，自动解包）。
-- `--find-shared` / `--shared-root <根>`：下载前对有界共享根按名 find 现成副本（零下载）。
+- `--shared-root <根>` 追加共享根，`--find-shared` 加入环境配置的额外根。默认共享探测由 `provision` 执行。
 
 ## 输出解读
 `selection` 字段透明给出 chosen / score / reasons / alternatives / excluded / searched，

@@ -12,4 +12,8 @@ Runsite 回执中的队列事实对应首选候选，供现有站点绑定使用
 
 自动选站同时在回执和 `runtime.shared_roots` 保存 `target_identity` 与 `roots`。每项分别记录 `path` 和 `source`，来源为 `site_config`、`target_environment`、`site_default` 或 `unset`。
 
+`runtime.environment_profiles` 保存同一站点支持的直接安装与 Overlay Base。新版站点回执分别校验站点配置的 `config_sha256` 与本次选项的 `environment_selection_sha256`。Installer 按本次选择写入 `runtime.conda` 或 `runtime.overlay`。
+
+同一任务以相同请求再次调用 `auto --input` 时，核对任务配置、请求指纹和本地目标身份后复用已绑定的站点回执。需要重查站点事实时使用 `--refresh-site`。Slurm 作业由 Runtime 在本次资源解析时查询分区状态和节点余量，随后渲染和提交消费同一份资源解析回执。
+
 站点字段采用增量写入。遇到并发修改时重新读取配置并应用本次变更。保留其他所有者的字段，回执和探测记录按当前步骤交接。

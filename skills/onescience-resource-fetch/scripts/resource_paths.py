@@ -1,26 +1,4 @@
-"""Local cache layout, probing and registry helpers for resource provisioning.
-
-Everything this skill materializes lives under ``~/.onescience`` (user-space
-cache) or a caller-supplied directory. The skill tree (``skills/**``) is a
-read-only knowledge area and is never written here.
-
-Layout:
-
-    ~/.onescience/datasets/<name>/raw/   raw dataset payload
-    ~/.onescience/models/<name>/         raw model / checkpoint payload
-    ~/.onescience/resource_registry.json structured index of what is available
-
-Environment knobs (all optional overrides of the defaults):
-
-    ONESCIENCE_RESOURCE_HOME   relocate the cache root above (testing, or a
-                               small system volume)
-
-"Available" uses the same *visible file* criterion as the standardizer: a
-file whose relative path contains no dot-prefixed segment. ModelScope leaves
-bookkeeping residue (``.lock/``, ``._____temp/``, ``.mdl``/``.msc``) behind on
-failed downloads, and counting that residue would turn a broken cache into a
-false hit.
-"""
+"""Task-local layout, shared probing and registry helpers for provisioning."""
 
 from __future__ import annotations
 
@@ -28,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -43,14 +22,6 @@ ENV_SHARED_ROOTS = "ONESCIENCE_SHARED_ROOTS"
 # path segments below each root, and matched directories are not descended.
 SHARED_FIND_MAX_DEPTH = 4
 SHARED_FIND_MAX_SCAN = 20000
-
-
-def cache_root() -> Path:
-    """Cache root, overridable for testing or when HOME lives on a small disk."""
-    override = os.environ.get(ENV_CACHE_ROOT)
-    if override:
-        return Path(override).expanduser()
-    return Path.home() / ".onescience"
 
 
 REGISTRY_VERSION = 1
@@ -72,39 +43,45 @@ MIN_FREE_BYTES = 2 * 1024 ** 3
 # Paths
 # ----------------------------------------------------------------------
 
-def dataset_cache_dir(name: str) -> Path:
-    return cache_root() / "datasets" / name / "raw"
+RESOURCE_DIRECTORIES = {
+    "raw_data": "data/raw", "pretrained_weights": "weights/pretrained", "models": "models",
+}
 
 
-def model_cache_dir(name: str) -> Path:
-    return cache_root() / "models" / name
+class TaskPaths:
+    def __init__(self, task_dir):
+        if not task_dir:
+            raise ValueError("resource preparation requires --task-run-dir")
+        root = Path(task_dir).expanduser()
+        if root.is_symlink():
+            raise ValueError(f"task root must be a directory, without a final symlink: {root}")
+        self.root = root.resolve()
+        home = Path.home().resolve()
+        if self.root == home or self.root in home.parents or (self.root.exists() and not self.root.is_dir()):
+            raise ValueError(f"invalid task directory: {self.root}")
+        self.cache = self.writable(os.environ.get(ENV_CACHE_ROOT) or ".onescience/resources")
 
+    def writable(self, value):
+        path = self.root / Path(value).expanduser()
+        resolved = path.resolve()
+        if not resolved.is_relative_to(self.root):
+            raise ValueError(f"resource write path escapes the task directory: {path}")
+        return resolved
 
-def registry_path() -> Path:
-    return cache_root() / "resource_registry.json"
+    def destination(self, name, kind, role=None, directory=None):
+        allowed = {"raw_data"} if kind == KIND_DATASET else {"pretrained_weights", "models"}
+        if role is not None and role not in allowed:
+            raise ValueError(f"resource role {role!r} is incompatible with {kind}")
+        role = role or ("raw_data" if kind == KIND_DATASET else "pretrained_weights")
+        return self.writable(Path(directory or RESOURCE_DIRECTORIES[role]) / name)
 
+    def staging(self, destination):
+        key = hashlib.sha256(os.fsencode(destination.relative_to(self.root))).hexdigest()
+        return self.writable(self.cache / "staging" / key)
 
-def cache_dir_for(name: str, kind: str) -> Path:
-    if kind == KIND_DATASET:
-        return dataset_cache_dir(name)
-    if kind == KIND_MODEL:
-        return model_cache_dir(name)
-    raise ValueError(f"unsupported kind: {kind}")
-
-
-def work_dir_for(name: str, kind: str) -> Path:
-    """Per-resource directory that holds the lock, temp payload and residue.
-
-    Kept separate from the payload directory and always scoped to one resource
-    name, so failure cleanup can never wipe a sibling resource: dataset uses
-    ``datasets/<name>`` (payload lives in its ``raw`` child), model uses
-    ``models/.state/<name>`` because its payload *is* ``models/<name>``.
-    """
-    if kind == KIND_DATASET:
-        return dataset_cache_dir(name).parent
-    if kind == KIND_MODEL:
-        return cache_root() / "models" / ".state" / name
-    raise ValueError(f"unsupported kind: {kind}")
+    @property
+    def registry(self):
+        return self.writable(self.cache / "resource_registry.json")
 
 
 # ----------------------------------------------------------------------
@@ -164,60 +141,6 @@ def content_digest(root: Path) -> str:
 # Probing
 # ----------------------------------------------------------------------
 
-def probe_candidates(name: str,
-                     kind: str,
-                     extra_paths: Optional[List[str]] = None,
-                     domain: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Return ordered local candidates with population status.
-
-    Read-only: this function only stats and lists, never creates directories.
-    Check caller paths, the OneStore root, the unified cache, the workspace,
-    and the registry in that order.
-    """
-    workspace = Path(os.getcwd())
-    candidates: List[Path] = []
-    for raw in extra_paths or []:
-        if raw:
-            candidates.append(Path(raw).expanduser())
-
-    root = SHARED_ROOTS[kind]
-    candidates.append(root / name)
-    if domain:
-        candidates.append(root / domain / name)
-
-    candidates.append(cache_dir_for(name, kind))
-    if kind == KIND_DATASET:
-        # The standardizer also accepts the un-``raw``-nested layout.
-        candidates.append(cache_root() / "datasets" / name)
-    candidates.append(workspace / "data" / name)
-    candidates.append(workspace / ".onescience" / "data" / name)
-
-    entry = registry_get(name, kind)
-    if entry and entry.get("local_path"):
-        candidates.append(Path(entry["local_path"]).expanduser())
-
-    seen: set = set()
-    out: List[Dict[str, Any]] = []
-    for cand in candidates:
-        try:
-            key = str(cand.resolve())
-        except OSError:
-            key = str(cand)
-        if key in seen:
-            continue
-        seen.add(key)
-        exists = cand.is_dir()
-        stats = dir_stats(cand) if exists else {"files": 0, "bytes": 0}
-        out.append({
-            "path": key,
-            "exists": exists,
-            "usable": exists and stats["files"] > 0,
-            "files": stats["files"],
-            "bytes": stats["bytes"],
-        })
-    return out
-
-
 def shared_roots(extra: Optional[List[str]] = None) -> List[Path]:
     """Existing shared roots to search, in caller-then-env order.
 
@@ -249,14 +172,15 @@ def _name_key(text: str) -> str:
     return (text or "").lower().replace("-", "_")
 
 
-def task_shared_matches(root: Path, names, max_depth=SHARED_FIND_MAX_DEPTH, min_depth=1):
+def task_shared_matches(root: Path, names, max_depth=SHARED_FIND_MAX_DEPTH, min_depth=1, *,
+                        on_error=None, on_limit=None):
     """Find named directories or files, with one bounded walk per root."""
     exact = {root / name: name for name in names}
     keys = {}
     for name in names:
         keys.setdefault(_name_key(Path(name).name), []).append(name)
     scanned = 0
-    for directory, children, files in os.walk(root):
+    for directory, children, files in os.walk(root, onerror=on_error):
         directory = Path(directory)
         depth = len(directory.relative_to(root).parts) + 1
         if depth > max_depth:
@@ -267,6 +191,8 @@ def task_shared_matches(root: Path, names, max_depth=SHARED_FIND_MAX_DEPTH, min_
         for entry in (*children, *files):
             scanned += 1
             if scanned > SHARED_FIND_MAX_SCAN:
+                if on_limit is not None:
+                    on_limit()
                 return
             path = directory / entry
             aliases = keys.get(_name_key(entry), [])
@@ -342,24 +268,23 @@ def free_bytes(path: Path) -> Optional[int]:
 # Registry
 # ----------------------------------------------------------------------
 
-def registry_load() -> Dict[str, Any]:
+def registry_load(path: Path) -> Dict[str, Any]:
     """Read the registry, silently rebuilding it when the file is unusable.
 
     A broken registry must not stop provisioning, but the caller is told about
     it through :func:`registry_status` so the repair is reported instead of
     happening invisibly.
     """
-    data, _ = _registry_load_with_flag()
+    data, _ = _registry_load_with_flag(path)
     return data
 
 
-def registry_status() -> Tuple[Dict[str, Any], Optional[str]]:
+def registry_status(path: Path) -> Tuple[Dict[str, Any], Optional[str]]:
     """Return (registry, warning_or_None) for callers that must report repair."""
-    return _registry_load_with_flag()
+    return _registry_load_with_flag(path)
 
 
-def _registry_load_with_flag() -> Tuple[Dict[str, Any], Optional[str]]:
-    path = registry_path()
+def _registry_load_with_flag(path: Path) -> Tuple[Dict[str, Any], Optional[str]]:
     if not path.is_file():
         return {"version": REGISTRY_VERSION, "resources": {}}, None
     try:
@@ -367,21 +292,17 @@ def _registry_load_with_flag() -> Tuple[Dict[str, Any], Optional[str]]:
     except (OSError, json.JSONDecodeError) as exc:
         return ({"version": REGISTRY_VERSION, "resources": {}},
                 f"resource_registry.json was unreadable ({exc.__class__.__name__}) "
-                f"and has been rebuilt empty: {path}")
+                f"and will be treated as empty: {path}")
     if not isinstance(data, dict) or not isinstance(data.get("resources"), dict):
         return ({"version": REGISTRY_VERSION, "resources": {}},
-                f"resource_registry.json had an unexpected shape and has been "
-                f"rebuilt empty: {path}")
+                f"resource_registry.json had an unexpected shape and will be "
+                f"treated as empty: {path}")
     return data, None
 
 
-def registry_get(name: str, kind: str) -> Optional[Dict[str, Any]]:
-    return registry_load()["resources"].get(f"{kind}:{name}")
-
-
-def registry_upsert(name: str, kind: str, entry: Dict[str, Any]) -> Tuple[str, bool]:
+def registry_upsert(path: Path, name: str, kind: str, entry: Dict[str, Any]) -> Tuple[str, bool]:
     """Insert or refresh one entry; returns (registry_key, created)."""
-    data = registry_load()
+    data = registry_load(path)
     key = f"{kind}:{name}"
     created = key not in data["resources"]
     merged = dict(data["resources"].get(key, {}))
@@ -390,12 +311,18 @@ def registry_upsert(name: str, kind: str, entry: Dict[str, Any]) -> Tuple[str, b
     merged["kind"] = kind
     merged["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     data["resources"][key] = merged
-    _atomic_write_json(registry_path(), data)
+    atomic_write_json(path, data)
     return key, created
 
 
-def _atomic_write_json(path: Path, payload: Dict[str, Any]) -> None:
+def atomic_write_json(path: Path, payload: Dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + f".tmp.{os.getpid()}")
-    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(str(tmp), str(path))
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", delete=False,
+                                     mode="w", encoding="utf-8") as stream:
+        temporary = Path(stream.name)
+        try:
+            json.dump(payload, stream, indent=2, ensure_ascii=False)
+            stream.close()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)

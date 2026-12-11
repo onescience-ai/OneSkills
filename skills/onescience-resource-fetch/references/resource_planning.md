@@ -7,7 +7,7 @@
 ## 0. 何时走这一篇
 
 - 请求里**没有任何具体资源名 / repo_id / 页面链接**，只有一个任务描述（"训练一个 X 分类器""复现这篇论文的 DFT 结果""给 Y 做微调"）。→ 必须走本篇。
-- 请求里有裸资源名但没有组织名（"下载 pets_small"）。→ 不必做完整规划，直接 `provision --name <裸名>`，让第 4 节的站内检索 + 打分自动择优；本篇第 3、4 节仍是它的判据来源。
+- 请求里有裸资源名但没有组织名（"下载 pets_small"）。→ 不必做完整规划，直接 `provision --task-run-dir <任务根> --name <裸名>`，让第 4 节的站内检索 + 打分自动择优；本篇第 3、4 节仍是它的判据来源。
 - 请求里有显式 `repo_id` / `source_dir` / 资源卡链接。→ **不走本篇**，按 `download_workflow.md` 直接物化。
 
 规划产出的是一批 `provision_spec`（每个资源一条），随后每条都走 `download_workflow.md` 的段 1→段 3。
@@ -17,7 +17,7 @@
 把任务描述拆成"要跑通它，本地必须存在哪些资源"。逐条回答：
 
 1. **要几类资源**：一个训练任务通常至少 1 个 `dataset`；要"复现/评测/推理"往往还要 1 个 `model`（权重）。既要数据又要权重就拆成两条 `provision_spec`，不要合成一条。
-2. **各自 `kind`**：判据是**下游怎么消费**（喂训练/推理的是 `model`，喂 datapipe/standardizer 的是 `dataset`），细则见 `repo_id_inference.md` 第 1 节。判不准就先按消费方默认选一个 `kind`，用 `search --kind` 验证该类型下确有候选再定，不回问。
+2. **各自 `kind`**：判据是**下游怎么消费**（喂训练/推理的是 `model`，喂 datapipe/standardizer 的是 `dataset`），细则见 `repo_id_inference.md` 第 1 节。判不准就先按消费方默认选一个 `kind`，先用 `provision --probe-only` 查共享和本地副本，不回问。
 3. **领域与模态**：从任务抽出领域词（图像/文本/分子/材料/气象…）与模态（分类/检测/分割/生成/回归…）。这些词是第 3 节检索词与第 4 节打分的主要输入。
 4. **体积上限 `max_repo_bytes`**：按"够跑通任务即可"估一个上界，避免一句话任务拉下几百 GB。冒烟/自测/示例级任务给到 MB 量级（如 `5000000`）；正式训练可放宽。缺省上限 8 GiB（`ONESCIENCE_RESOURCE_MAX_REPO_BYTES` 可改）。显式 `--repo-id` 不受此限。
 5. **必需文件 `required_files` / `min_bytes`**：能预判就填（如图像数据集常有 `*.jpg`/`*.png`、分子数据常有 `*.xyz`/`*.extxyz`），交给段 3 后的完整性校验；预判不了就留空，只用"至少一个可见文件"兜底。
@@ -40,7 +40,7 @@ ModelScope 官方检索端点 `GET /{datasets|models}?search=<q>` 是**子串匹
 - **`--task-hint` 照抄任务原文**：它不参与"命中"，只参与第 4 节的语义打分（标题/描述与任务词的重合度），所以可以写整句。
 - **整句 0 命中会自动拆词重试**：脚本在整句无命中时按空白与标点（`query_variants`）自动拆词，最多 6 次查询，**首个有结果的变体即停**；实际发出的每次查询记在结果的 `queries_tried` / `search_trace` 里，透明可查。你只管给合理的短词，拆词兜底交给脚本。
 
-先用只读的 `search` 预览候选与打分，确认方向对了再 `provision` 物化：
+确认共享盘和本地缺项后，可以用 `search` 预览在线候选与打分。
 
 ```bash
 python3 scripts/fetch_resource.py search \
@@ -69,7 +69,7 @@ python3 scripts/fetch_resource.py search \
 选定方向后直接让 `provision` 自动择优物化（它内部就是"按分数取前 `--candidate-attempts` 个候选依次尝试"）：
 
 ```bash
-python3 scripts/fetch_resource.py provision --name <派生安全名> --kind dataset|model \
+python3 scripts/fetch_resource.py provision --task-run-dir "$task_dir" --name <派生安全名> --kind dataset|model \
   --search-query "<短词>" [--search-query "<同义词>"] --task-hint "<任务原文>" \
   [--max-repo-bytes <N>] [--candidate-attempts 3] [--allow-gated] [--strict-name] \
   [--output prov.json]
@@ -97,7 +97,7 @@ python3 scripts/fetch_resource.py provision --name <派生安全名> --kind data
 
 1. **反推需求**：跑通分类训练至少需要 1 个图像分类 `dataset`；本例只做数据准备，暂不拉预训练权重。领域=图像/宠物，模态=分类。冒烟体积上限给 `5000000`（约 5 MB）。
 2. **派生名**：`catdog_clf`。
-3. **只读预览候选**（整句 0 命中，脚本自动拆词到"宠物"命中）：
+3. **确认共享和本地缺项后查询线上候选**。本例中脚本自动拆词到“宠物”命中。
 
    ```bash
    python3 scripts/fetch_resource.py search \
@@ -109,12 +109,12 @@ python3 scripts/fetch_resource.py provision --name <派生安全名> --kind data
 4. **任务级物化**（自动择优，直接落盘）：
 
    ```bash
-   python3 scripts/fetch_resource.py provision --name catdog_clf --kind dataset \
+   python3 scripts/fetch_resource.py provision --task-run-dir "$task_dir" --name catdog_clf --kind dataset \
      --search-query "猫狗 图像分类" --task-hint "训练一个猫狗图像分类器" \
      --max-repo-bytes 5000000
    ```
 
    `status=success`，自动选中 `modelscope/pets_small`（`repo_id_source=name_search_ranked`，`score≈784`），落盘 2 files / 1141 bytes，完整性校验 `passed=true`；`selection.reasons` 与 `fetch_attempts` 一并带回。
-5. **转述给用户**：报"已为猫狗分类任务从 ModelScope 选定并下载 `modelscope/pets_small`（依据：名称与任务语义重合 + 下载量），本地路径 `<...>/datasets/catdog_clf/raw`，2 个文件、校验通过"，而不是只丢一个路径。
+5. **转述给用户**：报"已为猫狗分类任务从 ModelScope 选定并下载 `modelscope/pets_small`（依据：名称与任务语义重合 + 下载量），本地路径 `<任务根>/data/raw/catdog_clf`，2 个文件、校验通过"，而不是只丢一个路径。
 
 整个过程没有回问用户一次，也没有要求用户给出组织名或 repo_id——这正是本篇要保证的能力。

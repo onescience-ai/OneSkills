@@ -11,7 +11,8 @@
 
 - `execution_channel=scnet_mcp`
 - `submission_target`
-- `onescience.json.runtime.conda`
+- `runtime.environment.mode`
+- `runtime.conda`（`direct` 模式）或 `runtime.overlay`（`overlay` 模式）
 - `onescience.json.runtime.scnet`（仅 `access_mode=scnet`）
 - `execution_target.modules`
 - `runtime.script.work_dir`
@@ -126,7 +127,7 @@ runtime 在本通道中只负责：
 5. 在远端任务目录中创建 `logs/` 并上传输入及脚本。
 6. 按合并后的作业资源生成 `run_job.slurm`。准备与上传结束后统一提交。
 7. 核验远端输入清单和脚本，确认所选队列可通过平台调度 API 执行已上传的脚本。
-8. 如果 `runtime.conda.enabled=true`，远端脚本中保留 `runtime.conda.activate_script`；如果 `runtime.conda.enabled=false`，远端脚本中跳过激活步骤。
+8. `direct` 模式在启用 Conda 时写入 `runtime.conda.activate_script`。 `overlay` 模式由平台实际运行账号执行[已验证的初始化片段](overlay/environment.md)。确认平台可传入同一启动脚本后再提交。
 9. 托管作业使用生命周期工具预留。取得 `backend_action_permitted=true` 后，经平台 Slurm 调度 API 提交脚本和合并后的资源参数，保存回执。平台接受脚本命令形式时，资源始终由调度 API 显式申请，调度器分配后才执行脚本。状态和产物使用同一作业 ID。
 10. 将远端作业日志下载到已绑定的本地日志目录，回执用 `local_log_dir` 返回实际路径。
 11. 若发现是 `scnet.region`、`scnet.partition`、`scnet.remote_work_dir` 错误，上传根目录错误、入口路径不对、任务清单不完整、cluster/resource 字段错误等配置问题，暂停当前执行尝试并向编排器返回 Runsite 依赖建议、原作业引用与恢复位置；已有授权不因交接再次确认。runsite 成功后回到 `discover` 并继续原测试任务。

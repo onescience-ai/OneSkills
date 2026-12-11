@@ -16,14 +16,15 @@
   "owner": "onescience-trainer",
   "local_work_dir": "work/train-fno",
   "target": {"script": "run_job.slurm"},
-  "preflight_passed": true,
-  "execution_readiness": "ready",
-  "preflight_status": "passed",
+  "preflight_receipt": {"path": "work/train-fno/installer-preflight.json", "sha256": "<回执文件 SHA-256>"},
+  "resource_resolution_path": "work/train-fno/job_resources.json",
   "resume_manifest_path": "work/train-fno/trainer_run_manifest.json",
   "required_artifacts": ["checkpoint.pt", "metrics.json"],
   "budget": {}
 }
 ```
+
+提交输入有 `preflight_receipt` 时，Runtime 从任务内经过哈希核验的 Installer 回执判定就绪，并校验当前站点、环境和设备绑定。已有调用的三个预检状态字段仍可提供，且要与回执一致。渲染时使用同一份预检回执和 `resource_resolution_path`，新版启动回执记录两者的哈希。
 
 本地路径相对项目解析。SSH `target` 增加已确认的 `host` 和 `work_dir`，后者为已展开的远端绝对目录。远端先按原流程上传模板。确保每个业务尝试的运行目录和输出可区分，路径已有旧产物时工具会检查是否出现新文件或变更。`required_artifacts` 使用工作目录相对路径。`budget` 保存原预算和已用资源证据，由编排和业务 owner 核实。使用作业资源解析时传 `resource_resolution_path`，引用项目内解析结果；有延后容量检查时，提交工具验证渲染脚本中的前置守卫及其 sidecar，散列纳入同次尝试指纹。重启提交使用新 attempt，抢占续训把已验证的 `parent_checkpoint` 随新输入交接。
 

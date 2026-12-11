@@ -154,7 +154,8 @@ class JobResourceTests(unittest.TestCase):
                            "backend.module_setup": "", "backend.device_visibility_export": "",
                            "conda.activate_script": "", "env_vars.ONESCIENCE_DATASETS_DIR": "/data",
                            "env_vars.ONESCIENCE_MODELS_DIR": "/models"})
-            template = (SCRIPT.parents[1] / "assets/templates/slurm_gpu.sh").read_text()
+            values["runtime.python"] = "python"
+            template = (SCRIPT.parents[1] / "assets/templates/direct/slurm_gpu.sh").read_text()
             rendered = re.sub(r"\{([a-z_]+\.[A-Za-z_]+)\}", lambda match: values[match[1]], template)
             self.assertIn("#SBATCH --mem=64G", rendered)
             self.assertIn("#SBATCH --gres=gpu:a100:2", rendered)

@@ -27,6 +27,8 @@ SNAPSHOT_FIELDS = (
 
 
 def bind_task_filesystem(state, step):
+    if state.get("task_filesystem_required") is True and "task_filesystem" not in state:
+        raise ValueError("the task requires a bound filesystem policy")
     for field in ("task_filesystem", "remote_task_filesystem"):
         if field not in state:
             if field in step or field in step["task_context"] or field in (step.get("inputs") or {}):

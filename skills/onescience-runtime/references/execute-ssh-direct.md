@@ -8,7 +8,8 @@
 
 - `execution_channel=ssh_direct`
 - `submission_target`
-- `runtime.conda`
+- `runtime.environment.mode`
+- `runtime.conda`（`direct` 模式）或 `runtime.overlay`（`overlay` 模式）
 - `execution_target.modules`
 - `runtime.script.work_dir`
 - `runtime.script.code_path`
@@ -25,11 +26,11 @@
 ## Steps
 
 1. 先确定本地测试目录 `work_dir`，优先取 `runtime.script.work_dir`，缺失时回退到 `runtime.script.code_path` 所在目录。
-2. 在本地测试目录生成 `run_job.sh`；`ssh_direct` 固定匹配 `./assets/templates/local_direct.sh` 模板，并按 `runtime.conda.enabled` 分支渲染。
+2. 在本地测试目录使用 `./assets/templates/<mode>/local_direct.sh` 渲染 `run_job.sh`，按任务绑定的环境模式组装初始化。
 3. 使用 Runsite 绑定的 `execution_target.remote_work_dir` 或 `runtime.ssh.remote_work_dir` 作为最终任务目录。单独使用旧配置时按原目录约定解析 `runtime.ssh.work_dir`。
 4. 旧配置以本地测试目录的最后一级名称作为远端任务子目录名。
 5. 创建最终远端任务目录，并按原相对路径上传本地文件。
-6. 如果 `runtime.conda.enabled=true`，远端脚本中保留 `runtime.conda.activate_script`；如果 `runtime.conda.enabled=false`，远端脚本中跳过激活步骤。
+6. `direct` 模式在启用 Conda 时写入 `runtime.conda.activate_script`。 `overlay` 模式写入[已验证的初始化片段](overlay/environment.md)，由目标账号在远端加载。
 7. 如果 `execution_target.modules` 非空，把每个 `module load <module>` 也按顺序写进远端脚本。
 8. 托管作业把已上传脚本和远端目录交生命周期工具。旧版同步路径通过 SSH 进入上传目录执行 `bash run_job.sh`。
 9. 记录远端 stdout/stderr、退出码、产物文件和日志目录。

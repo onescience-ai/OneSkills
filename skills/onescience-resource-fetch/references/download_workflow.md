@@ -1,6 +1,6 @@
 # 取源与物化工作流（ModelScope / HuggingFace / 官网直链 / 共享目录）
 
-本文件是段 2.5（共享目录 find）与段 3（网络物化）的权威流程。**从哪里取由调用方按 `source_selection.md` 评估决定**：ModelScope 是默认但非唯一最优，HuggingFace（`--source hf`）、官网直链（`--source url`）与共享目录 find（`--find-shared`）走同一套缓存/锁/原子落位/完整性校验/体积上限纪律。实现落在 `scripts/modelscope_hub.py` + `scripts/fetch_resource.py`，与 `onescience-data-standardizer` 内置的下载器**互不依赖**（各自独立演进），但缓存目录、可见文件口径、失败分类保持一致，便于同一份数据被两条链路复用。
+本文件说明共享探测和网络物化。每项资源先校验已授权共享根中的副本，再查本地副本。确认缺项后，按 `source_selection.md` 选择 ModelScope、HuggingFace 或官网直链。实现落在 `scripts/modelscope_hub.py` + `scripts/fetch_resource.py`，与 `onescience-data-standardizer` 内置的下载器**互不依赖**（各自独立演进），但缓存目录、可见文件口径、失败分类保持一致，便于同一份数据被两条链路复用。
 
 ## 1. 触发与门控
 
@@ -18,18 +18,20 @@
 
 `repo_id_source` 必须随结果返回：它决定了"这个仓库名是猜的还是取证的"。
 
-## 3. 缓存与幂等
+## 3. 任务内缓存与幂等
 
-| kind | 缓存落点 |
+| 角色 | 任务内默认目录 |
 | --- | --- |
-| dataset | `~/.onescience/datasets/<name>/raw/` |
-| model | `~/.onescience/models/<name>/` |
+| 数据集 | `data/raw/<name>/` |
+| 预训练权重 | `weights/pretrained/<name>/` |
+| 显式指定 `models` 角色的代码包 | `models/<name>/` |
+| 索引、锁、供应商缓存与下载临时目录 | `.onescience/resources/` |
 
-缓存根默认 `~/.onescience`，可用 `ONESCIENCE_RESOURCE_HOME` 整体改写（系统盘小时尤其有用）。有任务运行目录时，固定 OneStore 根优先于任务内副本，下载默认发布到 `<任务运行目录>/<name>/`。
+`--task-run-dir` 绑定任务根。`--task-resource-dir` 可覆盖资源发布目录，`ONESCIENCE_RESOURCE_HOME` 可覆盖管理目录。相对路径以任务根解析，覆盖路径及写入用的绝对路径都须位于任务根内。SDK 和 CLI 使用同一任务内的供应商缓存及暂存目录。Git LFS 由本次 clone 的 Git 配置启用。
 
-- 命中判定 = 目录下**至少一个可见文件**（相对路径每一段都不以 `.` 开头）。SDK 记账残留（`.lock/`、`._____temp/`、`.mdl`/`.msc`）不算命中。
-- 探到统一缓存目录时 `resolution_method=cache_hit`，其余本地命中（工作区、共享库、注册表里的外部路径）记 `local_probe`；两者都不会发网络请求。
-- 空目录先删除再下载；下载写入**按资源名隔离的工作目录** `~/.onescience/datasets/<name>/.raw.tmp.<pid>`（dataset）或 `~/.onescience/models/.state/<name>/.<name>.tmp.<pid>`（model），成功归一后才 `move` 到正式位置。
+- 按任务索引和资源回执核对版本、必需文件和指纹，可复用通过校验的旧任务目录。共享盘可用副本直接引用。只读探测默认输出到 stdout，可以指定任务根内的 JSON 报告路径。
+- 下载和解包在本任务的暂存目录校验后原子发布，发布失败时保留原有受管理副本。
+
 - 锁也按资源名隔离在同一工作目录下的 `.fetch.lock`（`O_CREAT|O_EXCL`），轮询最多 30 分钟；锁文件超过 1 小时视为陈旧可抢占。两个不同资源的下载不会互相排队。
 - 失败后的清理只会动**本资源**的路径：删自己的临时目录 → 若该资源的缓存目录只剩记账残留则删目录骨架；删作用域目录时用 `rmdir` 语义（非空即停），不会连带删掉兄弟资源。
 - 复用：`resource_registry.json` 里已有同 `name`+`kind` 且 `local_path` 可用时，段 2 直接命中，不再发起网络请求。
@@ -55,7 +57,7 @@ Git LFS（默认关闭，需 --allow-git-lfs-fallback）
 ## 4.5 其他来源后端（HuggingFace / 官网直链 / 共享目录）
 
 ```text
-共享目录 find   --find-shared [--shared-root <根>]：本地探测未命中、下载前，对有界共享根按名查找
+共享目录       provision 默认在共享根内按名查找，--shared-root 追加目录，--find-shared 加入环境配置的额外根
                 （深度≤4、命中目录不下钻、扫描封顶），命中现成副本 provider=shared、零网络
 HuggingFace     hub.fetch_hf -> huggingface_hub.snapshot_download(repo_id=org/name, local_dir=<tmp>)
                 repo_id 必须 org/name（HF 无单命名空间默认约定，不给不猜）；镜像用 --hf-endpoint/HF_ENDPOINT

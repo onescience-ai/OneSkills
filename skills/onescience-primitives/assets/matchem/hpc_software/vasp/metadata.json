@@ -27,8 +27,285 @@
       "title": "VASP 集群环境与算例补充",
       "purpose": "核对软件构建、应用依赖、算例及适配边界。",
       "source": "onesc-ai/skills/onescience-vasp-adaptive-slurm/references/vasp.md",
-      "sha256": "fa77b1d0a256d11deddcc01a964eed83461d67be7dea4799d7b26b8f8cbaf0ad",
+      "sha256": "187d35a7948502ef25fe011a7cfb532bd5c7eede088405bf060dc2834ed819ad",
       "media_type": "text/markdown"
     }
-  ]
+  ],
+  "installation": {
+    "packages": [
+      {
+        "version": "6.4.2",
+        "build": "dcu-vasp642-25Aug2026-dtk2604-all",
+        "archive_name": "dcu-vasp642-25Aug2026-dtk2604-all.tar.gz",
+        "package_url": "https://zzefile.scnet.cn:65011/efile/s/d/aHBjX3Rlc3QwMQ==/5832ff925a789939",
+        "accelerator": "dcu",
+        "dtk_version": "26.04",
+        "isolated_runtime": {
+          "sources": {
+            "dtk": [
+              [
+                "lib/libhipfft.so.0",
+                "lib/"
+              ],
+              [
+                "lib/libhipblas.so.2",
+                "lib/"
+              ],
+              [
+                "lib/libhipblaslt.so.0",
+                "lib/"
+              ],
+              [
+                "lib/librocsolver.so.0",
+                "lib/"
+              ],
+              [
+                "lib/librocblas.so.4",
+                "lib/"
+              ],
+              [
+                "lib/librccl.so.1",
+                "lib/"
+              ],
+              [
+                "lib/libhipsparse.so.1",
+                "lib/"
+              ],
+              [
+                "lib/librocsparse.so.1",
+                "lib/"
+              ],
+              [
+                "lib/librocfft.so.0",
+                "lib/"
+              ],
+              [
+                "lib/librocm-dbgapi.so.0",
+                "lib/"
+              ],
+              [
+                "hip/lib/libgalaxyhip.so.5",
+                "lib/"
+              ],
+              [
+                "hip/lib/libhiprtc.so",
+                "lib/"
+              ],
+              [
+                "hip/lib/libhiprtc.so.1",
+                "lib/"
+              ],
+              [
+                "dcc/comgr/lib64/libamd_comgr.so",
+                "lib/"
+              ],
+              [
+                "dcc/comgr/lib64/libamd_comgr.so.2",
+                "lib/"
+              ],
+              [
+                "dcc/lib/libomp.so",
+                "lib/"
+              ],
+              [
+                "lib/rocblas/library_gpu5/*",
+                "lib/rocblas/library_gpu5/"
+              ],
+              [
+                "lib/hipblaslt/library_bw/*",
+                "lib/hipblaslt/library_bw/"
+              ],
+              [
+                "rocfft/lib/sgFFT_B*.hsaco",
+                "rocfft/lib/"
+              ],
+              [
+                "lib64/rocfft/1.0.28/rocfft_rtc_helper",
+                "rocfft_rtc_helper"
+              ],
+              [
+                "lib/rocfft/rocfft_kernel_cache.db",
+                "lib/rocfft/"
+              ],
+              [
+                "dcc/pch/hiprtc_runtime_gfx936.pch",
+                "dcc/pch/"
+              ],
+              [
+                "dcc/pch/hiprtc_runtime.h",
+                "dcc/pch/"
+              ],
+              [
+                "amdgcn/bitcode/*.bc",
+                "amdgcn/bitcode/"
+              ]
+            ],
+            "hyhal": [
+              [
+                "lib/libamd_smi.so",
+                "lib/"
+              ],
+              [
+                "lib/libamd_smi.so.0",
+                "lib/"
+              ],
+              [
+                "lib/libgoamdsmi_shim64.so",
+                "lib/"
+              ],
+              [
+                "lib/libgoamdsmi_shim64.so.1",
+                "lib/"
+              ],
+              [
+                "lib/libhfmlib.so",
+                "lib/"
+              ],
+              [
+                "lib/libhsa-amd-aqlprofile64.so",
+                "lib/"
+              ],
+              [
+                "lib/libhsa-amd-aqlprofile64.so.1",
+                "lib/"
+              ],
+              [
+                "lib/libhsa-runtime64.so",
+                "lib/"
+              ],
+              [
+                "lib/libhsa-runtime64.so.1",
+                "lib/"
+              ],
+              [
+                "lib/libhydmi.so",
+                "lib/"
+              ],
+              [
+                "lib/libhydmi.so.1",
+                "lib/"
+              ],
+              [
+                "lib/libhydmi_mig.so",
+                "lib/"
+              ],
+              [
+                "lib/libhydmi_mig.so.1",
+                "lib/"
+              ],
+              [
+                "lib/libhydrm.so",
+                "lib/"
+              ],
+              [
+                "lib/libhydrm.so.2",
+                "lib/"
+              ],
+              [
+                "lib/libhyhal_commit.so",
+                "lib/"
+              ],
+              [
+                "lib/libhyhal_commit.so.1",
+                "lib/"
+              ],
+              [
+                "lib/librocm_smi64.so.2",
+                "lib/"
+              ],
+              [
+                "lib/librocprofiler-register.so",
+                "lib/"
+              ],
+              [
+                "lib/librocprofiler-register.so.0",
+                "lib/"
+              ]
+            ],
+            "mkl": [
+              [
+                "lib/intel64/libmkl_intel_lp64.so.1",
+                "lib/"
+              ],
+              [
+                "lib/intel64/libmkl_intel_thread.so.1",
+                "lib/"
+              ],
+              [
+                "lib/intel64/libmkl_core.so.1",
+                "lib/"
+              ],
+              [
+                "lib/intel64/libmkl_scalapack_lp64.so.1",
+                "lib/"
+              ],
+              [
+                "lib/intel64/libmkl_blacs_intelmpi_lp64.so.1",
+                "lib/"
+              ],
+              [
+                "lib/intel64/libmkl_def.so.1",
+                "lib/"
+              ],
+              [
+                "lib/intel64/libmkl_avx*.so.1",
+                "lib/"
+              ],
+              [
+                "lib/intel64/libmkl_mc*.so.1",
+                "lib/"
+              ],
+              [
+                "lib/intel64/libmkl_vml*.so.1",
+                "lib/"
+              ]
+            ],
+            "openmp": [
+              [
+                "libiomp5.so",
+                "lib/"
+              ]
+            ],
+            "intelmpi": [
+              [
+                "lib/libmpifort.so.12",
+                "lib/"
+              ],
+              [
+                "lib/release/libmpi.so.12",
+                "lib/"
+              ]
+            ]
+          },
+          "environment": {
+            "library_dirs": [
+              "runtime/lib",
+              "package/install/lib"
+            ],
+            "runtime_paths": {
+              "ROCM_PATH": ".",
+              "HIP_PATH": ".",
+              "ROCFFT_RTC_PROCESS_HELPER": "rocfft_rtc_helper",
+              "ROCBLAS_TENSILE_LIBPATH": "lib/rocblas/library_gpu5"
+            },
+            "variables": {
+              "I_MPI_FABRICS": "shm",
+              "HSA_FORCE_FINE_GRAIN_PCIE": "1",
+              "OMP_STACKSIZE": "256M",
+              "ROCFFT_RTC_CACHE_WRITE_DISABLE": "1"
+            },
+            "unlimited_stack": true
+          },
+          "probe": {
+            "kind": "hip",
+            "devices": 1,
+            "fft_sizes": [
+              48,
+              96
+            ]
+          }
+        }
+      }
+    ]
+  }
 }

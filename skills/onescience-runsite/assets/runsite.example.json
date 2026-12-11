@@ -45,6 +45,11 @@
         "distributed_mode": "single"
       }
     },
+    "environment_profiles": {
+      "direct": true,
+      "overlay": {},
+      "default_base_environment": null
+    },
     "cluster": [
       {
         "partition": "hpctest01",

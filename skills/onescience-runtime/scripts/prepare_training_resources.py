@@ -15,16 +15,17 @@ SCALAR_OPTIONS = {
     "source_dir": "--source-dir", "download_name": "--download-name",
     "min_bytes": "--min-bytes", "min_files": "--min-files", "max_repo_bytes": "--max-repo-bytes",
     "candidate_attempts": "--candidate-attempts", "hf_endpoint": "--hf-endpoint",
+    "resource_role": "--resource-role",
 }
 LIST_OPTIONS = {
     "repo_hints": "--repo-hint", "local_aliases": "--local-alias",
     "required_files": "--required-file", "download_files": "--download-file",
     "extra_probe_paths": "--extra-probe-path", "search_query": "--search-query",
-    "task_hint": "--task-hint",
+    "task_hint": "--task-hint", "shared_roots": "--shared-root",
 }
 ENABLE_OPTIONS = {
     "allow_git_lfs_fallback": "--allow-git-lfs-fallback", "strict_name": "--strict-name",
-    "allow_gated": "--allow-gated",
+    "allow_gated": "--allow-gated", "find_shared": "--find-shared",
 }
 
 
@@ -40,10 +41,20 @@ def prepare(runsite, request, fetch_script, probe_only=False):
                 or runtime.get("script", {}).get("work_dir") != target["work_dir"]):
             raise ValueError("local preparation target differs from the Runsite configuration")
     task_dir = target.get("remote_work_dir") or target["work_dir"]
+    layout = request.get("artifact_layout") or {}
 
     manifest, unresolved, results = [], [], []
     for resource in request["provision_spec"]:
         command = [sys.executable, "-B", str(fetch_script), "provision", "--task-run-dir", task_dir]
+        role = resource.get("resource_role") or ("raw_data" if resource.get("kind") == "dataset"
+                                                else "pretrained_weights")
+        destination = resource.get("task_resource_dir") or layout.get(role)
+        if destination:
+            command.extend(("--task-resource-dir", destination))
+        root_key = {"dataset": "ONESCIENCE_DATASETS_DIR", "model": "ONESCIENCE_MODELS_DIR"}.get(resource.get("kind"))
+        shared = (runsite.get("shared_roots", {}).get("roots", {}).get(root_key) or {}).get("path")
+        if shared and not resource.get("source_dir"):
+            command.extend(("--task-shared-root", shared))
         for field, flag in SCALAR_OPTIONS.items():
             if resource.get(field) is not None:
                 command.extend((flag, str(resource[field])))

@@ -25,8 +25,20 @@
       "title": "GPUMD 集群环境与算例补充",
       "purpose": "核对软件构建、应用依赖、算例及适配边界。",
       "source": "onesc-ai/skills/onescience-gpumd-adaptive-slurm/references/gpumd.md",
-      "sha256": "4af858a1bbe1643cccb800384c7cdd7a2818a27c9be9ef50d8fca9b31f4016e6",
+      "sha256": "728f3c7efcea4f45ddd4c105800168e2d4e7e6a19dcb866aca99f2f508195bfd",
       "media_type": "text/markdown"
     }
-  ]
+  ],
+  "installation": {
+    "packages": [
+      {
+        "version": "4.6",
+        "build": "GPUMD-v4.6.dtk2604-09Apr2026",
+        "archive_name": "GPUMD-v4.6.dtk2604-09Apr2026.tar.gz",
+        "package_url": "https://zzefile.scnet.cn:65011/efile/s/d/aHBjX3Rlc3QwMQ==/e3adaf62aa023f6a",
+        "accelerator": "dcu",
+        "dtk_version": "26.04"
+      }
+    ]
+  }
 }

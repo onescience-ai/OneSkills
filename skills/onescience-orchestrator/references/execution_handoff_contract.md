@@ -20,9 +20,12 @@ Runsite 成功后，向依赖该站点的步骤传递同一回执的 `config_pat
 
 ### 执行站点与环境交接
 
+将用户明确选择的环境模式和 Base 投影为 `environment_mode` 和 `base_environment`，必要时附站点已核验的环境配置。新执行缺省使用 Overlay。用户明确选择直接安装时传 `environment_mode=direct`。继续同一次执行时传 `resume_environment=true` 或原来的模式和 Base。Runsite 核定后，Installer 和 Runtime 使用同一环境回执。
+
 1. 在已授权的任务根选站。传递来源已确定的资源、已有站点约束和已知资源需求。让 Runsite 用 `runsite_config.py auto --task-dir <任务根> --input <请求文件>` 写出任务级配置和回执。训练和推理从原运行请求将同一份 `resource_requirements` 传给 Runsite 和 Runtime。只有用户在请求中明确要求 CPU 执行时，才传 `accelerator_kind: cpu` 和 `user_cpu_request: cpu`。用户同时明确要求在本机用 CPU 直跑时，传 `run_site: local`、`accelerator_kind: cpu` 和 `user_cpu_request: local_cpu`。用户未指定设备时省略 CPU 选择字段，由 Runsite 自动选站。
-2. 收到成功的 Runsite 回执后立即以 `installer_reason=task_environment_binding` 派发 Installer，交接 `config_path`、`execution_target`、`target_identity`、`site_facts` 及回执引用。先绑定目标环境。代码或数据就绪后再做依赖于具体入口和输入的预检，已有适用预检可复用。
-   Installer 返回待选择状态时，按其 [环境选择流程](../../onescience-installer/references/task-environment-binding.md#探测与选择) 处理 `next_action`。若交互由编排器承接，使用宿主工具收集绝对路径，通过 `inputs.selected_conda_prefix` 交回同一个 Installer 步骤复验。文件交接下将待选结果作为 `partial` 保存，在 `observation` 中记录 `next_action` 和 `candidates`，待调用方传入路径后恢复。
+   Overlay 有有效首选或唯一可用 Base 时，沿用 Runsite 自动绑定的 Base。收到 `choose_base_environment` 时，用宿主单选工具展示回执中的 Base 候选，将用户选中的 `base_environment` 加入原选站请求，由 Runsite 复验并绑定。收到 `choose_environment_mode` 时，同样使用回执中的候选，将用户选择的 `environment_mode` 与适用的 `base_environment` 加入原请求。选择 `direct` 时清除请求中的 Base 字段。宿主缺少交互工具时保存并返回 `partial` 回执及候选，等待调用方传回选择。收到 `resolve_environment_profiles` 时，补齐站点能力或按原约束另选站点。
+2. Runsite 成功并通过 `auto --verify` 后，以 `installer_reason=task_environment_binding` 派发 Installer，交接 `config_path`、`execution_target`、`target_identity`、`site_facts` 及回执引用。目标环境的依赖探测、镜像查询和安装从此处开始。代码或数据就绪后再做依赖于具体入口和输入的预检，已有适用预检可复用。
+   Installer 返回待选择状态时，按其 [环境选择流程](../../onescience-installer/references/direct/task-environment-binding.md#探测与选择) 处理 `next_action`。若交互由编排器承接，使用宿主工具收集绝对路径，通过 `inputs.selected_conda_prefix` 交回同一个 Installer 步骤复验。文件交接下将待选结果作为 `partial` 保存，在 `observation` 中记录 `next_action` 和 `candidates`，待调用方传入路径后恢复。
    Runtime 返回 `next_action=choose_slurm_partition` 时，用宿主交互工具展示 `candidates` 里的队列及本次作业参数。用户选定后把分区名作为 `selected_partition` 交回同一个 Runtime 步骤，沿用原尝试提交排队。文件交接下保存待选回执和候选，等待调用方传回选择。
    收到 `next_action=onescience-runsite`、`purpose=installer_ssh` 时，保留原任务、站点身份、授权与恢复点，按 [Installer 专用 SSH 配置](../../onescience-runsite/references/remote_runsite.md#installer-专用-ssh-配置) 派发 Runsite。用宿主工具显示 `choose_remote_target` 或 `ask_ssh_connection`。无交互工具时回传可恢复的 `partial`，附候选或表单字段。成功后把配置路径及 SSH 验证回执交回原 Installer 步骤，刷新后续环境绑定使用的 Runsite 回执。
 3. Installer 用 `task_environment.py bind` 增量写回目标环境，回读配置和回执。编排器将输出的 `binding` 原样登记为 `Task State.execution_site`。配置路径固定为 `<任务根>/.onescience/onescience.json`。写入失败或回读失败时，保留原业务步骤等待修复。
@@ -68,9 +71,11 @@ executor 优先在原生独立上下文中完成当前步骤；原生执行接�
 
 ### 任务目录中的 HPC 软件准备
 
-用户要求运行或提交具名 HPC 软件，并要求在任务运行目录内准备软件或限制任务只访问该目录时，按软件名调用 `onescience-primitives`。使用 `intent: resource`、`resource_type: tool`、`filters.category: hpc_software` 和软件名 `filters.keyword`，定向获取软件包来源、构建与站点适配要求、安装步骤、可执行入口和环境初始化知识。可复用已有、满足这些内容的原语回执。通过 `resource_retrieval_result` 消费知识，`matched_resources[].path` 作为来源标识。
+显式安装具名 HPC 软件，或运行该软件需要在任务目录内准备副本时，按软件名调用 `onescience-primitives`。使用 `intent: resource`、`resource_type: tool`、`filters.category: hpc_software` 和软件名 `filters.keyword`，取得 `matched_resources[].content.installation.packages` 以及构建、站点适配、安装、可执行入口和环境初始化资料。复用覆盖上述内容的原语回执。保留包地址与对应构建或变体的绑定。
 
-按现有流程选站和绑定环境。用户未提供已可用的任务目录内入口时，在具体入口的 Runtime 预检前增加一个 Installer 依赖步骤。沿用 `step_handoff`，传入 `inputs.install_intent=hpc_software` 和 `inputs.hpc_software_resource`（正式回执中与软件匹配的 `matched_resources[]` 条目，含 `name`、`type`、`path` 和 `content`）。同时传入已核验的 Runsite 绑定、任务目录及文件系统约束。由 Installer 在该目标检查可复用的任务目录内副本，缺失时按[任务目录安装流程](../../onescience-installer/references/install-hpc-software.md#按原语准备任务目录内的软件)补齐。
+纯 HPC 安装用已确认的目标和安装目录派发 Installer，缺少远端连接时按 `purpose=installer_ssh` 续接。含正式作业的任务沿选站流程绑定执行目标，在入口缺失时于 Runtime 预检前增加 Installer 依赖步骤。两条路径沿用 `step_handoff`，传入 `inputs.install_intent=hpc_software`、已召回的 `inputs.hpc_software_resource`、目标与目录约束，以及用户明确指定的 `inputs.package_url`（如有）。显式安装传 `inputs.hpc_install_scope=standalone`，任务目录准备传 `inputs.hpc_install_scope=task`。需要共享 Python 环境的其他步骤各自携带环境绑定。 [HPC 安装流程](../../onescience-installer/references/hpc/install-hpc-software.md)
+
+具名 HPC 软件在任务目录隔离下运行时，检查所选构建的 `isolated_runtime` 声明及已有依赖回执。入口已存在而隔离运行库尚未准备时仍派发 Installer，传递已选构建、站点核验并获授权的组件来源和任务文件系统策略。VASP DTK 26.04 的首版覆盖本地原生单节点、单任务、单 DCU Slurm。将 `hpc_runtime_required: true` 写入对应 active_step，并在构建 Task State 策略时选择 `allocated_dcu: true`。依赖准备、节点探测与正式执行回到同一业务步骤。 [HPC 隔离运行](../../onescience-installer/references/hpc/isolated-runtime.md)
 
 Installer 返回安装成功及验证通过后，将 `install_result` 引用登记到原业务步骤，把安装回执中的入口路径和环境初始化方式绑定到 Runtime 的入口及业务依赖。继续原 Runtime 预检，适用的既有预检回执可复用。下载授权、软件来源或目标适配条件缺失时，记录 Installer 回执和恢复点，补齐后续接原步骤。已绑定的作业按原作业记录续接。
 

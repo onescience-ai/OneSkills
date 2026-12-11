@@ -31,6 +31,12 @@ d. 遍历完成后，汇总所有资产的状态摘要：统计 `available`、`m
 e. 即使部分资产不可用或校验失败，也必须返回可用/已物化部分，并在结果中附完整的逐资产状态列表。不得因单个资产失败而丢弃全部可用资产。
 f. 全部白名单资产均不可用时，该资源的 `execution_assets` 仍返回，但每一项 `status` 均为 `unavailable` 或 `failed`，并在 `limitations` 中明确说明原因。
 
+## HPC 软件安装信息
+
+对具名 HPC 软件的安装、下载或运行准备请求，从命中原语的 `metadata.json` 取 `installation.packages`，随回执返回为 `matched_resources[].content.installation.packages`，包括摘要召回。catalog 快照缺少该字段时，按同名原语从实际加载的技能目录读取元数据。同一条目的 `content` 保留所请求的用法或站点环境正文。
+
+每条包记录包含 `version`、`build`、`archive_name`、实际可用的默认 `package_url`，以及已知的加速器和构建环境。存在 serial、MPI 等变体时保留 `variant` 和适用的 `default`。原样传递地址及其构建绑定。某条目缺少默认地址时，在安装召回中报告缺项。
+
 ## `content` 完整格式（仅当 `content_request` 为 `"完整内容"` 时）
 
 ```yaml

@@ -26,8 +26,20 @@
       "title": "NAMD 集群环境与算例补充",
       "purpose": "核对软件构建、应用依赖、算例及适配边界。",
       "source": "onesc-ai/skills/onescience-namd-adaptive-slurm/references/namd.md",
-      "sha256": "e05f7b1a6e679bacc4c52a448ac589f25b3fdbfe86e2ae6eab8bb54849a149a5",
+      "sha256": "cf6f7e15d1a95a2e6e3f9d072da9e4e3a1590d790afcc8ce48b697ce05c286f4",
       "media_type": "text/markdown"
     }
-  ]
+  ],
+  "installation": {
+    "packages": [
+      {
+        "version": "2.15a1",
+        "build": "NAMD-2.15a1.dtk2604-09Apr2026",
+        "archive_name": "NAMD-2.15a1.dtk2604-09Apr2026.tar.gz",
+        "package_url": "https://zzefile.scnet.cn:65011/efile/s/d/aHBjX3Rlc3QwMQ==/a6e4a29913ea52fa",
+        "accelerator": "dcu",
+        "dtk_version": "26.04"
+      }
+    ]
+  }
 }

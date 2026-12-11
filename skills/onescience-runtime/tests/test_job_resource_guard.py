@@ -95,8 +95,8 @@ class ResourceGuardTests(unittest.TestCase):
 
     def test_all_existing_templates_accept_guard_and_keep_valid_shell_syntax(self):
         templates = Path(__file__).resolve().parents[1] / "assets/templates"
-        for template in templates.glob("slurm*.sh"):
-            with self.subTest(template=template.name):
+        for template in sorted(templates.glob("*/slurm*.sh")):
+            with self.subTest(template=template.relative_to(templates)):
                 text = template.read_text()
                 rendered = re.sub(r"\{([a-z_]+\.[A-Za-z_]+)\}", lambda m: "1", text)
                 self.script.write_text(rendered)

@@ -26,8 +26,31 @@
       "title": "GROMACS 集群环境与算例补充",
       "purpose": "核对软件构建、应用依赖、算例及适配边界。",
       "source": "onesc-ai/skills/onescience-gromacs-adaptive-slurm/references/gromacs.md",
-      "sha256": "2cb8814790912abff3a10c3ee8b61d90acfc5eec7e2ef921b36dee57a9a404f5",
+      "sha256": "74e6c4ada1ff71b1ea93bac0241678593c58ffee9a13f6534f1dff4ef97d679d",
       "media_type": "text/markdown"
     }
-  ]
+  ],
+  "installation": {
+    "packages": [
+      {
+        "version": "2024.1",
+        "build": "Gromacs-v2024.1.dtk2604-17Apr2026",
+        "archive_name": "Gromacs-v2024.1.dtk2604-17Apr2026.tar.gz",
+        "package_url": "https://download.sourcefind.cn:65024/file/9/GROMACS/DTK-26.04/GROMACS-v2024.1.dtk2604-17Apr2026.tar.gz",
+        "accelerator": "dcu",
+        "dtk_version": "26.04",
+        "variant": "serial",
+        "default": true
+      },
+      {
+        "version": "2024.1",
+        "build": "Gromacs-v2024.1_mpi.dtk2604-17Apr2026",
+        "archive_name": "Gromacs-v2024.1_mpi.dtk2604-17Apr2026.tar.gz",
+        "package_url": "https://zzefile.scnet.cn:65011/efile/s/d/aHBjX3Rlc3QwMQ==/dbfaf3ff814d1740",
+        "accelerator": "dcu",
+        "dtk_version": "26.04",
+        "variant": "mpi"
+      }
+    ]
+  }
 }

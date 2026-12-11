@@ -13,22 +13,16 @@
 #SBATCH -e logs/%j.err
 
 echo "START TIME: $(date)"
-module purge
+if [ -r /etc/profile ]; then
+    source /etc/profile
+fi
+if [ -r /etc/profile.d/modules.sh ]; then
+    source /etc/profile.d/modules.sh
+fi
+{overlay.setup}
 
-source /etc/profile
-source /etc/profile.d/modules.sh
-
-##### GPU backend module setup #####
-{backend.module_setup}
-
-{conda.activate_script}
-
-##### CUDA backend env #####
-export LD_LIBRARY_PATH=$LD_LIBRARY_PATH:$CONDA_PREFIX/lib
-
-##### onescience datasets and models Launch env #####
-export ONESCIENCE_DATASETS_DIR="{env_vars.ONESCIENCE_DATASETS_DIR}"
-export ONESCIENCE_MODELS_DIR="{env_vars.ONESCIENCE_MODELS_DIR}"
+export ONESCIENCE_DATASETS_DIR={env_vars.ONESCIENCE_DATASETS_DIR}
+export ONESCIENCE_MODELS_DIR={env_vars.ONESCIENCE_MODELS_DIR}
 
 ##### Set accelerator visibility #####
 {backend.device_visibility_export}
@@ -38,9 +32,4 @@ export MASTER_ADDR=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | head -n 1)
 export MASTER_PORT={env_vars.MASTER_PORT}
 
 # onescience:training-entry
-torchrun \
-  --nnodes={cluster.nodes} \
-  --nproc_per_node={cluster.gpus_per_node} \
-  --rdzv_backend=c10d \
-  --rdzv_endpoint=${MASTER_ADDR}:${MASTER_PORT} \
-  {script.code_path}
+{script.multinode_launch}

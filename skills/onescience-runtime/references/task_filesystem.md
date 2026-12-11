@@ -8,6 +8,7 @@
 
 ~~~yaml
 output_root: /work/task-42
+task_filesystem_required: true
 task_filesystem:
   write_root: /work/task-42
   read_only: []
@@ -28,6 +29,8 @@ python3 -I /path/to/task_filesystem.py \
 
 ## 预检与运行
 
-本地及 SSH 直跑在启动入口验证 Bubblewrap。单节点本地及 SSH Slurm 的提交脚本在计算节点用同一入口启动业务代码。环境预检通过后核对目标节点支持用户及挂载命名空间，实际启动仍执行隔离。以同一启动方式验证任务目录读写、外部授权路径只读及未授权路径拒绝，并覆盖子进程。站点缺能力时沿原 Runsite 选站流程处理。
+本地及 SSH 直跑在启动入口验证 Bubblewrap。单节点本地及 SSH Slurm 的提交脚本在计算节点用同一入口启动业务代码。对用户要求限制目录访问的任务，在 Task State 设置 `task_filesystem_required`。Slurm 预检以同一启动方式验证任务目录读写、外部授权路径只读及未授权路径拒绝，并覆盖子进程。Installer 在 `preflight_result.filesystem_isolation` 记录 `status: passed` 和实测 `policy`。Runtime 校验该证据与将使用的策略一致后提交。站点缺能力时沿原 Runsite 选站流程处理。
+
+经 Runsite 核验具备单 DCU 字符设备隔离能力时，受保护的 HPC 作业可在 Task State 绑定 `allocated_dcu: true` 和空 `devices`。计算节点在实际 Slurm 分配内只绑定可打开的唯一 render 设备及 `/dev/kfd`，并映射 HIP 所需的 `/sys/dev/char` 和 HYCU 驱动版本文件。隔离进程使用任务内生成的当前账号记录及私有临时目录。该分支遮蔽 `/usr/local`，支持从任务目录加载已暂存的站点运行库。
 
 使用具体环境前缀和必要的软件配置挂载。任务缓存、临时文件和训练日志落在任务根之内。目录内的嵌套文件系统及能写入同一外部文件的硬链接需要移除或将输入复制入任务目录。Bubblewrap 为本地及单节点 Slurm 提供当前的隔离后端。托管 SCNet 提交和多节点 Slurm 需要能对每个实际执行进程施加相同策略的站点启动入口，当前受保护的提交会返回能力缺口。

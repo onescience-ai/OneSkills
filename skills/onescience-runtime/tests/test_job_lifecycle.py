@@ -1,4 +1,5 @@
 import concurrent.futures
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -13,7 +14,7 @@ sys.path.insert(0, str(SKILLS / "onescience-runtime" / "scripts"))
 sys.path.insert(0, str(SKILLS / "onescience-orchestrator" / "scripts"))
 
 import job_backend as backend
-from job_lifecycle import Journal, write
+from job_lifecycle import Journal, verify_launch_script, write
 from resume_runtime_job import resume
 
 
@@ -57,6 +58,25 @@ class JobLifecycleTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "cannot override"):
                 self.job.submit({**self.spec, "task_filesystem": {"write_root": str(self.work.resolve())}})
         submit.assert_not_called()
+
+    def test_deferred_compute_checks_require_the_same_preflight_in_the_launch_receipt(self):
+        script = self.work / "run_job.slurm"
+        script.write_text("exit 0\n")
+        binding = {"environment_mode": "overlay", "site_config_sha256": "site", "environment_sha256": "env"}
+        job = {"launch_binding": binding, "channel": "local_slurm", "local_work_dir": str(self.work),
+               "target": {"script": script.name}, "preflight_receipt": {"sha256": "preflight"},
+               "startup_guard_preflight_sha256": "preflight"}
+        launch = {**binding, "template": "overlay/slurm_dcu.sh",
+                  "script_sha256": hashlib.sha256(script.read_bytes()).hexdigest()}
+        receipt = script.with_suffix(".slurm.launch.json")
+        write(receipt, launch)
+        with self.assertRaisesRegex(ValueError, "startup guard"):
+            verify_launch_script(job)
+        write(receipt, {**launch, "startup_guard_preflight_sha256": "another-preflight"})
+        with self.assertRaisesRegex(ValueError, "startup guard"):
+            verify_launch_script(job)
+        write(receipt, {**launch, "startup_guard_preflight_sha256": "preflight"})
+        verify_launch_script(job)
 
     def test_real_local_job_reattaches_and_repeated_submit_is_safe(self):
         (self.work / "run.sh").write_text("printf x >> launches\nsleep 0.2\nprintf data > output\n")
@@ -161,10 +181,12 @@ class JobLifecycleTests(unittest.TestCase):
                 self.assertIn("#SBATCH -p local", kwargs["stdin"])
                 return None
             if tool == "squeue":
-                data = f"123|RUNNING|{scheduler['name']}\n" if scheduler["visible"] and not scheduler["done"] else ""
+                name = scheduler.get("name", "")
+                name = name.ljust(128) if "%i|%T|%128j" in argv else name[:14]
+                data = f"123|RUNNING|{name}\n" if scheduler["visible"] and not scheduler["done"] else ""
                 return subprocess.CompletedProcess(argv, 0, data)
             if tool == "sacct":
-                data = f"123|COMPLETED|0:0|{scheduler['name']}\n" if scheduler["done"] else ""
+                data = f"123|COMPLETED|0:0|{scheduler['name']}|cpu=16,gres/dcu=8\n" if scheduler["done"] else ""
                 return subprocess.CompletedProcess(argv, 0, data)
             if tool == "cat" and argv[-1].endswith("/exit"):
                 return subprocess.CompletedProcess(argv, 1, "")
@@ -178,9 +200,11 @@ class JobLifecycleTests(unittest.TestCase):
             recovered, _ = self.job.submit(self.spec)
             self.assertEqual(scheduler["submissions"], 1)
             self.assertEqual(recovered["identity"]["job_id"], "123")
+            self.assertEqual(recovered["execution_state"], "running")
             scheduler["done"] = True
             job, _ = self.job.observe()
             self.assertEqual(job["execution_state"], "succeeded")
+            self.assertEqual(job["allocated_tres"], {"cpu": "16", "gres/dcu": "8"})
             self.assertEqual(self.job.view(job)["execution_result"]["status"], "partial")
             (self.work / "output").write_text("collected")
             job, _ = self.job.observe()

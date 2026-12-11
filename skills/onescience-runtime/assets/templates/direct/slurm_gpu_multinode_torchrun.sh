@@ -1,5 +1,5 @@
 #!/bin/bash
-# backend_id: slurm_gpu
+# backend_id: slurm_gpu_multinode_torchrun
 # runtime_status: stable
 #SBATCH -p {cluster.partition}
 #SBATCH -N {cluster.nodes}
@@ -27,24 +27,15 @@ source /etc/profile.d/modules.sh
 export LD_LIBRARY_PATH=$LD_LIBRARY_PATH:$CONDA_PREFIX/lib
 
 ##### onescience datasets and models Launch env #####
-export ONESCIENCE_DATASETS_DIR="{env_vars.ONESCIENCE_DATASETS_DIR}"
-export ONESCIENCE_MODELS_DIR="{env_vars.ONESCIENCE_MODELS_DIR}"
-
-##### Show env #####
-which python
+export ONESCIENCE_DATASETS_DIR={env_vars.ONESCIENCE_DATASETS_DIR}
+export ONESCIENCE_MODELS_DIR={env_vars.ONESCIENCE_MODELS_DIR}
 
 ##### Set accelerator visibility #####
 {backend.device_visibility_export}
 
 export OMP_NUM_THREADS={cluster.cpus_per_task}
-nodes=$(scontrol show hostnames $SLURM_JOB_NODELIST)
-nodes_array=($nodes)
-
-export MASTER_ADDR=$(hostname)
-
-echo SLURM_NNODES=$SLURM_NNODES
-echo "Nodes: ${nodes_array[*]}"
-echo SLURM_NTASKS=$SLURM_NTASKS
+export MASTER_ADDR=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | head -n 1)
+export MASTER_PORT={env_vars.MASTER_PORT}
 
 # onescience:training-entry
-python {script.code_path}
+{script.multinode_launch}

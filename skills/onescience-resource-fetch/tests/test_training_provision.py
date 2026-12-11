@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -27,6 +28,10 @@ class TrainingProvisionTests(unittest.TestCase):
         shared_roots = patch.dict(fetch.rp.SHARED_ROOTS, dataset=self.shared, model=self.models)
         shared_roots.start()
         self.addCleanup(shared_roots.stop)
+        cache = patch.dict(os.environ)
+        cache.start()
+        os.environ.pop("ONESCIENCE_RESOURCE_HOME", None)
+        self.addCleanup(cache.stop)
 
     def args(self, *options):
         parser = fetch.argparse.ArgumentParser()
@@ -50,10 +55,46 @@ class TrainingProvisionTests(unittest.TestCase):
         self.assertEqual(result["path"], str(needed.parents[1]))
         self.assertEqual(result["local_match"]["matched_name"], "provider/repository-name")
 
+    def test_training_uses_the_bound_shared_root_before_network(self):
+        site_root = self.root / "site-datasets"
+        source = site_root / "training-input"
+        source.mkdir(parents=True)
+        (source / "part.bin").write_bytes(b"site input")
+        self.write_file("training-input/part.bin")
+        args = self.args("--task-shared-root", str(site_root), "--required-file", "part.bin")
+        with patch.object(fetch, "_stage3_plan") as download:
+            result = fetch.provision_one("training-input", "dataset", args)
+        download.assert_not_called()
+        self.assertEqual(result["path"], str(source))
+
+    def test_direct_provision_searches_shared_aliases_by_default(self):
+        source = self.write_file("project/Shared_Input/part.bin").parent
+        args = self.args("--local-alias", "shared-input", "--required-file", "part.bin", "--probe-only")
+        with patch.object(fetch, "_stage3_plan") as network:
+            result = fetch.provision_one("training-input", "dataset", args)
+        network.assert_not_called()
+        self.assertEqual((result["path"], result["provider"]), (str(source), "shared"))
+
+    def test_unreadable_shared_root_does_not_trigger_download(self):
+        options = self.args()
+        original_stat = Path.stat
+
+        def stat_path(path, *args, **kwargs):
+            if path == self.shared:
+                raise PermissionError(13, "Permission denied", str(path))
+            return original_stat(path, *args, **kwargs)
+
+        with patch.object(Path, "stat", stat_path), patch.object(fetch, "_stage3_plan") as network:
+            with self.assertRaises(fetch.Blocked) as outcome:
+                fetch.provision_one("training-input", "dataset", options)
+            self.assertEqual(outcome.exception.reason, "shared_probe_incomplete")
+            self.assertEqual(outcome.exception.details["probed"][0]["outcome"], "unreadable")
+        network.assert_not_called()
+
     def test_documented_path_beats_single_names_and_environment_roots(self):
         needed = self.write_file("ShockCast/Circular-Blast/plt_2.h5")
         self.write_file("circular-blast/plt_2.h5")
-        args = self.args("--local-alias", "shockcast", "--local-alias", "circular-blast",
+        args = self.args("--probe-only", "--local-alias", "shockcast", "--local-alias", "circular-blast",
                          "--local-alias", "ShockCast/Circular-Blast",
                          "--required-file", "plt_*.h5")
         with patch.dict(os.environ, {"ONESCIENCE_DATASETS_DIR": str(self.models)}), \
@@ -124,11 +165,12 @@ class TrainingProvisionTests(unittest.TestCase):
                 fetch.provision_one("training-input", "model", self.args(*options))
         plan.assert_not_called()
         self.assertFalse(result["materialization_required"])
-        self.assertEqual(Path(result["path"]), self.task / "training-input")
-        self.assertEqual((Path(result["path"]) / "weights/w.pt").read_bytes(), b"abc")
+        expected = self.task / "weights/pretrained/training-input"
+        self.assertEqual(Path(result["path"]), expected)
+        self.assertEqual((expected / "weights/w.pt").read_bytes(), b"abc")
         self.assertTrue(archive.is_file())
 
-        native = self.root / "native-assets"
+        native = self.task / "native-assets"
         with patch.object(fetch, "_stage3_plan") as plan:
             args = self.args(*options, "--task-resource-dir", str(native))
             result = fetch.provision_one("training-input", "model", args)
@@ -178,14 +220,15 @@ class TrainingProvisionTests(unittest.TestCase):
                     result = fetch.provision_one(name, kind, args)
                     self.assertEqual(observed, ["probe", "download"])
                     self.assertEqual(result["resolution_method"], "modelscope_fetch")
-                    self.assertEqual(result["local_path"], str(self.task / name))
+                    directory = "data/raw" if kind == "dataset" else "weights/pretrained"
+                    self.assertEqual(result["local_path"], str(self.task / directory / name))
                     result = fetch.provision_one(name, kind, args)
                     self.assertEqual(observed, ["probe", "download", "probe"])
                     self.assertEqual(result["resolution_method"], "cache_hit")
 
     def test_previous_default_task_directory_is_reused(self):
         args = self.args("--repo-id", "provider/remote", "--task-resource-dir", "data/raw")
-        previous = self.task / "data/raw/training-input"
+        previous = self.task / "training-input"
         previous.mkdir(parents=True)
         (previous / "part.bin").write_bytes(b"test fixture")
         (previous / fetch.TASK_RECEIPT).write_text(json.dumps({
@@ -197,6 +240,94 @@ class TrainingProvisionTests(unittest.TestCase):
             result = fetch.provision_one("training-input", "dataset", args)
         plan.assert_not_called()
         self.assertEqual(result["local_path"], str(previous))
+
+    def test_writes_require_a_task_and_reject_escaping_paths(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        (self.task / "escaped").symlink_to(outside, target_is_directory=True)
+        command = [sys.executable, "-B", fetch.__file__, "provision", "--name", "training-input"]
+        cases = ([],
+                 ["--task-run-dir", str(self.task), "--task-resource-dir", "escaped"],
+                 ["--task-run-dir", str(self.task), "--task-resource-dir", "../outside"],
+                 ["--task-run-dir", str(self.task), "--task-resource-dir", str(outside)],
+                 ["--task-run-dir", str(self.task), "--output", str(outside / "result.json")])
+        for options in cases:
+            with self.subTest(options=options):
+                result = subprocess.run(command + options, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 2, result.stderr)
+        with patch.dict(os.environ, {"ONESCIENCE_RESOURCE_HOME": str(outside)}):
+            with self.assertRaisesRegex(ValueError, "escapes the task directory"):
+                fetch.provision_one("training-input", "dataset", self.args())
+        self.assertEqual(list(outside.iterdir()), [])
+        self.assertFalse((self.task / ".onescience").exists())
+
+    def test_task_caches_are_isolated_and_failed_download_can_retry(self):
+        second = self.root / "second"
+        second.mkdir()
+        calls = []
+
+        def backend(name, kind, path, step, args, work):
+            root = Path(args.task_run_dir)
+            calls.append(root)
+            for key in ("MODELSCOPE_CACHE", "HF_HOME", "HF_HUB_CACHE", "XDG_CACHE_HOME", "TMPDIR"):
+                self.assertTrue(Path(os.environ[key]).is_relative_to(root), key)
+            self.assertTrue(Path(tempfile.gettempdir()).is_relative_to(root))
+            self.assertTrue(work.is_relative_to(root))
+            path.mkdir()
+            (path / "part.bin").write_text(root.name)
+            if len(calls) == 1:
+                raise fetch.hub.FetchError("injected download failure")
+            return fetch.hub.FetchResult(repo_id=step["repo_id"], repo_type=kind,
+                                         local_path=str(path), method="sdk", files=1, bytes=5,
+                                         repo_id_source=step["repo_id_source"])
+
+        options = self.args("--repo-id", "provider/remote")
+        before = os.environ.get("TMPDIR")
+        with patch.object(fetch, "_stage3_fetch", side_effect=backend):
+            with self.assertRaises(fetch.Blocked):
+                fetch.provision_one("training-input", "dataset", options)
+            self.assertFalse((self.task / "data/raw/training-input").exists())
+            self.assertFalse(fetch.rp.TaskPaths(self.task).registry.exists())
+            for root in (self.task, second):
+                options.task_run_dir = str(root)
+                result = fetch.provision_one("training-input", "dataset", options)
+                self.assertEqual(Path(result["local_path"], "part.bin").read_text(), root.name)
+                index = fetch.rp.registry_load(fetch.rp.TaskPaths(root).registry)
+                self.assertEqual(index["resources"]["dataset:training-input"]["local_path"], result["local_path"])
+        self.assertEqual(calls, [self.task, self.task, second])
+        self.assertEqual(os.environ.get("TMPDIR"), before)
+
+    def test_git_lfs_uses_clone_configuration_without_install(self):
+        dest = self.task / "clone"
+        with patch.object(fetch.hub.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}"), \
+             patch.object(fetch.hub.subprocess, "run") as git:
+            fetch.hub._via_git_lfs("OneScience/example", "model", dest)
+        git.assert_called_once()
+        argv = git.call_args.args[0]
+        self.assertIn("filter.lfs.process=git-lfs filter-process", argv)
+        self.assertIn("clone", argv)
+        self.assertEqual(argv[-1], str(dest))
+
+    def test_direct_link_places_model_code_at_its_task_role(self):
+        options = self.args("--source", "url", "--source-url", "https://example.test/config.txt",
+                            "--download-name", "config.txt", "--required-file", "config.txt",
+                            "--resource-role", "models")
+        with patch.object(fetch.hub.urllib.request, "urlopen", return_value=io.BytesIO(b"test")) as request:
+            result = fetch.provision_one("training-input", "model", options)
+        request.assert_called_once()
+        path = self.task / "models/training-input"
+        self.assertEqual(Path(result["local_path"]), path)
+        self.assertEqual((path / "config.txt").read_bytes(), b"test")
+        self.assertTrue((path / fetch.TASK_RECEIPT).is_file())
+
+    def test_backend_cannot_publish_a_location_outside_its_staging_directory(self):
+        staging = self.task / "staging"
+        staging.mkdir()
+        external = self.write_file("borrowed/part.bin")
+        with self.assertRaises(fetch.hub.FetchError):
+            fetch.hub._normalize(str(external.parent), staging, self.task / "output", "site/repo", "output")
+        self.assertTrue(external.is_file())
+        self.assertFalse((self.task / "output").exists())
 
     def test_publish_preserves_unmanaged_task_directory(self):
         destination = self.task / "config"

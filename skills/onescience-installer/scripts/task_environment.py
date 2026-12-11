@@ -11,12 +11,24 @@ import subprocess
 import sys
 
 
-PROBE = r"""
+IMPORT_CHECK = r"""
 import importlib
+import re
+
+def check_import(module, login_libraries):
+    try:
+        importlib.import_module(module)
+    except (ImportError, OSError) as exc:
+        missing = re.match(r"^([^/:\s]+): cannot open shared object file\b", str(exc))
+        if not missing or missing[1] not in login_libraries:
+            raise
+        return {"module": module, "missing_library": missing[1]}
+"""
+
+PROBE = IMPORT_CHECK + r"""
 from importlib import metadata
 import json
 import os
-import re
 import sys
 
 def check_dependencies(modules):
@@ -32,13 +44,11 @@ def check_dependencies(modules):
         if module in installed_packages:
             continue
         try:
-            importlib.import_module(module)
+            pending = check_import(module, login_libraries)
         except Exception as exc:
-            missing = re.match(r"^([^/:\s]+): cannot open shared object file\b", str(exc))
-            if isinstance(exc, (ImportError, OSError)) and missing and missing[1] in login_libraries:
-                deferred.append({"module": module, "missing_library": missing[1]})
-                continue
             return {"status": "failed", "error": f"{module}: {type(exc).__name__}: {exc}"}
+        if pending:
+            deferred.append(pending)
     evidence = {"status": "success", "installed_packages": installed_packages}
     if deferred:
         evidence["deferred_imports"] = deferred
@@ -234,45 +244,57 @@ def probe_program(args):
     return f"set -e\n{args.setup or ''}\n{shlex.join(command)} <<'ONESCIENCE_PROBE_SOURCE'\n{source}\nONESCIENCE_PROBE_SOURCE\n"
 
 
-def read_runsite(site, task_dir):
+def read_runsite_snapshot(site, task_dir, *, config=None, receipt=None):
     directory = task_dir / ".onescience"
     config_path = directory / "onescience.json"
     receipt_path = directory / "runsite_result.json"
-    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-    site.verify_handoff(receipt, task_dir, config_path)
+    if receipt is None:
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    config = site.verify_handoff(receipt, task_dir, config_path, config=config)
     request = json.loads((directory / "runsite_request.json").read_text(encoding="utf-8"))
     if site.json_digest(request) != receipt.get("request_sha256"):
         raise ValueError("Runsite request does not match the saved receipt")
-    return config_path, receipt_path, receipt
+    return config_path, receipt_path, receipt, config
 
 
-def verify_environment(site, task_dir):
-    config_path, runsite_path, runsite = read_runsite(site, task_dir)
+def read_runsite(site, task_dir):
+    return read_runsite_snapshot(site, task_dir)[:3]
+
+
+def verify_environment(site, task_dir, *, runsite_snapshot=None):
+    config_path, runsite_path, runsite, config = (
+        runsite_snapshot if runsite_snapshot is not None else read_runsite_snapshot(site, task_dir)
+    )
     installer_path = config_path.parent / "environment" / "installer_result.json"
     installer = json.loads(installer_path.read_text(encoding="utf-8"))
-    conda = site.load_config(config_path)["runtime"].get("conda")
+    runtime = config["runtime"]
+    mode = (runtime.get("environment") or {}).get("mode", "direct")
+    field = "overlay" if mode == "overlay" else "conda"
+    environment = runtime.get(field)
     if (installer.get("status") != "success"
             or installer.get("config_path") != str(config_path)
             or installer.get("site_config_sha256") != runsite["config_sha256"]
+            or installer.get("environment_selection_sha256") != runsite.get("environment_selection_sha256")
             or installer.get("runsite_request_sha256") != runsite["request_sha256"]
-            or conda != installer.get("conda") or not conda):
+            or environment != installer.get(field) or not environment):
         raise ValueError("Installed environment does not match the current Runsite and onescience.json")
+    if field == "overlay":
+        from environment_mode import overlay_initialization
+
+        overlay_initialization(runtime["environment"], environment)
     return {
         "binding": {
             "config_path": str(config_path), "runsite_receipt_path": str(runsite_path),
             "installer_receipt_path": str(installer_path), "target_identity": runsite["target_identity"],
             "execution_profile": runsite["execution_profile"], "site_config_sha256": runsite["config_sha256"],
             "runsite_request_sha256": runsite["request_sha256"],
-            "conda_sha256": site.json_digest(conda),
+            f"{field}_sha256": site.json_digest(environment),
         },
         "execution_target": runsite["execution_target"], "site_facts": runsite["site_facts"],
     }
 
 
-def bind_environment(site, task_dir, report):
-    config_path, _, runsite = read_runsite(site, task_dir)
-    if report.get("status") != "success" or report.get("site_config_sha256") != runsite["config_sha256"]:
-        raise ValueError("A successful environment probe for the current Runsite is required")
+def verify_conda_probe(report):
     conda = report["conda"]
     evidence = report["probe"]
     if (evidence.get("status") != "success" or "onescience" not in evidence["modules"]
@@ -285,15 +307,47 @@ def bind_environment(site, task_dir, report):
             raise ValueError("Environment probe lacks the verified Conda name, prefix or activation command")
     elif conda.get("enabled") is not False or conda.get("python_executable") != evidence["python"]:
         raise ValueError("Environment probe lacks the verified current Python executable")
-    config = site.load_config(config_path)
-    if site.training_config_digest(config) != runsite["config_sha256"]:
-        raise ValueError("Runsite changed while binding the environment")
-    if config["runtime"].get("conda") != conda:
-        config["runtime"]["conda"] = conda
+    return conda
+
+
+def bind_environment(site, task_dir, report):
+    config_path, _, runsite, config = read_runsite_snapshot(site, task_dir)
+    if report.get("status") != "success" or report.get("site_config_sha256") != runsite["config_sha256"]:
+        raise ValueError("A successful environment probe for the current Runsite is required")
+    runtime = config["runtime"]
+    mode = (runtime.get("environment") or {}).get("mode", "direct")
+    if report.get("environment_mode", "direct") != mode:
+        raise ValueError("environment probe mode differs from the Runsite selection")
+    if mode == "overlay":
+        from environment_mode import overlay_initialization
+
+        field = "overlay"
+        if report.get("environment_selection_sha256") != runsite.get("environment_selection_sha256"):
+            raise ValueError("Overlay probe must match the current environment selection")
+        binding = report[field]
+        installer_path = config_path.parent / "environment" / "installer_result.json"
+        if installer_path.is_file():
+            current = json.loads(installer_path.read_text(encoding="utf-8"))
+            current_revision = current.get("overlay_revision")
+            if (current_revision and current.get("environment_selection_sha256") == runsite.get("environment_selection_sha256")
+                    and binding.get("revision") != current_revision):
+                raise ValueError("Overlay probe predates the current installation")
+        overlay_initialization(runtime["environment"], binding)
+        evidence = report["probe"]
+        if (evidence.get("status") != "success" or binding["python"] != evidence.get("python")
+                or not Path(binding["python"]).is_absolute()):
+            raise ValueError("Overlay probe needs the verified target Python")
+    else:
+        field = "conda"
+        binding = verify_conda_probe(report)
+    if runtime.get(field) != binding:
+        runtime[field] = binding
         site.save_config(config_path, config)
     installer_path = config_path.parent / "environment" / "installer_result.json"
     site.write_json(installer_path, {
         **report, "config_path": str(config_path), "runsite_request_sha256": runsite["request_sha256"],
+        "environment_selection_sha256": runsite.get("environment_selection_sha256"),
+        **({"overlay_revision": binding["revision"]} if field == "overlay" and binding.get("revision") else {}),
     })
     return verify_environment(site, task_dir)
 
@@ -321,6 +375,13 @@ def main():
         command.add_argument("--resume-target")
         command.add_argument("--resume-phase")
     remote.add_argument("script", nargs="?", help="Shell program. Read standard input when omitted.")
+    overlay = commands.add_parser("overlay", help="Discover or install the selected personal Overlay")
+    overlay.add_argument("--task-dir", type=Path, required=True)
+    overlay.add_argument("--allow-base-only", action="store_true")
+    overlay.add_argument("--install", action="store_true")
+    overlay.add_argument("--package", action="append", default=[])
+    overlay.add_argument("--import", dest="imports", action="append", default=[])
+    overlay.add_argument("--defer-login-library", action="append", dest="login_libraries", default=[])
     for action in ("bind", "verify"):
         command = commands.add_parser(action, help="Run on the controller with the task files")
         command.add_argument("--task-dir", type=Path, required=True)
@@ -349,6 +410,12 @@ def main():
                 return result.returncode
             print(json.dumps(result, ensure_ascii=False), file=sys.stderr)
             return 1
+        elif args.action == "overlay":
+            from overlay_environment import probe_overlay
+
+            result = probe_overlay(runsite_helpers(), args.task_dir.resolve(strict=True),
+                                   install=args.install, allow_base_only=args.allow_base_only,
+                                   packages=args.package, imports=args.imports, login_libraries=args.login_libraries)
         else:
             site = runsite_helpers()
             task_dir = args.task_dir.resolve(strict=True)

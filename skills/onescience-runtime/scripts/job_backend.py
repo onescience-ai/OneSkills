@@ -153,7 +153,7 @@ assert root == pathlib.Path(sys.argv[1]), "task filesystem root must be canonica
 for name in sys.argv[2:]:
     path = pathlib.Path(name).absolute()
     resolved = path.resolve()
-    if not resolved.is_relative_to(root) or resolved != path:
+    if (resolved != root and root not in resolved.parents) or resolved != path:
         raise ValueError("job path escapes the workspace or traverses a symbolic link")
 """
         verified = command(target, ["python3", "-I", "-c", control, policy["write_root"],
@@ -332,8 +332,8 @@ def slurm_observe(job):
     target = job["target"]
     identity = job["identity"]
     flags = slurm_flags(job)
-    queue = ["squeue", *flags, "-h", "-o", "%i|%T|%j"]
-    accounting = ["sacct", *flags, "-n", "-P", "-X", "-o", "JobIDRaw,State,ExitCode,JobName%128"]
+    queue = ["squeue", *flags, "-h", "-o", "%i|%T|%128j"]
+    accounting = ["sacct", *flags, "-n", "-P", "-X", "-o", "JobIDRaw,State,ExitCode,JobName%128,AllocTRES%256"]
     effective_id = identity and identity["job_id"]
     if effective_id:
         queue.extend(["-j", effective_id])
@@ -348,7 +348,7 @@ def slurm_observe(job):
         state = "pending" if active[0][1] in SLURM_PENDING else "running"
         return {"identity": identity, "execution_state": state, "source": "squeue"}
     history = [row for row in rows(command(target, accounting))
-               if len(row) == 4 and row[0].isdigit() and row[3] == job["job_name"]
+               if len(row) in {4, 5} and row[0].isdigit() and row[3] == job["job_name"]
                and (not effective_id or row[0] == effective_id)]
     ids = {row[0] for row in active + history}
     if len(ids) == 1 and not identity:
@@ -356,15 +356,18 @@ def slurm_observe(job):
     if identity:
         relevant = [row for row in history if row[0] == identity["job_id"]]
         if len(relevant) == 1:
-            _, raw_state, exit_field, _ = relevant[0]
+            _, raw_state, exit_field, _, *tres = relevant[0]
             state = SLURM_TERMINAL.get(raw_state.split()[0].rstrip("+")) if raw_state else None
             match = re.fullmatch(r"(\d+):(\d+)", exit_field)
             if state and (state != "succeeded" or match):
                 code = (int(match[1]) or -int(match[2])) if match else None
                 if state == "succeeded" and code != 0:
                     state = "failed"
-                return {"identity": identity, "execution_state": state, "source": "sacct",
-                        "exit_code": code, "raw_state": raw_state}
+                result = {"identity": identity, "execution_state": state, "source": "sacct",
+                          "exit_code": code, "raw_state": raw_state}
+                if tres and tres[0]:
+                    result["allocated_tres"] = dict(item.split("=", 1) for item in tres[0].split(",") if "=" in item)
+                return result
         for job_id, raw_state, _ in active:
             if job_id == identity["job_id"] and raw_state in SLURM_ACTIVE | SLURM_PENDING:
                 state = "pending" if raw_state in SLURM_PENDING else "running"

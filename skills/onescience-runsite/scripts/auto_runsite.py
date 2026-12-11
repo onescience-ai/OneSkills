@@ -13,6 +13,10 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
+from environment_mode import (
+    SELECTION_FIELDS, environment_binding, environment_selection, local_sdk_overlay_profiles,
+    overlay_name, select_environment_profile,
+)
 from runsite_config import (
     REMOVED_RUNTIME_FIELDS,
     SSH_FIELD_SPECS,
@@ -126,12 +130,12 @@ def parse_partitions(output):
         name, gres, _, nodes = fields
         if gres.strip().lower() in {"", "(null)", "n/a"}:
             partitions.append({"partition": name.rstrip("*"), "default": name.endswith("*"),
-                               "gpu_type": "cpu", "gpus_per_node": 0, "nodes": positive(nodes)})
+                               "gpu_type": "cpu", "gpus_per_node": 0, "nodes": int(positive(nodes))})
             continue
         # Keep each GRES type separate for partitions with mixed accelerators.
         for resource, count in re.findall(r"((?:gpu|dcu)(?::[^:,()]+)?):(\d+)", gres, re.I):
             partitions.append({"partition": name.rstrip("*"), "default": name.endswith("*"),
-                               "gpu_type": gres_kind(resource), "gpus_per_node": int(count), "nodes": positive(nodes)})
+                               "gpu_type": gres_kind(resource), "gpus_per_node": int(count), "nodes": int(positive(nodes))})
     return partitions
 
 
@@ -275,7 +279,7 @@ def eligible_accelerators(kind):
     return ACCELERATORS if kind is None else tuple(item for item in ACCELERATORS if item == kind)
 
 
-def local_facts(accelerator_kind=None):
+def local_facts(accelerator_kind=None, *, slurm_only=False):
     system = platform.system()
     if system == "Windows":
         return {"deployment": "windows", "source": "platform.system"}
@@ -295,6 +299,8 @@ def local_facts(accelerator_kind=None):
     facts = {"deployment": deployment,
              "source": "local Slurm and device queries", "host": host, "slurm": slurm, "system": system,
              "cpu_arch": platform.machine(), **host_capacity(use_allocation=bool(on_node or uncertain_allocation))}
+    if system == "Linux":
+        facts["overlay_profiles"] = local_sdk_overlay_profiles()
     if uncertain_allocation:
         facts["allocation_probe"] = "Slurm node or job host query returned no evidence"
     if slurm:
@@ -305,12 +311,12 @@ def local_facts(accelerator_kind=None):
         if username and shutil.which("sacctmgr") and re.search(r"(?:Allow|Deny)Accounts=(?!ALL\b|\(null\))\S+", details):
             account = command("sacctmgr", "-n", "-P", "show", "user", username, "format=DefaultAccount")
         facts["partitions"] = slurm_partitions(partition_output, details, site_policy, account)
-    if system == "Linux" and not uncertain_allocation:
+    if system == "Linux" and not uncertain_allocation and not slurm_only:
         for kind in eligible_accelerators(accelerator_kind):
             if available := device_memory(kind, use_allocation=bool(on_node)):
                 facts["devices"] = {kind: available}
                 break
-    if "devices" not in facts and accelerator_kind is None:
+    if "devices" not in facts and accelerator_kind is None and not slurm_only:
         hardware = detect_hardware()
         if hardware["hardware_detected"]:
             facts["local_hardware"] = hardware
@@ -550,6 +556,8 @@ def select_site(task_dir, config_path, spec, facts, seed, previous_handoff=None)
         existing = seed
     previous_handoff = previous_handoff or {}
     runtime = existing.get("runtime", {})
+    saved_environment = runtime.get("environment") or {}
+    selection = environment_selection(spec, saved_environment)
     previous_clusters = cluster_candidates(runtime.get("cluster"))
     site_defaults = previous_clusters[0] if previous_clusters else {}
     requirements = spec.get("resource_requirements") or {}
@@ -638,9 +646,15 @@ def select_site(task_dir, config_path, spec, facts, seed, previous_handoff=None)
         matching = matching_partitions(available, defaults, {**request, "gpu_type": partition["gpu_type"]}, per_card)
         for candidate in matching:
             name = candidate["partition"]
-            old = {key: value for key, value in previous_by_name.get(name, {}).items()
-                   if key in defaults_without_target}
-            row = {**cluster, **old, **request, "partition": name, "gpu_type": partition["gpu_type"]}
+            configured = previous_by_name.get(name, {})
+            old = {key: value for key, value in configured.items() if key in defaults_without_target}
+            configured_type = configured.get("gpu_type")
+            resource_type = candidate["gpu_type"]
+            if isinstance(configured_type, str):
+                configured_kind = gres_kind(configured_type) or configured_type.split(":", 1)[0]
+                if configured_kind == resource_type:
+                    resource_type = configured_type
+            row = {**cluster, **old, **request, "partition": name, "gpu_type": resource_type}
             if partition["gpu_type"] == "cpu":
                 row["gpus_per_node"] = 0
             slurm_limits = candidate.get("slurm_limits", {})
@@ -653,7 +667,7 @@ def select_site(task_dir, config_path, spec, facts, seed, previous_handoff=None)
                             per_cpu * row["cpus_per_task"] * row["ntasks_per_node"] if per_cpu else None) if x]
                 if ceilings:
                     row["memory"] = f"{min(ceilings)}M"
-            row["limits"] = {key: candidate[key] for key in ("nodes", "gpus_per_node") if candidate.get(key)}
+            row["limits"] = {key: int(candidate[key]) for key in ("nodes", "gpus_per_node") if candidate.get(key)}
             row["slurm_limits"] = slurm_limits
             if candidate.get("device_memory_gib"):
                 row["device_memory_gib"] = candidate["device_memory_gib"]
@@ -678,7 +692,7 @@ def select_site(task_dir, config_path, spec, facts, seed, previous_handoff=None)
                 and previous_handoff.get("status") == "success" and previous_handoff.get("target_identity") == identity
                 and previous_handoff.get("task_dir") == str(task_dir)
                 and previous_handoff.get("config_path") == str(config_path)
-                and previous_handoff.get("config_sha256") == training_config_digest(existing)):
+                and previous_handoff.get("config_sha256") == training_config_digest(existing, previous_handoff)):
             directory = receipt_directory
         if not directory:
             base = target.get("base_dir") or connection.get("remote_work_dir") or DEFAULT_REMOTE_BASE
@@ -705,6 +719,35 @@ def select_site(task_dir, config_path, spec, facts, seed, previous_handoff=None)
                                     access_mode=access, hardware_type=hardware, ssh_data=ssh, scnet_data=scnet,
                                     cluster_data=candidates)
     updated = config["runtime"]
+    saved_identity = (runtime.get("shared_roots") or {}).get("target_identity")
+    same_site = saved_identity == identity or (not config_exists and not saved_identity)
+    stored_profiles = runtime.get("environment_profiles") if same_site else None
+    capabilities = spec.get("environment_profiles", host_facts.get("environment_profiles", stored_profiles or {}))
+    capabilities = dict(capabilities)
+    profiles = {**(host_facts.get("overlay_profiles") or {}), **(capabilities.get("overlay") or {})}
+    for profile in (saved_environment.get("overlay_profile") if same_site else None, spec.get("overlay_profile")):
+        if profile:
+            profiles[profile["base_environment"]] = profile
+    if profiles:
+        capabilities["overlay"] = profiles
+    selection, pending = select_environment_profile(selection, capabilities)
+    if pending:
+        return {**record, "target_identity": identity, **pending}
+    if capabilities:
+        updated["environment_profiles"] = capabilities
+    if selection["mode"] == "overlay":
+        base = selection["base_environment"]
+        profile = profiles[base]
+        account = (ssh or {}).get("user") if target else command("id", "-un")
+        if target and not account:
+            account = host_facts.get("user") or (scnet or {}).get("user")
+        if not account:
+            return {**record, "status": "partial", "reason": "overlay_target_account_unknown",
+                    "target_identity": identity, "base_environment": base}
+        updated["environment"].update(selection, account=account, overlay_name=overlay_name(account, base),
+                                      overlay_profile=profile)
+    else:
+        updated["environment"].update(selection)
     updated["script"] = {**(runtime.get("script") or {}), "work_dir": str(task_dir)}
     if scnet:
         updated["scnet"] = scnet
@@ -730,6 +773,8 @@ def select_site(task_dir, config_path, spec, facts, seed, previous_handoff=None)
         else:
             env_vars.pop(key, None)
     merged = {key: value for key, value in runtime.items() if key not in REMOVED_RUNTIME_FIELDS}
+    if not same_site:
+        merged.pop("environment_profiles", None)
     merged.update(updated)
     if target:
         inactive_provider = "scnet" if access == "ssh" else "ssh"
@@ -737,8 +782,12 @@ def select_site(task_dir, config_path, spec, facts, seed, previous_handoff=None)
             merged[inactive_provider] = {key: value for key, value in merged[inactive_provider].items()
                                          if key not in ("remote_work_dir", "work_dir")}
     save_config(config_path, {**existing, "runtime": merged})
-    config_digest = training_config_digest(load_config(config_path))
-    if config_digest != training_config_digest({"runtime": merged}):
+    digest_format = {"site_digest_version": 2}
+    saved_config = load_config(config_path)
+    config_digest = training_config_digest(saved_config, digest_format)
+    selection_digest = json_digest(environment_binding(merged))
+    if (config_digest != training_config_digest({"runtime": merged}, digest_format)
+            or selection_digest != json_digest(environment_binding(saved_config["runtime"]))):
         raise ValueError("Runsite configuration changed before it could be verified")
     scope = "target_partition"
     if direct_kind == "cpu":
@@ -757,7 +806,14 @@ def select_site(task_dir, config_path, spec, facts, seed, previous_handoff=None)
             site_facts["device_memory_gib"] = partition["device_memory_gib"]
         site_facts["limits"] = {field: int(partition[field]) for field in ("nodes", "gpus_per_node") if partition.get(field)}
     provider = {"mcp": "mcp", "scnet": "scnet-chat"}.get(access)
-    return {**record, "status": "success", "config_sha256": config_digest,
+    environment_target = {}
+    if selection["mode"] == "overlay":
+        environment_target.update(environment_mode="overlay", base_environment=base,
+                                  account=account, overlay_name=updated["environment"]["overlay_name"])
+    return {**record, **digest_format, "status": "success", "config_sha256": config_digest,
+            "skill_source": {"path": str(Path(__file__).resolve()),
+                             "sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()},
+            "environment_selection_sha256": selection_digest,
             "execution_profile": updated["execution_profile"], "target_identity": identity,
             "execution_target": {"target_identity": identity, "work_dir": directory,
                                  "remote_work_dir": directory if target else None, "partition": site_facts["partition"],
@@ -765,13 +821,18 @@ def select_site(task_dir, config_path, spec, facts, seed, previous_handoff=None)
                                  "region": identity.get("region"), "cluster": identity.get("cluster"),
                                  "host": identity.get("host"), "user": (ssh or {}).get("user"),
                                  "ssh_destination": f"{ssh['user']}@{ssh['hostname']}" if ssh else None,
-                                 "modules": modules, "env_vars": env_vars},
+                                 "modules": modules, "env_vars": env_vars, **environment_target},
             "site_facts": site_facts, "shared_roots": shared_roots}
 
 
-def training_config_digest(config):
+def training_config_digest(config, receipt=None):
     runtime = config["runtime"]
     stable = {key: runtime[key] for key in ("execution_profile", "target", "environment", "cluster", "shared_roots")}
+    if (receipt or {}).get("site_digest_version") == 2:
+        stable["environment"] = {key: value for key, value in stable["environment"].items()
+                                 if key not in SELECTION_FIELDS}
+        if "environment_profiles" in runtime:
+            stable["environment_profiles"] = runtime["environment_profiles"]
     stable["work_dir"] = runtime["script"]["work_dir"]
     for key in ("ssh", "scnet"):
         if key in runtime:
@@ -783,19 +844,23 @@ def json_digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def verify_handoff(result, task_dir, config_path):
+def verify_handoff(result, task_dir, config_path, *, config=None):
     if (result.get("status") != "success" or result.get("task_dir") != str(task_dir)
             or result.get("config_path") != str(config_path)):
         raise ValueError("a successful Runsite handoff for this task and configuration is required")
-    config = load_config(config_path)
+    if config is None:
+        config = load_config(config_path)
     if not config:
         raise ValueError("the task Runsite configuration is missing")
     runtime = config["runtime"]
     if REMOVED_RUNTIME_FIELDS.intersection(runtime):
         raise ValueError("the task Runsite configuration contains retired fields")
     cluster_candidates(runtime.get("cluster"))
-    if training_config_digest(config) != result.get("config_sha256"):
+    if training_config_digest(config, result) != result.get("config_sha256"):
         raise ValueError("the task Runsite configuration does not match the handoff")
+    if result.get("site_digest_version") == 2:
+        if json_digest(environment_binding(runtime)) != result.get("environment_selection_sha256"):
+            raise ValueError("the selected environment does not match the Runsite handoff")
     profile = runtime["execution_profile"]
     if profile.get("run_site") == "remote":
         provider = "ssh" if profile.get("access_mode") == "ssh" else "scnet"
@@ -803,6 +868,7 @@ def verify_handoff(result, task_dir, config_path):
         receipt_directory = (result.get("execution_target") or {}).get("remote_work_dir")
         if not valid_absolute_remote_path(directory) or directory != receipt_directory:
             raise ValueError("the remote task directory in the Runsite configuration does not match the handoff")
+    return config
 
 
 def configure_installer_ssh(task_dir, config_path, spec, receipt_path, request_path):
@@ -900,7 +966,7 @@ def configure_installer_ssh(task_dir, config_path, spec, receipt_path, request_p
         if json_digest(json.loads(request_path.read_bytes())) != site.get("request_sha256"):
             raise ValueError("The task Runsite request no longer matches the saved receipt.")
         previous_digest = site["config_sha256"]
-        current_digest = training_config_digest(existing)
+        current_digest = training_config_digest(existing, site)
         recovered = load_config(recovery_path)
         if current_digest != previous_digest and (
             recovered.get("previous_config_sha256") != previous_digest
@@ -908,7 +974,7 @@ def configure_installer_ssh(task_dir, config_path, spec, receipt_path, request_p
             or recovered.get("request_sha256") != site["request_sha256"]
         ):
             raise ValueError("The task Runsite configuration no longer matches the saved receipt.")
-        config_digest = training_config_digest(updated)
+        config_digest = training_config_digest(updated, site)
         revision = {"previous_config_sha256": previous_digest, "config_sha256": config_digest,
                     "request_sha256": site["request_sha256"]}
         write_json(recovery_path, {**record, **revision, "status": "partial"})
@@ -952,16 +1018,35 @@ def cmd_auto(args):
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
     spec = normalize_cpu_request(original_spec)
+    request_digest = json_digest(spec)
+    if (not getattr(args, "refresh_site", False) and previous.get("status") == "success"
+            and previous.get("request_sha256") == request_digest and request_path.is_file()):
+        identity = previous.get("target_identity") or {}
+        target = previous.get("execution_target") or {}
+        if (identity.get("kind") != "local" or (
+            identity.get("host") == socket.gethostname().split(".")[0]
+            and (not target.get("account") or target["account"] == command("id", "-un"))
+        )):
+            try:
+                verify_handoff(previous, task_dir, config_path)
+                if json_digest(json.loads(request_path.read_bytes())) == request_digest:
+                    print(json.dumps(previous, ensure_ascii=False, indent=2))
+                    return
+            except (OSError, ValueError):
+                pass
     if source != request_path or spec != original_spec:
         write_json(request_path, spec)
-    request_digest = json_digest(spec)
     project_dir = Path(spec.get("project_dir") or task_dir).resolve()
     seeds = (task_dir / "onescience.json", project_dir / "onescience.json")
     seed_path = next((path for path in seeds if path != config_path and path.is_file()), None)
     seed = load_config(seed_path) if not config_path.exists() and seed_path else {}
     estimate = (spec.get("resource_requirements") or {}).get("slurm") or {}
     requested_kind = (spec.get("job_resources") or {}).get("gpu_type", estimate.get("gpu_type", spec.get("accelerator_kind")))
-    result = select_site(task_dir, config_path, spec, local_facts(requested_kind), seed, previous)
+    if spec.get("execution_mode") == "slurm":
+        facts = local_facts(requested_kind, slurm_only=True)
+    else:
+        facts = local_facts(requested_kind)
+    result = select_site(task_dir, config_path, spec, facts, seed, previous)
     if result["status"] == "success":
         verify_handoff(result, task_dir, config_path)
         if json_digest(json.loads(request_path.read_bytes())) != request_digest:
@@ -978,4 +1063,6 @@ def add_command(subparsers):
     mode.add_argument("--input", help="Path to Runsite inputs as JSON")
     mode.add_argument("--inspect", action="store_true", help="Print local deployment and read-only resource facts")
     mode.add_argument("--verify", action="store_true", help="Verify the saved site configuration and handoff")
+    parser.add_argument("--refresh-site", action="store_true",
+                        help="Reprobe current site facts even if the identical request has a verified handoff")
     parser.set_defaults(func=cmd_auto)

@@ -41,7 +41,7 @@ class ExecutionSiteTest(unittest.TestCase):
         with patch.object(sys, "path", sys.path.copy()):
             runsite = installer.runsite_helpers()
         request = task / "request.json"
-        request.write_text(json.dumps({"run_site": "local", "accelerator_kind": "cpu",
+        request.write_text(json.dumps({"run_site": "local", "accelerator_kind": "cpu", "environment_mode": "direct",
                                        "user_cpu_request": "local_cpu"}))
         args = SimpleNamespace(task_dir=str(task), input=str(request), config_path=None,
                                verify=False, inspect=False)

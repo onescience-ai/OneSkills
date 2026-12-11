@@ -24,7 +24,7 @@
 - Runsite、Installer 和 scnet-chat 是可建议的依赖承接者，不是 Runtime 可以自主调用的技能。
 - 编排器核对授权、能力和依赖后正式派发，依赖产物返回编排器再续接 Runtime，不改变运行事实的 owner。
 - 配置修复成功：重新读取Runsite 回执 `config_path` 绑定的任务配置，从 `discover` 重新开始，并继续走 `preflight -> execute -> diagnose`。
-- 环境修复且 installer verify 成功：重新读取Runsite 回执 `config_path` 绑定的任务配置 与 `runtime.conda`，从 `preflight` 重新开始。preflight 将重新委托 installer 以 `installer_reason=preflight_validation` 执行环境就绪预检，验证通过后继续走 `execute -> diagnose`。
+- 环境修复且 Installer 验证成功：重新读取 Runsite 回执绑定的任务配置和当前环境绑定，从 `preflight` 恢复。预检通过后继续执行和诊断。
 - 自动委托的 `next_action` 是内部交接标记，不是最终答复；不要在 runsite/installer 成功后停止在“已修复配置/环境”。
 - 只有委托方被阻断、需要用户补充信息、installer verify 失败，或恢复后出现新的配置/环境/业务阻断时，才停止并报告当前阻断。
 - 若恢复后发现问题已超出 runtime 的运行治理边界，例如需要新的代码实现、训练/推理策略调整、后续评估阶段路由或其他业务 executor 决策，runtime 返回 observation 与 recommendation 给 `onescience-orchestrator`，不自行切换到 `onescience-coder`、`onescience-trainer`、`onescience-infer` 等业务技能。
@@ -99,7 +99,7 @@
 从 Runsite 回执及其 `config_path` 绑定的任务配置取得下列字段。旧任务缺少站点回执时可读取旧配置中的模块和环境变量。
 
 - `runtime.execution_profile.*`
-- `runtime.conda.*`
+- `runtime.environment.mode` 以及对应的 `runtime.conda` 或 `runtime.overlay`
 - `runtime.scnet.*`（SCnet 提交任务的 region、partition/queue、work_dir 与资源参数主来源）
 - `execution_target.modules`
 - `runtime.script.work_dir`
@@ -249,7 +249,7 @@ runtime 在 preflight 阶段通过编排器派发 Installer 执行环境就绪�
 
 1. 向编排器返回所需环境动作与输入，由其正式派发 Installer；已有授权不因交接要求用户再次确认。
 2. 若 `installer_reason=preflight_validation`，installer 完成检查后返回 `preflight_result`。`passed` 进入 execute，`partial` 保留在预检，`failed` 进入修复，`blocked` 报告阻断。
-3. 若 `installer_reason` 为环境修复：installer 完成环境修复并 verify 成功后，runtime 重新读取 `onescience.json.runtime.conda`，从 `preflight` 重新开始（将重新以 `preflight_validation` 委托 installer 做预检）。
+3. 环境修复并验证成功后，Runtime 重新读取任务配置中当前模式的环境绑定，以 `installer_reason=preflight_validation` 恢复预检。
 4. runtime 不负责写回安装成功状态，只消费修复后最新的 `onescience.json`。
 5. installer 若 verify 失败、安装被阻断或需要用户授权/补充信息，runtime 才停止并报告阻断。
 

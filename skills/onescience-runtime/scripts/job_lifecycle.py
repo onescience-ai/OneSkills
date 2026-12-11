@@ -88,19 +88,26 @@ def relative_output(value):
     return str(path)
 
 
-def verify_slurm_queue(workspace, job, script):
+def read_resource_resolution(workspace, path):
+    path = scoped(workspace, path)
+    raw = path.read_bytes()
+    return str(path.relative_to(workspace)), hashlib.sha256(raw).hexdigest(), json.loads(raw)
+
+
+def verify_slurm_queue(workspace, job, script, *, runtime=None, resolution_snapshot=None):
     config = scoped(workspace, ".onescience/onescience.json")
     if not job["channel"].endswith("slurm") or not config.is_file():
         return
-    candidates = read(config).get("runtime", {}).get("cluster")
+    if runtime is None:
+        runtime = read(config).get("runtime", {})
+    candidates = runtime.get("cluster")
     if not isinstance(candidates, list) or any(not isinstance(row, dict) for row in candidates):
         raise ValueError("runtime.cluster must be an array of Slurm queue objects")
     if not job.get("resource_resolution_path"):
         raise ValueError("choose a queue from runtime.cluster before native Slurm submission")
-    path = scoped(workspace, job["resource_resolution_path"])
-    if hashlib.sha256(path.read_bytes()).hexdigest() != job["resource_resolution_sha256"]:
+    path, digest, resolution = resolution_snapshot or read_resource_resolution(workspace, job["resource_resolution_path"])
+    if path != job["resource_resolution_path"] or digest != job["resource_resolution_sha256"]:
         raise ValueError("the selected Slurm resource resolution changed")
-    resolution = read(path)
     cluster = resolution["job_cluster"]
     queue = cluster["partition"]
     if resolution.get("status") != "resolved" or not any(
@@ -113,13 +120,33 @@ def verify_slurm_queue(workspace, job, script):
     if partitions != [queue]:
         raise ValueError("the rendered Slurm partition differs from the resource resolution")
     job["slurm_partition"] = queue
+    job["requested_resources"] = cluster
 
 
-def verify_accelerator_preflight(workspace, job, spec):
+def parse_passed_preflight(raw, expected_sha256=None):
+    if expected_sha256 is not None and hashlib.sha256(raw).hexdigest() != expected_sha256:
+        raise ValueError("Installer preflight fingerprint mismatch")
+    preflight = json.loads(raw)["preflight_result"]
+    if preflight.get("status") != "passed" or preflight.get("blocking_reason") not in {None, "", "none"}:
+        raise ValueError("a passed preflight for the selected target is required")
+    return preflight
+
+
+def read_passed_preflight(workspace, binding):
+    if not isinstance(binding, dict) or not binding.get("path"):
+        raise ValueError("a bound Installer preflight receipt is required")
+    return parse_passed_preflight(scoped(workspace, binding["path"]).read_bytes(), binding.get("sha256") or "")
+
+
+def verify_accelerator_preflight(workspace, job, spec, *, preflight=None):
     state_path = scoped(workspace, ".onescience/task_state.json")
     state = read(state_path) if state_path.is_file() else {}
     kind = spec.get("accelerator_kind")
     verify_site = False
+    overlay_digest = None
+    verified_binding = {}
+    site = None
+    config_snapshot = None
     if state.get("task_id") == job["task_id"]:
         step = state.get("active_step") or {}
         required = step.get("accelerator_kind") if step.get("step_id") == job["step_id"] else None
@@ -136,33 +163,39 @@ def verify_accelerator_preflight(workspace, job, spec):
             installer = Path(__file__).resolve().parents[2] / "onescience-installer/scripts"
             if str(installer) not in sys.path:
                 sys.path.insert(0, str(installer))
-            from task_environment import runsite_helpers, verify_environment
+            from task_environment import read_runsite_snapshot, runsite_helpers, verify_environment
 
-            verified = verify_environment(runsite_helpers(), workspace)
+            helpers = runsite_helpers()
+            snapshot = read_runsite_snapshot(helpers, workspace)
+            site = snapshot[2]
+            config_snapshot = snapshot[3]
+            verified = verify_environment(helpers, workspace, runsite_snapshot=snapshot)
             if verified["binding"] != state.get("execution_site"):
                 raise ValueError("Task State does not match the written Runsite and Installer configuration")
+            overlay_digest = verified["binding"].get("overlay_sha256")
+            verified_binding = verified["binding"]
             verify_site = True
-    if kind is None and not verify_site:
+    if kind is None and not verify_site and not spec.get("preflight_receipt"):
         return
     if kind not in {None, "cpu", "dcu", "gpu"}:
         raise ValueError("invalid accelerator requirement")
-    receipt = scoped(workspace, ".onescience/runsite_result.json")
-    site = read(receipt)
+    if site is None:
+        site = read(scoped(workspace, ".onescience/runsite_result.json"))
+        config = scoped(workspace, site["config_path"])
+        runsite = Path(__file__).resolve().parents[2] / "onescience-runsite/scripts"
+        if str(runsite) not in sys.path:
+            sys.path.insert(0, str(runsite))
+        from auto_runsite import verify_handoff
+
+        config_snapshot = verify_handoff(site, workspace, config)
     target = site["execution_target"]
     if kind is not None and target.get("accelerator_kind") != kind:
         raise ValueError("submit on the required accelerator through Runsite")
-    config = scoped(workspace, site["config_path"])
-    runsite = Path(__file__).resolve().parents[2] / "onescience-runsite/scripts"
-    if str(runsite) not in sys.path:
-        sys.path.insert(0, str(runsite))
-    from auto_runsite import verify_handoff
-
-    verify_handoff(site, workspace, config)
     profile = site["execution_profile"]
     if profile["run_site"] == "local":
         expected_channel = "local_slurm" if profile["execution_mode"] == "slurm" else "local_direct"
     elif target.get("access_mode") == "ssh":
-        expected_channel = "ssh_slurm"
+        expected_channel = "ssh_slurm" if profile.get("execution_mode") == "slurm" else "ssh_direct"
         if job["target"].get("host") not in {target.get("host"), target.get("ssh_destination")}:
             raise ValueError("submit to the verified Runsite SSH target")
     else:
@@ -171,24 +204,46 @@ def verify_accelerator_preflight(workspace, job, spec):
             raise ValueError("submit to the verified Runsite region")
     if job["channel"] != expected_channel:
         raise ValueError("execution channel differs from the verified Runsite")
-    if kind in {None, "cpu"}:
-        return
-    binding = spec.get("preflight_receipt") or {}
-    if not binding.get("path"):
-        raise ValueError("accelerator submission requires the bound Installer preflight receipt")
-    raw = scoped(workspace, binding["path"]).read_bytes()
-    if hashlib.sha256(raw).hexdigest() != binding.get("sha256"):
-        raise ValueError("Installer preflight fingerprint mismatch")
-    preflight = json.loads(raw)["preflight_result"]
+    versioned = site.get("site_digest_version") == 2 and verify_site
+    if versioned:
+        mode = target.get("environment_mode", "direct")
+        field = "overlay" if mode == "overlay" else "conda"
+        job["launch_binding"] = {"environment_mode": mode, "site_config_sha256": site["config_sha256"],
+                                 "environment_sha256": verified_binding[f"{field}_sha256"],
+                                 "environment_selection_sha256": site["environment_selection_sha256"]}
+    if kind in {None, "cpu"} and not overlay_digest and not versioned and not spec.get("preflight_receipt"):
+        return config_snapshot["runtime"]
+    if preflight is None:
+        preflight = read_passed_preflight(workspace, spec.get("preflight_receipt"))
     evidence = preflight.get("environment_evidence") or {}
     if (preflight.get("status") != "passed" or evidence.get("config_sha256") != site["config_sha256"]
-            or evidence.get("target_identity") != site["target_identity"]
-            or evidence.get("accelerator_kind") != kind):
+            or evidence.get("target_identity") != site["target_identity"]):
+        raise ValueError("Installer preflight does not bind the selected site environment")
+    if overlay_digest and evidence.get("overlay_sha256") != overlay_digest:
+        raise ValueError("Installer preflight does not bind the selected Overlay")
+    if versioned and (evidence.get("environment_sha256") != job["launch_binding"]["environment_sha256"]
+                      or evidence.get("environment_selection_sha256") != site["environment_selection_sha256"]):
+        raise ValueError("Installer preflight does not match the selected environment")
+    from environment_setup import deferred_input_files
+
+    input_files = deferred_input_files(preflight)
+    device_deferred = (kind in {"dcu", "gpu"} and preflight.get("deferred_device_check") is True
+                       and preflight.get("checks", {}).get("gpu_accessible") != "passed")
+    startup_guard_required = bool(input_files or (device_deferred and not job.get("resource_guard_hashes")))
+    if startup_guard_required:
+        overlay_profile = config_snapshot["runtime"].get("environment", {}).get("overlay_profile", {})
+        if (not versioned or not overlay_digest or job["channel"] not in {"local_slurm", "ssh_slurm"}
+                or overlay_profile.get("defer_compute_checks") is not True):
+            raise ValueError("deferred checks require a site-enabled Slurm Overlay startup guard")
+    if startup_guard_required or (versioned and overlay_digest and preflight.get("deferred_lib_checks") is True):
+        job["startup_guard_preflight_sha256"] = spec["preflight_receipt"]["sha256"]
+    if kind in {None, "cpu"}:
+        return config_snapshot["runtime"]
+    if evidence.get("accelerator_kind") != kind:
         raise ValueError("Installer preflight does not bind the selected accelerator environment")
-    if preflight.get("checks", {}).get("gpu_accessible") != "passed" and not (
-        preflight.get("deferred_device_check") is True and job.get("resource_guard_hashes")
-    ):
+    if preflight.get("checks", {}).get("gpu_accessible") != "passed" and not device_deferred:
         raise ValueError("the selected accelerator must pass preflight or have an attached device guard")
+    return config_snapshot["runtime"]
 
 
 def external_identity(identity, target):
@@ -212,6 +267,40 @@ def external_identity(identity, target):
             raise ValueError("cluster must accompany a Slurm job ID")
         if cluster and target.get("cluster") and cluster != target["cluster"]:
             raise ValueError("Slurm receipt cluster differs from original target")
+
+
+def verify_launch_script(job, script=None):
+    expected = job.get("launch_binding")
+    if not expected:
+        if job.get("startup_guard_preflight_sha256"):
+            raise ValueError("deferred checks require a verified startup script")
+        return
+    local = Path(job["local_work_dir"])
+    path = scoped(local, job.get("launch_script_path") or job["target"].get("script", "run_job.slurm"))
+    receipt = read(path.with_suffix(path.suffix + ".launch.json"))
+    actual = hashlib.sha256(script.encode() if script is not None else path.read_bytes()).hexdigest()
+    mode = expected["environment_mode"]
+    template = receipt.get("template")
+    allowed = {f"{mode}/local_direct.sh"} if job["channel"].endswith("direct") else {
+        f"{mode}/{name}" for name in ("slurm_cpu.sh", "slurm_dcu.sh", "slurm_gpu.sh",
+                                    "slurm_gpu_multinode_torchrun.sh")
+    }
+    if (any(receipt.get(key) != value for key, value in expected.items())
+            or receipt.get("script_sha256") != actual
+            or template not in allowed):
+        raise ValueError("the submitted script does not match the rendered environment template")
+    if ("resource_resolution_sha256" in receipt
+            and receipt["resource_resolution_sha256"] != job.get("resource_resolution_sha256")):
+        raise ValueError("the submitted script uses a different Slurm resource resolution")
+    if ("preflight_sha256" in receipt
+            and receipt["preflight_sha256"] != (job.get("preflight_receipt") or {}).get("sha256")):
+        raise ValueError("the submitted script uses a different Installer preflight receipt")
+    guard_digest = receipt.get("startup_guard_preflight_sha256")
+    required_guard = job.get("startup_guard_preflight_sha256")
+    if ((required_guard and guard_digest != required_guard)
+            or (guard_digest and guard_digest != (job.get("preflight_receipt") or {}).get("sha256"))):
+        raise ValueError("the submitted script does not include the bound compute-node startup guard")
+    job["launch_receipt"] = receipt
 
 
 class Journal:
@@ -272,6 +361,8 @@ class Journal:
         state_path = scoped(self.root, ".onescience/task_state.json")
         state = read(state_path) if state_path.is_file() else {}
         if state.get("task_id") != self.key["task_id"] or "task_filesystem" not in state:
+            if state.get("task_id") == self.key["task_id"] and state.get("task_filesystem_required") is True:
+                raise ValueError("the task requires a bound filesystem policy")
             if "task_filesystem" in spec:
                 raise ValueError("task filesystem policy must be bound in Task State")
             return None
@@ -288,7 +379,7 @@ class Journal:
             raise ValueError("submission cannot override the task filesystem policy")
         return policy
 
-    def new(self, spec):
+    def new(self, spec, *, resolution_snapshot=None):
         channel = spec["channel"]
         owner = spec.get("owner", "onescience-runtime")
         if channel not in CHANNELS or owner not in OWNERS:
@@ -377,15 +468,26 @@ class Journal:
         for key in ("preflight_receipt", "accelerator_kind"):
             if key in spec:
                 fields[key] = spec[key]
+        if "launch_script_path" in spec and channel == "scnet_mcp":
+            fields["launch_script_path"] = relative_output(spec["launch_script_path"])
         if policy := self.filesystem_policy(spec, target, channel):
             fields["task_filesystem"] = policy
+        state_path = scoped(self.root, ".onescience/task_state.json")
+        state = read(state_path) if state_path.is_file() else {}
+        active = state.get("active_step") or {}
+        hpc_required = (state.get("task_id") == self.key["task_id"]
+                        and active.get("step_id") == self.key["step_id"]
+                        and active.get("hpc_runtime_required") is True)
+        if hpc_required or spec.get("hpc_runtime") is True:
+            if channel != "local_slurm" or not fields.get("task_filesystem") or not spec.get("resource_resolution_path"):
+                raise ValueError("isolated HPC requires a policy and resolved local Slurm allocation")
+            fields["hpc_runtime"] = True
         if spec.get("resource_resolution_path"):
-            path = scoped(self.root, spec["resource_resolution_path"])
-            resolution = read(path)
+            path, digest, resolution = resolution_snapshot or read_resource_resolution(
+                self.root, spec["resource_resolution_path"])
             script = scoped(local, relative_output(target.get("script", "run_job.slurm")))
-            guard_hashes = resource_guard.verify_attachment(script, resolution)
-            fields.update(resource_resolution_path=str(path.relative_to(self.root)),
-                          resource_resolution_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+            guard_hashes = {} if fields.get("hpc_runtime") else resource_guard.verify_attachment(script, resolution)
+            fields.update(resource_resolution_path=path, resource_resolution_sha256=digest,
                           resource_guard_hashes=guard_hashes)
         fingerprint = hashlib.sha256(json.dumps(fields, sort_keys=True, allow_nan=False).encode()).hexdigest()
         marker = "osk-" + uuid4().hex
@@ -400,27 +502,52 @@ class Journal:
 
     def submit(self, spec):
         with self.lock(create=True):
-            expected = self.new(spec)
+            resolution_snapshot = None
+            if spec.get("resource_resolution_path"):
+                resolution_snapshot = read_resource_resolution(self.root, spec["resource_resolution_path"])
+            expected = self.new(spec, resolution_snapshot=resolution_snapshot)
             job = self.load() if self.path.is_file() else expected
             if job["fingerprint"] != expected["fingerprint"]:
                 raise ValueError("submission coordinates changed for the same attempt")
             if job["submission_state"] != "prepared":
                 return self.refresh(job)
-            if not (spec.get("preflight_passed") is True and spec.get("execution_readiness") == "ready"
-                    and spec.get("preflight_status") == "passed"
-                    and spec.get("blocking_reason") in {None, "", "none"}):
+            expected_status = {"preflight_passed": True, "execution_readiness": "ready", "preflight_status": "passed"}
+            if spec.get("preflight_receipt"):
+                preflight = read_passed_preflight(self.root, spec["preflight_receipt"])
+                ready = all(spec.get(key, value) == value for key, value in expected_status.items())
+            else:
+                preflight = None
+                ready = all(spec.get(key) == value for key, value in expected_status.items())
+            if (not ready or spec.get("preflight_passed", True) is not True
+                    or spec.get("blocking_reason") not in {None, "", "none"}):
                 raise ValueError("a passed preflight for the selected target is required")
+            if job.get("task_filesystem") and job["channel"].endswith("slurm"):
+                state_path = scoped(self.root, ".onescience/task_state.json")
+                if read(state_path).get("task_filesystem_required") is True:
+                    isolation = (preflight or {}).get("filesystem_isolation") or {}
+                    if (isolation.get("status") != "passed"
+                            or isolation.get("policy") != job["task_filesystem"]):
+                        raise ValueError("the compute-node preflight must verify the bound filesystem policy")
             maximum = verify_submission(self.root, job)
-            verify_accelerator_preflight(self.root, job, spec)
+            runtime = None
+            if not job.get("hpc_runtime"):
+                runtime = verify_accelerator_preflight(self.root, job, spec, preflight=preflight)
             if job["channel"] == "scnet_mcp":
+                verify_launch_script(job)
                 backend.check_isolated_submission(job, "")
                 job["submission_state"] = "submitting"
                 self.record_baseline(job)
                 self.save(job)
                 return job, True
             script = backend.prepare(job)
+            if job.get("hpc_runtime"):
+                from hpc_slurm import verify_submission as verify_hpc_submission
+
+                runtime = verify_hpc_submission(self.root, job, preflight, script)
+            else:
+                verify_launch_script(job, script)
             backend.check_isolated_submission(job, script)
-            verify_slurm_queue(self.root, job, script)
+            verify_slurm_queue(self.root, job, script, runtime=runtime, resolution_snapshot=resolution_snapshot)
             if maximum is not None:
                 if job["channel"] == "local_direct":
                     job["campaign_limit_seconds"] = maximum
@@ -489,6 +616,8 @@ class Journal:
                 job["campaign_actual_cost"] = actual
         job["exit_code"] = exit_code
         job["status_source"] = observation["source"]
+        if observation.get("allocated_tres"):
+            job["allocated_tres"] = observation["allocated_tres"]
         if state in backend.TERMINAL:
             job["ended_at"] = now()
 
@@ -629,6 +758,9 @@ class Journal:
                     "log_state": job["log_state"], "sync_status": job["sync_status"],
                     "identity": job["identity"], "synced_logs": sorted(job["logs"]),
                     "local_log_dir": str(self.log_directory(job))}
+        for field in ("requested_resources", "allocated_tres"):
+            if field in job:
+                evidence[field] = job[field]
         limit = job.get("campaign_limit_seconds") or 60 * job.get("campaign_limit_minutes", 0)
         if limit:
             evidence["campaign_budget"] = {**job["budget"]["campaign"],

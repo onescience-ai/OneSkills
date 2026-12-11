@@ -116,11 +116,13 @@ Runtime 决定当前运行职责内的命令、通道操作和基础诊断；需
 
 有业务步骤身份的新作业按 [作业生命周期](references/job-lifecycle.md) 使用持久化工具。`submit_and_wait` 为默认动作，同步等待跨观察窗口保持同一尝试。`observe`、`cancel` 使用已有工作区、步骤和运行记录，进入原通道观察分支，无需重新安装或预检。
 
-新作业按 `discover -> preflight -> execute -> diagnose` 处理。`execute` 的提交门禁要求 `preflight_passed=true`、`execution_readiness=ready` 且 `evidence.preflight.status=passed`。缺少这些证据时回到 `preflight`。已绑定作业的等待、查询、取消和回收沿原运行记录执行。
+新作业按 `discover -> preflight -> execute -> diagnose` 处理。提交时传任务内已绑定的 `preflight_receipt`，Runtime 从回执校验就绪与站点环境。缺少证据时回到 `preflight`。已绑定作业的等待、查询、取消和回收沿原运行记录执行。
 
-训练和 Slurm 作业先读 [作业资源解析](references/job-resource-resolution.md)。本地或 SSH Slurm 的新提交按该流程运行 `prepare_slurm_job.py`，读取任务配置并选择当前队列。缺配置或 Conda 时按结果交编排器补齐，兼容队列都忙时由编排器弹出队列选择。以选定的 `job_cluster` 完成预检、渲染和提交。
+新业务执行按任务配置绑定的 `runtime.environment.mode` 读取[直接安装环境启动](references/direct/environment.md)或[个人 Overlay 启动](references/overlay/environment.md)。旧运行记录缺少模式时沿用其直接安装绑定。新执行使用 Runsite 回执中的选择。
 
-训练输入准备使用已选站点。在本端通过 Runsite 的 `auto --verify` 核验配置和回执，再将该回执与 `resource_retrieval_request` 的内层对象交给目标通道执行 `python3 scripts/prepare_training_resources.py --runsite <站点回执JSON> --input <资源需求JSON>`。Runtime 使用站点回执中的目标任务运行目录。resource-fetch 自行查固定 OneStore 根，缺项下载到 `<任务运行目录>/<资源名称>/`。远端准备同时提供该脚本与 resource-fetch 的三个脚本。工具安装布局不同时用 `--fetch-script` 指向目标机的资源入口。准备结果为 `success` 后，把 `remote_input_manifest` 合并到训练输入清单，提交前核验计算节点可读。平台只支持作业执行时，在同一站点派发独立准备作业，取得成功回执后再提交训练。 [训练任务资源准备](../onescience-resource-fetch/references/provision_contract.md#训练任务资源准备)
+训练和 Slurm 作业先读 [作业资源解析](references/job-resource-resolution.md)。本地或 SSH Slurm 的新提交按该流程运行 `prepare_slurm_job.py`，读取任务配置并选择当前队列。缺少站点配置或环境绑定时按结果交编排器补齐。保存解析回执，以同一 `job_cluster` 完成预检、渲染和提交。
+
+训练输入准备使用已选站点。在本端通过 Runsite 的 `auto --verify` 核验配置和回执，再将该回执与 `resource_retrieval_request` 的内层对象交给目标通道执行 `python3 scripts/prepare_training_resources.py --runsite <站点回执JSON> --input <资源需求JSON>`。Runtime 使用站点回执中的目标任务运行目录。Resource Fetch 复用已绑定的共享根。把 `artifact_layout` 随资源请求传给 Runtime，缺项由 Resource Fetch 按任务内数据、权重及模型代码角色发布。远端准备同时提供该脚本与 resource-fetch 的三个脚本。工具安装布局不同时用 `--fetch-script` 指向目标机的资源入口。准备结果为 `success` 后，把 `remote_input_manifest` 合并到训练输入清单，提交前核验计算节点可读。平台只支持作业执行时，在同一站点派发独立准备作业，取得成功回执后再提交训练。 [训练任务资源准备](../onescience-resource-fetch/references/provision_contract.md#训练任务资源准备)
 
 ### 1. discover
 
@@ -144,7 +146,7 @@ Slurm 作业先按 [作业资源契约](references/contract.md#slurm-作业资�
 
 discover 得到通道后不自行执行环境检测。preflight 的环境预检由编排器派发 Installer；已有同一入口、环境与资源条件下的适用回执可核对后复用：
 
-1. 组装 preflight 上下文：`execution_channel`、`runtime.conda`、入口脚本路径、业务依赖列表等
+1. 按 [预检交接](references/preflight.md)传入运行通道、当前环境绑定、入口脚本路径和业务依赖。
 2. 以 `installer_reason=preflight_validation` 准备依赖请求，返回编排器正式派发，不直接调用技能
 3. 编排器以正式 `preflight_result` 续接 Runtime：
    - `status=passed`：设置 `preflight_passed=true`、`execution_readiness=ready`，进入 execute
@@ -152,11 +154,11 @@ discover 得到通道后不自行执行环境检测。preflight 的环境预检�
    - `status=failed`：installer 已进入修复流程；修复成功后重新读取 `onescience.json`，从 preflight 重新开始
    - `status=blocked`：本地推理容量失败时按预检回退处理。其余阻断向编排器报告具体原因。 [预检回退](references/preflight.md#本地推理资源不足时重新选站)
 
-**职责说明**：环境就绪检测（conda 校验、Python 解释器、onescience/torch 导入、CUDA 扩展、入口脚本语法、环境依赖一致性、GPU 可访问性、GPU 显存预算、共享库检查等）全部由 installer 的 `preflight-validation.md` 统一执行。runtime 只消费 installer 返回的 readiness 结果，不自行做环境探测。
+环境就绪检查按当前模式由 Installer 执行。Runtime 使用 Installer 返回的预检状态和证据。
 
 ### 3. execute
 
-preflight 确认可执行后，根据 `execution_channel` 只读取一个执行分支；只有 `runtime.conda.enabled=true` 时才会在对应模板中渲染 `activate_script`。
+预检通过后，按 `execution_channel` 读取适用通道，按绑定模式初始化环境。`direct` 从 `runtime.conda` 判断是否激活 Conda。`overlay` 使用[已核验的 Overlay 初始化](references/overlay/environment.md)。
 
 进入 execute 前必须重新核对（证据来自 installer 的 `preflight_result`）：
 
@@ -216,16 +218,22 @@ execute 分支映射：
 
 渲染脚本模板时只使用最小模板资产，并按执行通道与目标硬件做确定映射：
 
-- `local_direct` -> `./assets/templates/local_direct.sh`
-- `ssh_direct` -> `./assets/templates/local_direct.sh`
-- `local_slurm` 且目标硬件为 CPU -> `./assets/templates/slurm_cpu.sh`
-- `ssh_slurm` 且目标硬件为 CPU -> `./assets/templates/slurm_cpu.sh`
-- `local_slurm` 且目标硬件为 DCU -> `./assets/templates/slurm_dcu.sh`
-- `ssh_slurm` 且目标硬件为 DCU -> `./assets/templates/slurm_dcu.sh`
-- `local_slurm` 且目标硬件为 GPU -> `./assets/templates/slurm_gpu.sh`
-- `ssh_slurm` 且目标硬件为 GPU -> `./assets/templates/slurm_gpu.sh`
-- 仅当预检已确认多机多卡 torchrun 入口与所需字段齐备时，SLURM 分支才允许改用 `./assets/templates/slurm_gpu_multinode_torchrun.sh`
-- `./assets/tpl.slurm` 只作为兼容兜底参考，不作为 `local_slurm` / `ssh_slurm` 的默认模板选择结果
+以下路径的 `<mode>` 取已绑定的 `direct` 或 `overlay`。使用 `prepare_slurm_job.py` 渲染脚本及同名 `.launch.json`。
+
+- `local_direct` -> `./assets/templates/<mode>/local_direct.sh`
+- `ssh_direct` -> `./assets/templates/<mode>/local_direct.sh`
+- `local_slurm` 且目标硬件为 CPU -> `./assets/templates/<mode>/slurm_cpu.sh`
+- `ssh_slurm` 且目标硬件为 CPU -> `./assets/templates/<mode>/slurm_cpu.sh`
+- `local_slurm` 且目标硬件为 DCU -> `./assets/templates/<mode>/slurm_dcu.sh`
+- `ssh_slurm` 且目标硬件为 DCU -> `./assets/templates/<mode>/slurm_dcu.sh`
+- `local_slurm` 且目标硬件为 GPU -> `./assets/templates/<mode>/slurm_gpu.sh`
+- `ssh_slurm` 且目标硬件为 GPU -> `./assets/templates/<mode>/slurm_gpu.sh`
+- 仅当预检已确认多机多卡 torchrun 入口与所需字段齐备时，SLURM 分支才允许改用 `./assets/templates/<mode>/slurm_gpu_multinode_torchrun.sh`
+
+需要查阅 DCU Slurm 的提交参考时，按任务绑定的 `runtime.environment.mode` 选择文件。
+
+- `direct` 使用 `./assets/direct.slurm`。
+- `overlay` 使用 `./assets/overlay.slurm`。`overlay.setup` 根据 [固定 Base 激活脚本](references/overlay/environment.md) 渲染为实际的 `source ... --overlay <名称>` 命令。
 
 ### 4. diagnose
 

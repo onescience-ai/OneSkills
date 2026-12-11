@@ -25,8 +25,20 @@
       "title": "VASPKIT 集群环境与算例补充",
       "purpose": "核对软件构建、应用依赖、算例及适配边界。",
       "source": "onesc-ai/skills/onescience-vaspkit-adaptive-slurm/references/vaspkit.md",
-      "sha256": "4b8b3cd66f23f9e6f5b1b502009417e586ab41833f3617dde7cead66cfce0bb9",
+      "sha256": "eb6b7e117bdf022654a52069d12e9676bf07e617df573555025c8a3d0f32ab18",
       "media_type": "text/markdown"
     }
-  ]
+  ],
+  "installation": {
+    "packages": [
+      {
+        "version": "1.5.1",
+        "build": "vaspkit-v1.5.1.dtk2604-24Nov2026",
+        "archive_name": "vaspkit-v1.5.1.dtk2604-24Nov2026.tar.gz",
+        "package_url": "https://zzefile.scnet.cn:65011/efile/s/d/aHBjX3Rlc3QwMQ==/ebe8d389536f45c2",
+        "accelerator": "dcu",
+        "dtk_version": "26.04"
+      }
+    ]
+  }
 }

@@ -216,7 +216,7 @@ OneCode 中列出交付物、大小和工作区相对路径，供会话文件面
    - 先通过元信息脚本 `--type resource` 获取完整候选（已有本轮完整结果可复用），检查各技能 `description` 并输出 `selected_resource_skills`，仅调用覆盖当前职责知识范围的技能
    - 输入：用户原始请求、Task State 摘要、`content_request: "摘要"`；`filters.domain` 仅可合理推断时填写；`filters.keyword` 仅围绕当前任务目标/产物/阻塞问题填写
    - **【强制】可视化信号前传**：`pre_call_signals.visualization=true` 时 `filters.keyword` 必须追加可视化信号词（如 `可视化 visualization 3D pLDDT PAE render interactive`），确保 primitives 的 visualization category 被召回
-   - 用户指定 HPC 软件来实际运行或提交计算时，面向 `onescience-primitives` 按软件名召回 `hpc_software` 原语。运行要求在任务目录内准备软件时，在判定软件缺失阻塞或派发安装前，按[任务目录中的 HPC 软件准备](references/execution_handoff_contract.md#任务目录中的-hpc-软件准备)取得安装和启动细节。
+   - 用户显式安装或要求运行具名 HPC 软件时，按软件名召回 `hpc_software` 原语。显式安装和任务目录内准备软件都向 Installer 派发 `install_intent=hpc_software`，交接构建、默认包地址及启动资料。 [HPC 软件准备](references/execution_handoff_contract.md#任务目录中的-hpc-软件准备)
    - 接收：`matched_resources` 列表（`path`/`type`/`name`/`why_matched`/`limitations`/`content`）；只消费摘要 `content`
    - `resource_retrieval_result` 是阶段一中间观察，返回后回到主循环继续步骤 3；不要把请求说明或裸 YAML 当作本轮最终输出
    - 请求/返回格式契约见 `references/resource_contract.md`
@@ -279,7 +279,8 @@ OneCode 中列出交付物、大小和工作区相对路径，供会话文件面
   1. 训练数据或权重的来源已确定，即将在目标站点查询缓存、复制或下载。
   2. 已有入口或生成的代码即将执行。数据处理、训练、推理、评估及其他业务执行都适用。
   3. 执行中需要换站、换分区或换调度／接入通道。
-- **首次或换目标时**，依次正式派发 Runsite 和 Installer。Runsite 确定站点和运行目录并实际写出 `<任务目录>/.onescience/onescience.json`。Installer 紧接着在该目标确定 Conda 环境，验证成功后增量写入同一文件。编排器回读配置和两份回执，将验证后的引用绑定到 Task State。同一任务的后续步骤沿用有效绑定。已有作业的观察、取消与恢复沿原作业记录，换通道前先核实原尝试的提交状态。详见[执行站点与环境交接](references/execution_handoff_contract.md#执行站点与环境交接)。
+- **首次或换目标时**，依次正式派发 Runsite 和 Installer。Runsite 确定站点和运行目录并实际写出 `<任务目录>/.onescience/onescience.json`。Installer 按所选环境模式在该目标完成环境发现或准备，验证成功后增量写入同一文件。编排器回读配置和两份回执，将验证后的引用绑定到 Task State。同一任务的后续步骤沿用有效绑定。已有作业的观察、取消与恢复沿原作业记录，换通道前先核实原尝试的提交状态。详见[执行站点与环境交接](references/execution_handoff_contract.md#执行站点与环境交接)。
+- HPC 安装步骤使用 Installer 的站点与安装交接。仅安装软件时按指定目标和路径处理，缺少远端连接时续接 Installer 专用 SSH。 [HPC 软件准备](references/execution_handoff_contract.md#任务目录中的-hpc-软件准备)
 
 7. **【强制】向前端输出 Global Plan**（无论走步骤 5 还是 6）。列出主要阶段、已知依赖与数据流，以及 executor inventory 摘要和相关能力结论。对已细化的步骤列出序号、目标、执行方式、预期产物和预计耗时，并给出 `next_step` 的执行细节。executor_step 写明技能和选择依据，orchestrator_step 写明工具和职责依据。对进入时再规划的阶段写明阶段目标，步骤数和耗时随细化更新。已初始化 tier contract 时，按 `references/tier_completion_contract.md` 输出任务分层概览。输出后按已授权的范围继续推进。
    - 环境预检。执行前按 Runsite 和 Runtime 的依赖回执派发 Installer，传递目标、入口、作业资源和配置路径。真实执行由 Runtime 负责。
@@ -305,7 +306,8 @@ OneCode 中列出交付物、大小和工作区相对路径，供会话文件面
 8. 绑定资源到 Task State：从 `matched_resources` 选当前步骤所需资源，记录 `path` 与 `type` 到 `resource_bindings`；`path` 仅用于标识和交接，不授权 orchestrator 或下游直接读取对应资源文件。
 
 9. 执行当前步骤：
-   - 目标站点上的资源准备和每个获准的新业务执行步骤均设置 `active_step.execution_site_required=true`，由编排器派发 Runtime。派发前通过 `prepare_step_context.py` 核验执行方、回读任务配置和两份回执。配置缺失、回执不匹配或环境尚未就绪时，先续接对应的 Runsite 或 Installer 依赖。该校验同时适用于上下文交接和本地直接执行。
+   - HPC 软件安装步骤由 Installer 接收目标和路径，使用 HPC 安装回执交接。 [HPC 软件准备](references/execution_handoff_contract.md#任务目录中的-hpc-软件准备)
+   - Runtime 负责的目标站点资源准备和新业务执行步骤设置 `active_step.execution_site_required=true`。派发前通过 `prepare_step_context.py` 核验执行方、回读任务配置和两份回执。配置缺失、回执不匹配或环境尚未就绪时，先续接对应的 Runsite 或 Installer 依赖。该校验同时适用于上下文交接和本地直接执行。
    - 科研实验闭环按 [交接规则](references/research_campaign.md) 消费计划指定的账本回执，再派发训练、续接观察或保留缺口。不在编排层运行预算、试验选择或重试决策。普通单项任务沿用原路径。
    - 主张对照的分析或复评在派发前按[步骤上下文投影](references/context_lifecycle.md)装配冻结规格；投影失败先修正状态或返回规划，不用手写规格绕过。文件模式把投影结果写入约定的步骤交接文件，上下文模式直接传投影结果。
    - **工具路径前置检查**：检查目标路径及 Bash 参数。涉及 resource `assets/` 时，先判断是否属于已发起请求的资源技能内部检索；属于则按该技能流程和请求范围继续。否则拦截该次操作，改为调用对应 resource 技能并指定 `content_request`，取得结果后继续本步。路径间接构造且范围不明时同样改走资源请求。检查结果写入本步 `resource_access_preflight`；拦截时写 `resource_asset_access_blocked`，不据此终止任务。

@@ -131,6 +131,162 @@ class PackageDiscoveryTests(unittest.TestCase):
         self.assertIn("missing_module: ModuleNotFoundError", result["error"])
 
 
+class OverlayWorkflowTests(unittest.TestCase):
+    def test_sdk_probe_and_install_only_source_the_selected_overlay(self):
+        with patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
+            from overlay_environment import probe_overlay
+
+        runsite = installer.runsite_helpers()
+        from environment_mode import local_sdk_overlay_profiles
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch("environment_mode.os.access", return_value=True):
+                profile = local_sdk_overlay_profiles()["onescience"]
+            environment = {"mode": "overlay", "base_environment": "onescience", "account": "runner",
+                           "overlay_name": "runner-onescience", "overlay_profile": profile}
+            receipt = {"execution_target": {"modules": []},
+                       "execution_profile": {"run_site": "local", "execution_mode": "slurm"},
+                       "deployment": "login", "config_sha256": "site"}
+            snapshot = (root / "onescience.json", None, receipt, {"runtime": {"environment": environment}})
+            observed = {"python": sys.executable, "use_overlay": True, "deferred_imports": []}
+            result = subprocess.CompletedProcess([], 0, "ONESCIENCE_OVERLAY=" + json.dumps(observed), "")
+            with patch.dict(sys.modules, {"task_environment": installer}), \
+                 patch.object(installer, "read_runsite_snapshot", return_value=snapshot) as read, \
+                 patch("overlay_environment.subprocess.run", return_value=result) as run:
+                for install in (False, True):
+                    report = probe_overlay(runsite, root, install=install, imports=("torch", "torch"))
+                    script = run.call_args.kwargs["input"]
+                    lines = [line.strip() for line in script.splitlines()]
+                    sources = [line for line in lines if line.startswith("source ")]
+                    self.assertEqual(len(sources), 1)
+                    self.assertIn("--overlay runner-onescience", sources[0])
+                    self.assertLess(script.index(" || overlay_present=$?"), script.index(sources[0]))
+                    self.assertEqual(report["probe"]["modules"], ["torch"])
+                self.assertEqual(read.call_count, 2)
+
+    def test_both_bases_use_account_overlay_and_the_same_runtime_activation(self):
+        runsite = installer.runsite_helpers()
+        account = "fixture-runner"
+        runtime = SCRIPT.parents[2] / "onescience-runtime" / "scripts" / "environment_setup.py"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manager = root / "manager.sh"
+            manager.write_text(
+                'set -e\n'
+                'location="$1/$3"\n'
+                'case "$2" in\n'
+                '  detect) test -d "$location";;\n'
+                '  create) mkdir -p "$location";;\n'
+                '  install) shift 3; for package; do touch "$location/$package.py"; done;;\n'
+                'esac\n'
+            )
+            launcher = """import runpy, subprocess, sys
+from pathlib import Path
+shared, script, base, activator, *args = sys.argv[1:]
+sys.path[:0] = [shared, str(Path(script).parent)]
+from environment_mode import BASE_ACTIVATORS
+BASE_ACTIVATORS[base] = activator
+run = subprocess.run
+def run_with_account(command, *args, **kwargs):
+    if command == ["bash", "-l", "-s"]:
+        kwargs["input"] = "id() { echo fixture-runner; }\\n" + kwargs["input"]
+    return run(command, *args, **kwargs)
+subprocess.run = run_with_account
+sys.argv = [script, *args]
+runpy.run_path(script, run_name="__main__")
+"""
+            shared = SCRIPT.parents[2] / "onescience-runsite" / "scripts"
+            for base in ("onescience", "flagos-onescience"):
+                with self.subTest(base=base):
+                    task = root / base
+                    task.mkdir()
+                    activate = task / "activate.sh"
+                    activate.write_text(
+                        f'export TEST_OVERLAY_BASE="{base}"\n'
+                        'if [[ "$1" == "--" ]]; then\n'
+                        '  unset PYTHONPATH\n'
+                        'elif [[ "$1" == "--overlay" && $# == 2 ]]; then\n'
+                        f'  export PYTHONPATH="{root}/$2"\n'
+                        'else\n'
+                        '  return 2\n'
+                        'fi\n'
+                    )
+
+                    def cli(script, *args):
+                        return [sys.executable, "-B", "-c", launcher, str(shared), str(script),
+                                base, str(activate), *args]
+
+                    request = task / "request.json"
+                    command = ["bash", str(manager), str(root)]
+                    request.write_text(json.dumps({
+                        "run_site": "local", "accelerator_kind": "cpu", "user_cpu_request": "local_cpu",
+                        "environment_mode": "overlay", "base_environment": base,
+                        "overlay_profile": {
+                            "base_environment": base,
+                            "detect": [*command, "detect", "{overlay_name}"],
+                            "create": [*command, "create", "{overlay_name}"],
+                            "install": [*command, "install", "{overlay_name}", "{packages}"],
+                        },
+                    }))
+                    args = SimpleNamespace(task_dir=str(task), input=str(request), config_path=None,
+                                           verify=False, inspect=False)
+                    facts = {"deployment": "unknown", "source": "test", "host": "local",
+                             "slurm": False, "cpu_arch": "x86_64", "cpu_count": 2, "memory_gib": 4, "modules": []}
+                    with patch.object(runsite, "local_facts", return_value=facts), \
+                         patch.object(runsite, "command", return_value=account), redirect_stdout(StringIO()):
+                        runsite.cmd_auto(args)
+                    cmd = cli(SCRIPT, "overlay", "--task-dir", str(task))
+                    missing = json.loads(subprocess.check_output(cmd, text=True))
+                    name = f"{account}-{base}"
+                    self.assertEqual(missing["status"], "missing")
+                    self.assertEqual(missing["overlay_name"], name)
+                    base_only = json.loads(subprocess.check_output([*cmd, "--allow-base-only"], text=True))
+                    self.assertEqual(base_only["status"], "success", base_only)
+                    self.assertIs(base_only["overlay"]["use_overlay"], False)
+                    result = subprocess.check_output(
+                        [*cmd, "--install", "--package", "overlay_test_dependency",
+                         "--import", "overlay_test_dependency"], text=True,
+                    )
+                    probe = task / "probe.json"
+                    probe.write_text(result)
+                    bind = cli(SCRIPT, "bind", "--task-dir", str(task), "--probe-report", str(probe))
+                    binding = json.loads(subprocess.check_output(bind, text=True))["binding"]
+                    config = json.loads((task / ".onescience/onescience.json").read_text())["runtime"]
+                    self.assertEqual(config["overlay"]["overlay_name"], name)
+                    self.assertIs(config["overlay"]["use_overlay"], True)
+                    self.assertEqual(config["overlay"]["activation_script"], str(activate))
+                    setup = subprocess.check_output(
+                        cli(runtime, "--task-dir", str(task)), text=True,
+                    )
+                    output = subprocess.check_output(
+                        ["bash", "-lc", f"id() {{ echo {account}; }}\n" + setup
+                         + "\npython -c 'import overlay_test_dependency; import os; "
+                         'print(os.environ["TEST_OVERLAY_BASE"])\''], text=True,
+                    )
+                    self.assertEqual(output.strip(), base)
+                    rendered = subprocess.check_output(
+                        cli(runtime.with_name("prepare_slurm_job.py"), "--task-dir", str(task),
+                            "--input", str(request), "--script", "run_job.sh", "--entry", "train.py"), text=True,
+                    )
+                    self.assertEqual(json.loads(rendered)["status"], "resolved")
+                    script = task / "run_job.sh"
+                    subprocess.run(["bash", "-n", script], check=True)
+                    self.assertIn(f"source {activate} --overlay {name}", script.read_text())
+                    launch = json.loads(script.with_suffix(".sh.launch.json").read_text())
+                    self.assertEqual(launch["template"], "overlay/local_direct.sh")
+                    self.assertEqual(launch["environment_sha256"], binding["overlay_sha256"])
+                    if base == "onescience":
+                        update = subprocess.check_output([*cmd, "--install", "--package", "another_dependency"],
+                                                         text=True)
+                        stale = subprocess.run(bind, text=True, capture_output=True)
+                        self.assertNotEqual(stale.returncode, 0)
+                        self.assertIn("predates the current installation", stale.stderr)
+                        probe.write_text(update)
+                        updated = json.loads(subprocess.check_output(bind, text=True))["binding"]
+                        self.assertNotEqual(updated["overlay_sha256"], binding["overlay_sha256"])
+
+
 @unittest.skipUnless(hasattr(os, "geteuid"), "POSIX environment ownership")
 class CondaSelectionTests(unittest.TestCase):
     def setUp(self):

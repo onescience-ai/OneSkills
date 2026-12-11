@@ -1,21 +1,19 @@
 # 取源选择：共享目录 / ModelScope / HuggingFace / 官网直链
 
-本篇是"从哪里把资源取到本地"的**权威决策流程**。旧版本技能只认 ModelScope；现在 ModelScope 只是**可选来源之一、且不是无条件第一优先级**——由调用方（宿主大模型）按下面的维度评估，决定先查共享目录、还是走 ModelScope / HuggingFace / 官网直链。脚本对四种来源施加**同一套**缓存、锁、原子落位、完整性校验与体积上限纪律，换来源不降标准。
+每项数据集、模型代码包和权重先查可复用副本。确认缺项后，按本篇比较 ModelScope、HuggingFace 和官网直链。
 
-## 0. 顺序铁律（先近后远，能不下就不下）
+## 0. 资源解析顺序
 
-1. **段1 显式路径**（`--local-dir` / `source_dir`）→ 命中即用。
-2. **段2 本地/统一缓存探测**。任务模式先按资源种类和知识中的别名查固定 OneStore 根，再查任务内已校验的副本。通用入口探测固定 OneStore 根、`~/.onescience`、工作区 `data/` 和注册表记录。命中即用，零下载。
-3. **段2.5 共享目录 find**（`--find-shared` / `--shared-root` / `ONESCIENCE_SHARED_ROOTS`）→ 在声明的共享根里做一次**有界按名查找**（深度≤4、命中目录不再下钻、扫描预算封顶），命中现成副本即免下载。站点预置数据、内网大体积数据、离线环境优先用这条。
-4. **段3 网络物化**：前三步都没货才走下载，来源由第 2 节决定。
-
-前三步命中都是**只读、零网络**，`provider` 分别记 `explicit` / `local`（含 `cache`）/ `shared`；只有段3 才可能发网络请求。
+1. 校验调用方通过 `--source-dir` 提供的显式路径。
+2. 检查 Runsite 绑定的共享根或相应的默认 OneStore 根，按已知名称和别名查找并校验。使用 `--shared-root` 追加已授权目录，或用 `--find-shared` 加入 `ONESCIENCE_SHARED_ROOTS` 声明的额外根。
+3. 检查任务内已校验的副本或统一缓存。共享根不可读或搜索未完成时，回传 `shared_probe_incomplete`。
+4. 确认没有可用副本后按需获取缺项。线上检索产生新仓库名时，用新名称再查共享盘。
 
 ## 1. 四种来源速查
 
 | 来源 | 触发方式 | 何时用 | 来源标识要求 | `resolution_method` | `fetch.method` |
 | --- | --- | --- | --- | --- | --- |
-| 共享目录 | `--find-shared [--shared-root <根>]` | 站点/内网已预置、大体积、离线优先 | 目录基名==`name`（大小写与 `-`/`_` 不敏感） | `shared_find` | 无（本地） |
+| 共享目录 | `provision` 自动查找 | 已授权共享根有可校验副本 | 目录基名==`name`（大小写与 `-`/`_` 不敏感） | `shared_find` | 无（本地） |
 | ModelScope（默认） | 缺省，或 `--source modelscope` | CN 可达稳、校验链路成熟、本项目 `OneScience/*` 发布仓；裸名可自动站内检索择优 | 显式 `--repo-id` → 资源卡抽取 → 默认 `OneScience/<name>` → 站内检索打分 | `modelscope_fetch` | `sdk`/`cli`/`git_lfs` |
 | HuggingFace | `--source hf --hf-repo <org/name>`（或 `--repo-hint` 给出 `huggingface.co/...` 链接） | 资源权威/最新首发在 HF 官方组织，或已知 ModelScope 镜像缺/旧/不全 | **必须 `org/name`**，HF 无单命名空间默认约定，不给不猜 | `huggingface_fetch` | `hf` |
 | 官网直链 | `--source url --source-url <https://…>` | ModelScope/HF/共享都没有，但论文附件/项目官网给出权威直链 | 只允许 http(s)，文件或归档包（`.zip/.tar/.tar.gz/.tgz/.tar.bz2` 自动解包） | `url_fetch` | `url` |
@@ -40,8 +38,7 @@
 - 已知该资源权威/最新首发在 HuggingFace（给了 `huggingface.co` 链接、或就是 HF 官方组织的知名模型/数据集）→ `--source hf`。
 - 明确知道 ModelScope 镜像缺失、滞后或不完整，而 HF 有全量最新 → `--source hf`。
 - ModelScope 与 HF 都没有，但论文附件/项目官网给出权威直链 → `--source url`。
-- 站点共享盘/内网很可能已有（离线、大体积、团队已下过）→ 先 `--find-shared`，命中即免下载。
-- 拿不准：先 `search`（只读）或直接 ModelScope 起步；取回后若发现不对（空目录、缺必需文件、版本明显旧），**换来源再来**，全过程记进 `fetch_attempts` 并如实转述。
+- 确认本地缺项且线上来源待定时，用 `search` 查询线上候选。取回后若发现不对（空目录、缺必需文件、版本明显旧），**换来源再来**，全过程记进 `fetch_attempts` 并如实转述。
 
 ## 4. 选源必须透明可问责
 
@@ -60,9 +57,9 @@
 
 ## 6. 决策示例
 
-- **知名 HF 模型**：任务要用 `facebook/dinov2-base`，其权威首发与最新版在 HuggingFace → `provision --name dinov2_base --kind model --source hf --hf-repo facebook/dinov2-base`（内网慢可加 `--hf-endpoint https://hf-mirror.com`）。
+- **知名 HF 模型**：任务要用 `facebook/dinov2-base`，其权威首发与最新版在 HuggingFace → `provision --task-run-dir <任务根> --name dinov2_base --kind model --source hf --hf-repo facebook/dinov2-base`（内网慢可加 `--hf-endpoint https://hf-mirror.com`）。
 - **ModelScope 缺文件**：先按默认取了 ModelScope 镜像，完整性校验报缺 `config.yml` → 换 `--source hf` 取全量仓库。
-- **内网已有**：大体积气象数据团队已放共享盘 `/public/share/onestore/onedatasets` → `provision --name era5_tutorial --kind dataset --find-shared`，命中即免下载（`provider=shared`）。
-- **小众数据集只有官网直链**：作者 GitHub release 挂了 `data.tar.gz` → `provision --name exotic_mat --kind dataset --source url --source-url https://github.com/<org>/<repo>/releases/download/v1/data.tar.gz`，脚本下载并自动解包后校验。
+- **内网已有**：大体积气象数据团队已放共享盘 `/public/share/onestore/onedatasets` → `provision --task-run-dir <任务根> --name era5_tutorial --kind dataset --shared-root /public/share/onestore/onedatasets`，命中即免下载（`provider=shared`）。
+- **小众数据集只有官网直链**：作者 GitHub release 挂了 `data.tar.gz` → `provision --task-run-dir <任务根> --name exotic_mat --kind dataset --source url --source-url https://github.com/<org>/<repo>/releases/download/v1/data.tar.gz`，脚本下载并自动解包后校验。
 
 四者的共同点：先评估"权威/最新/完整/可达/门槛/体积"，再选来源；来源可换，纪律不变。
