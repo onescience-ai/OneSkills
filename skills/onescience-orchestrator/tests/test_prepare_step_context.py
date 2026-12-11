@@ -87,7 +87,7 @@ class ExecutionSiteTest(unittest.TestCase):
             report["site_config_sha256"] = new_site["config_sha256"]
             state["execution_site"] = installer.bind_environment(runsite, task, report)["binding"]
             self.assertEqual(prepare_step("train", "onescience-runtime")["target_identity"]["host"], "local2")
-            self.assertEqual(json.loads(config.read_text())["runtime"]["conda"]["env_prefix"], "/opt/science")
+            self.assertEqual(json.loads(config.read_text())["runtime"]["conda"], report["conda"])
 
     def test_routing_checks_explicit_submissions_but_not_preparation_or_observation(self):
         state = {"task_id": "routing", "user_goal": "prepare and run data processing"}

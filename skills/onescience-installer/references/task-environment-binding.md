@@ -7,19 +7,20 @@
 读取任务目录的 `.onescience/runsite_result.json`，加载当前目标的模块和环境变量。本地目标在本地执行 `probe`。远端由控制端调用 `probe-remote`，通过任务配置中的 SSH 连接将探测脚本送到目标服务器。需要先加载模块或设置变量时，将对应 Bash 命令传入 `--setup`。
 
 ```sh
-python3 scripts/task_environment.py probe --site-config-sha256 <Runsite-config_sha256>
+python3 scripts/task_environment.py probe --site-config-sha256 <Runsite-config_sha256> --include-current
 ```
 
 ```bash
-python3 scripts/task_environment.py probe-remote --task-dir <任务根> --site-config-sha256 <Runsite-config_sha256>
+python3 scripts/task_environment.py probe-remote --task-dir <任务根> --site-config-sha256 <Runsite-config_sha256> --include-current
 ```
 
-用户明确指定环境时传 `--require-env <名称或绝对路径>`。复用适用的已有绑定时优先用其绝对路径验证。自动发现使用 `conda env list --json` 枚举路径，以各环境的 Python 读取 `onescience` 和 `torch` 的安装记录。两个包均已安装即可通过，因此登录节点缺少 `libgalaxyhip.so.5` 或 `libmsgpackc.so.2` 仍可选择该环境。用 `--import` 显式指定的其他业务依赖按原流程验证导入。
+用户明确指定环境时传 `--require-env <名称或绝对路径>`。已有有效绑定时，先按其绝对路径复验。自动发现合并目标侧 `conda env list --json`、已激活的 `CONDA_PREFIX` 和站点已提供的共享环境目录（可重复传入 `--envs-dir <目标侧绝对目录>`），按真实路径去重后逐一探测。使用每个环境自己的 Python 核对 `onescience` 和 `torch` 的安装记录，登录节点上的框架动态库缺失不会单独淘汰候选。
 
-`--prefer` 只调整候选顺序。按目标进程 UID 和实际环境目录所有者判断归属。当前账号有候选时优先使用该账号的环境，唯一候选可直接使用。当前账号没有候选时可直接使用唯一可用的共享环境。
+使用 `--import` 检查已知的其他业务依赖。Slurm 登录节点上，只有目标站点确认属于计算节点的共享库可以通过 `--defer-login-library <精确库名>` 延后。结果的 `probe.deferred_imports` 记录受影响的模块与缺库，交给预检续查。普通缺包和其他导入错误仍作为探测失败。已加载 module 的当前非 Conda Python 也可验证，所有 Conda 候选均未通过时才复用它。
 
-- `status=needs_selection` 且 `next_action=choose_conda_environment` 时，使用宿主的单选工具弹窗。用每项的 `env_name` 和 `env_prefix` 展示选项，仅展示回执中的当前账号候选。宿主缺少单选工具时列出同一候选，请用户按路径选择。
-- `next_action=ask_conda_prefix` 时，当前账号无可用环境且有多个共享候选。通过文本请用户指定环境绝对路径。
+`--prefer` 只调整候选顺序。按目标进程 UID 和实际环境目录所有者判断归属。当前账号有合格候选时只使用该组，当前账号没有合格候选时使用通过检查的共享环境。两组都按相同规则选择，一个直接复用，多个返回待选。
+
+- `status=needs_selection` 且 `next_action=choose_conda_environment` 时，使用宿主的单选工具弹窗。仅展示回执中的候选，用每项的 `env_name` 和 `env_prefix` 区分同名环境。宿主缺少单选工具时列出同一候选，请用户按路径选择。
 - 无交互模式下回传待选状态与候选，由调用方通过 `inputs.selected_conda_prefix` 提供路径。收到路径后保留原 Runsite 与依赖参数，加 `--require-env <绝对路径>` 重跑探测。弹窗返回的路径应与已展示的候选一致。选定环境失效时重新探测候选或报告复验错误。
 
 ## 安装与绑定
@@ -32,4 +33,4 @@ python3 scripts/task_environment.py probe-remote --task-dir <任务根> --site-c
 python3 scripts/task_environment.py bind --task-dir <任务根> --probe-report <成功探测JSON>
 ```
 
-脚本核验原 Runsite 请求、回执和配置，增量写回 `runtime.conda`，回读后返回 `binding`。编排器将其登记到 Task State。成功 Installer 回执保存在 `.onescience/environment/installer_result.json`。
+脚本核验原 Runsite 请求、回执和配置，将所选 Conda 的 `env_name`、`env_prefix` 和按绝对路径激活的 `activate_script` 增量写回任务 `.onescience/onescience.json` 的 `runtime.conda`。复用非 Conda Python 时记录 `enabled=false` 与 `python_executable`。回读校验后返回 `binding`，由编排器登记到 Task State。成功 Installer 回执保存在 `.onescience/environment/installer_result.json`。

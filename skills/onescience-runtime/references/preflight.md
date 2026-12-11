@@ -22,6 +22,8 @@ preflight 是提交新作业前的门禁。Runtime 核对编排器绑定的环�
    - 入口脚本路径
    - 业务依赖列表（如有）
 
+具名 HPC 软件是任务的执行入口时，业务依赖包含实际可执行路径、环境初始化方式及适用的 `install_result` 引用。沿用本次站点与作业资源核对预检回执，复用安装时也核对回执对该入口和环境的适用性。
+
 ## 2. 委托 Installer 执行环境就绪预检
 
 以 `installer_reason=preflight_validation` 整理下列输入与 preflight 恢复位置，交编排器正式派发 Installer，不自行调用技能：
@@ -47,6 +49,8 @@ installer 读取 `./references/preflight-validation.md` 执行完整的环境就
 ## 3. 处理 Installer 返回结果
 
 Installer 返回 `preflight_result`。遇到 `installer_ssh_config_missing` 或 `installer_ssh_connection_failed` 时，将 `purpose=installer_ssh` 的依赖交给编排器，由 Runsite 补齐同一任务的 SSH 连接。成功后恢复原 Installer 预检，预检通过后继续作业流程。`deferred_device_check=true` 仅允许执行阶段挂接已确认的容量守卫。
+
+Slurm 预检返回 `deferred_lib_checks=true` 时，按 `deferred_imports` 复验受影响的导入。若排入业务作业验证，先用与业务入口相同的 module、Conda 激活命令和 Python 运行导入检查，再启动业务代码。导入失败时退出并记录模块和错误。脚本尚未具备该检查且计算节点尚未复验时，按预检缺项续接。
 
 | status | 含义 | runtime 处理 |
 |--------|------|-------------|

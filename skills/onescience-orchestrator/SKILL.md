@@ -143,8 +143,6 @@ python "<本次安装的 onescience-orchestrator 目录>/scripts/discover_skill_
 
 资源访问的权威边界见文件顶部“资源检索边界与恢复”；请求/返回格式与内容不足处理见 `references/resource_contract.md`。orchestrator 自身的 `references/*.md` 不属于 resource 资产目录。
 
-**入口触发**：当用户说“使用/启动/打开/进入 onescience|oneskills”（技能名中英文变体同理），或提出模型开发、数据集构建、数据分析、接入数据、改模型、写训练/推理代码、运行验证、诊断失败、论文复现、paper2code 等需要资源选择-规划-执行-观察闭环的科研计算任务时，进入本技能。但若用户已明确指定要直接调用的具体技能（例如“使用onescience-runtime技能执行运行”），允许跳过本技能直接进入目标技能。
-
 ## 分层模型
 
 **论文复现的来源与代码交付检查**：识别到意图为论文复现时必须正式调度 `onescience-paper-repro`（按“技能调用闭环”优先原生执行；不可用时为已选中的 paper-repro 临时挂载正文并取得正式回执，持久化后在下一次模型请求卸载正文）。执行完成后，回到编排流程按职责选择后续执行技能。
@@ -218,6 +216,7 @@ OneCode 中列出交付物、大小和工作区相对路径，供会话文件面
    - 先通过元信息脚本 `--type resource` 获取完整候选（已有本轮完整结果可复用），检查各技能 `description` 并输出 `selected_resource_skills`，仅调用覆盖当前职责知识范围的技能
    - 输入：用户原始请求、Task State 摘要、`content_request: "摘要"`；`filters.domain` 仅可合理推断时填写；`filters.keyword` 仅围绕当前任务目标/产物/阻塞问题填写
    - **【强制】可视化信号前传**：`pre_call_signals.visualization=true` 时 `filters.keyword` 必须追加可视化信号词（如 `可视化 visualization 3D pLDDT PAE render interactive`），确保 primitives 的 visualization category 被召回
+   - 用户指定 HPC 软件来实际运行或提交计算时，面向 `onescience-primitives` 按软件名召回 `hpc_software` 原语。运行要求在任务目录内准备软件时，在判定软件缺失阻塞或派发安装前，按[任务目录中的 HPC 软件准备](references/execution_handoff_contract.md#任务目录中的-hpc-软件准备)取得安装和启动细节。
    - 接收：`matched_resources` 列表（`path`/`type`/`name`/`why_matched`/`limitations`/`content`）；只消费摘要 `content`
    - `resource_retrieval_result` 是阶段一中间观察，返回后回到主循环继续步骤 3；不要把请求说明或裸 YAML 当作本轮最终输出
    - 请求/返回格式契约见 `references/resource_contract.md`

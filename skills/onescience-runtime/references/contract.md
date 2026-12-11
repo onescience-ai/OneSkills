@@ -118,6 +118,8 @@
 
 只有 `enabled=true` 时，执行模板才会渲染 conda 激活步骤；`enabled=false` 时必须跳过激活步骤，直接以当前目标环境做 readiness 检查。
 
+启用 Conda 时，配置可包含用于绝对路径激活的 `env_prefix`。当前环境绑定包含 `python_executable` 时，预检和业务启动均使用该解释器绝对路径。
+
 `runtime.conda` 缺失、`enabled` 缺失或结构不属于上述两种形态时，不能默认解释为 `enabled=false`。runtime 在 preflight 阶段已通过编排器派发 Installer（`installer_reason=preflight_validation`）执行环境就绪预检，installer 的 `preflight-validation.md` 将处理 conda 配置校验并在需要时进入发现/修复流程。
 
 `execution_target.modules` 的值按顺序逐个执行 `module load <module>`。

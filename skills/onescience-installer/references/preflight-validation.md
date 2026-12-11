@@ -25,6 +25,8 @@ installer 收到以下任一来源的 `installer_reason=preflight_validation` �
    - 入口脚本路径
    - 业务依赖列表（如有），以及本次 `job_cluster`、需求、`target_identity`、目标事实和输入清单；不以配置默认值覆盖作业参数
 
+具名 HPC 软件的入口按交接的可执行路径和环境初始化方式核对，使用实际作业的站点、分区及运行依赖。适用的 `install_result` 提供安装路径与构建证据。计算节点专属条件沿用现有 Slurm 预检规则。
+
 ## 3. 预检项目清单
 
 ### 3.1 Conda 配置校验
@@ -42,7 +44,7 @@ installer 收到以下任一来源的 `installer_reason=preflight_validation` �
 
 按当前通道在目标环境执行：
 
-已绑定的环境使用记录的 `activate_script`。若用 `conda run` 且记录了 `env_prefix`，下面的 `-n <env_name>` 使用 `--prefix <env_prefix>`。
+先加载 Runsite 回执绑定的 module 和环境变量。已绑定的 Conda 使用记录的 `activate_script`。若用 `conda run` 且记录了 `env_prefix`，下面的 `-n <env_name>` 使用 `--prefix <env_prefix>`。已绑定非 Conda Python 且记录了 `python_executable` 时，使用该绝对路径。
 
 ```bash
 # 本地 / conda 环境
@@ -63,8 +65,8 @@ conda run -n <env_name> python --version
 # 业务本身依赖 OneScience 时必须通过；仅监控使用时按文末流程检查实际监控接口
 python -c "import onescience; print('onescience import OK')"
 
-# torch 及 CUDA
-python -c "import torch; print(f'torch {torch.__version__}, CUDA: {torch.cuda.is_available()}')"
+# 框架导入和版本
+python -c "import torch; print(torch.__version__)"
 
 # 业务依赖（从 handoff 中获取列表）
 python -c "import <模块名>; print('<模块名> import OK')"
@@ -205,34 +207,25 @@ Slurm 作业优先消费上游 `resource_requirements`，按本次 `job_cluster`
 
 在 SLURM 集群环境中，登录节点（login node）与计算节点（compute node）的环境通常不同。
 
-### 4.1 核心验证项（必须在登录节点通过）
+### 4.1 登录节点核心验证项
 
 - Python 解释器存在且可执行
-- 业务必需依赖导入成功；模型、数据处理或损失函数依赖 OneScience 时仍必须检查其导入。仅监控依赖的检查结果单独记录，不作为业务训练门禁
-- `import torch` 成功（或对应框架）
-- conda 环境可激活
+- 验证实际业务依赖和 `torch`（或对应框架）的导入。模型、数据处理或损失函数使用 OneScience 时也检查其导入。仅监控依赖的结果单独记录。由计算节点专属库导致的导入失败按 4.3 处理
+- Runsite 指定的 module 可加载，所选 Conda 环境可激活（若启用）
 - 入口脚本存在
 
-### 4.2 可选验证项（允许在登录节点失败，推迟到计算节点验证）
+### 4.2 需要计算节点的验证项
 
-- 特定的系统级共享库（如 `libmsgpackc.so.2`、`libcudnn.so`、`libnccl.so` 等仅计算节点才有的库）
-- GPU 驱动级依赖
+- 目标站点确认仅在计算节点可用的系统共享库
+- 设备可见性、GPU 驱动及实际设备运算
 - 高速网络库（如 InfiniBand verbs）
 - SLURM 作业执行时的实际资源可用性
 
-### 4.3 共享库缺失跳过规则
+### 4.3 计算节点专属库缺失的处理
 
-若在登录节点执行 `conda activate` 或环境验证时，遇到特定共享库缺失导致 `ldconfig` 或 `ldd` 循环扫描：
-- 记录该库缺失为 `warning`（非 `error`），不阻塞预检
-- 将缺失的库列表写入 `preflight_result.missing_libs_on_login_node`
-- 设置 `preflight_result.deferred_lib_checks=true`，表示库依赖完整性将在计算节点执行时由作业脚本自检
-- **禁止**在登录节点为查找特定 `.so` 文件而遍历整个文件系统
-- 已知登录节点不可用的库白名单（匹配到后直接跳过不检索）：
-  - `libmsgpackc.so.2`
-  - `libcudnn*.so*`
-  - `libnccl*.so*`
-  - `libcublas*.so*`
-  - `libnvrtc*.so*`
+在 Slurm 登录节点用已绑定的 Python 和 module 复现错误。若导入已安装的 `torch` 或业务模块时，动态加载器明确报告缺少目标站点确认只在计算节点提供的库（如某些 DCU 站点的 `libgalaxyhip.so.5`），仅推迟受影响的导入。保留原错误，记录 `missing_libs_on_login_node` 和 `deferred_imports`，并完成其余登录节点检查。普通 Python 缺包、module 加载失败、ABI 错误以及未确认属于节点差异的缺库均按常规失败处理。
+
+设置 `deferred_lib_checks=true` 后，把待验的模块交给 Runtime。在目标计算节点按作业相同的环境初始化复验导入，或确认 Runtime 能在业务入口前执行失败即退出的导入检查。复验或启动检查的安排尚未落实时返回 `partial`。
 
 ### 4.4 执行通道差异
 
@@ -321,11 +314,11 @@ preflight_result:
   checks:
     conda_config: passed | failed | skipped
     python_interpreter: passed | failed | skipped
-    onescience_import: passed | failed | skipped
+    onescience_import: passed | failed | skipped | deferred
     torch_cuda: passed | failed | skipped
     business_dependencies:
       - name: <模块名>
-        status: passed | failed
+        status: passed | failed | deferred
     entry_script: passed | failed | skipped
     environment_consistency: passed | failed | skipped
     gpu_accessible: passed | failed | skipped
@@ -338,6 +331,7 @@ preflight_result:
   warnings: []
   environment_evidence: {}  # 加速作业记录 config_sha256、target_identity、accelerator_kind 与真实环境证据
   missing_libs_on_login_node: []
+  deferred_imports: []  # 各项记录 module 和 missing_library
   deferred_lib_checks: false
   deferred_device_check: false  # 仅已确认可挂接目标 CUDA/HIP 守卫时为 true
   blocking_reason: <未解除的阻断或缺口；partial/blocked 时填写>

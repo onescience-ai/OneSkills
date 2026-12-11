@@ -11,10 +11,12 @@ import subprocess
 import sys
 
 
-PROBE = """
+PROBE = r"""
 import importlib
 from importlib import metadata
 import json
+import os
+import re
 import sys
 
 def check_dependencies(modules):
@@ -24,14 +26,23 @@ def check_dependencies(modules):
             installed_packages[package] = metadata.version(package)
         except metadata.PackageNotFoundError:
             return {"status": "missing", "missing_package": package}
+    login_libraries = json.loads(os.environ.get("ONESCIENCE_PROBE_LOGIN_LIBRARIES", "[]"))
+    deferred = []
     for module in modules:
         if module in installed_packages:
             continue
         try:
             importlib.import_module(module)
         except Exception as exc:
+            missing = re.match(r"^([^/:\s]+): cannot open shared object file\b", str(exc))
+            if isinstance(exc, (ImportError, OSError)) and missing and missing[1] in login_libraries:
+                deferred.append({"module": module, "missing_library": missing[1]})
+                continue
             return {"status": "failed", "error": f"{module}: {type(exc).__name__}: {exc}"}
-    return {"status": "success", "installed_packages": installed_packages}
+    evidence = {"status": "success", "installed_packages": installed_packages}
+    if deferred:
+        evidence["deferred_imports"] = deferred
+    return evidence
 
 modules = sys.argv[1:]
 result = {"prefix": sys.prefix, "python": sys.executable, "modules": modules}
@@ -41,7 +52,7 @@ print("ONESCIENCE_ENVIRONMENT=" + json.dumps(result))
 PROBE_MARKER = "ONESCIENCE_ENVIRONMENT="
 
 
-def conda_prefixes(conda, preferred, required):
+def conda_prefixes(conda, preferred, required, envs_dirs=()):
     if required and Path(required).is_absolute():
         prefix = Path(required).resolve()
         return [prefix] if (prefix / "conda-meta").is_dir() else []
@@ -54,24 +65,31 @@ def conda_prefixes(conda, preferred, required):
     listed = subprocess.run([conda, "env", "list", "--json"], capture_output=True, text=True, timeout=30)
     if listed.returncode:
         raise ValueError(f"Conda environment listing failed: {listed.stderr.strip()}")
-    prefixes = [Path(prefix) for prefix in json.loads(listed.stdout)["envs"]]
-    if required:
-        prefixes = [prefix for prefix in prefixes if prefix.name == required]
-    if preferred and Path(preferred).is_absolute() and (Path(preferred) / "conda-meta").is_dir() and not required:
-        prefixes.append(Path(preferred))
     active = os.environ.get("CONDA_PREFIX")
     active_prefix = Path(active).resolve() if active else None
     preferred_prefix = Path(preferred).resolve() if preferred and Path(preferred).is_absolute() else None
+    prefixes = [Path(prefix) for prefix in json.loads(listed.stdout)["envs"]]
+    for prefix in (active_prefix, preferred_prefix):
+        if prefix is not None and (prefix / "conda-meta").is_dir():
+            prefixes.append(prefix)
+    for directory in envs_dirs:
+        root = Path(directory)
+        if not root.is_absolute():
+            raise ValueError(f"Conda environment directory must be absolute: {root}")
+        prefixes.extend(prefix for prefix in root.iterdir() if (prefix / "conda-meta").is_dir())
+    if required:
+        prefixes = [prefix for prefix in prefixes if prefix.name == required]
     return sorted({prefix.resolve() for prefix in prefixes}, key=lambda prefix: (
         prefix != preferred_prefix and prefix.name != preferred, prefix != active_prefix, str(prefix),
     ))
 
 
-def probe_python(command, prefix, modules):
+def probe_python(command, prefix, modules, login_libraries=()):
     try:
         check = subprocess.run(
             [*command, "-B", "-c", PROBE, *modules],
             capture_output=True, text=True, timeout=30,
+            env={**os.environ, "ONESCIENCE_PROBE_LOGIN_LIBRARIES": json.dumps(login_libraries)},
         )
         evidence = next((json.loads(line.removeprefix(PROBE_MARKER)) for line in check.stdout.splitlines()
                          if line.startswith(PROBE_MARKER)), None)
@@ -93,28 +111,25 @@ def owned_by_user(prefix, uid):
         return False
 
 
-def probe_environment(site_config_sha256, preferred, imports, *, required=None, include_current=False):
+def probe_environment(site_config_sha256, preferred, imports, *, required=None, include_current=False,
+                      envs_dirs=(), login_libraries=()):
     modules = list(dict.fromkeys(["onescience", "torch", *imports]))
     checked, failures = [], []
+    current = None
     current_prefix = Path(sys.prefix).resolve()
     if include_current and not required and not (current_prefix / "conda-meta").is_dir():
         checked.append(str(current_prefix))
-        evidence = probe_python([sys.executable], current_prefix, modules)
+        evidence = probe_python([sys.executable], current_prefix, modules, login_libraries)
         if evidence["status"] == "success":
-            return {"status": "success", "site_config_sha256": site_config_sha256,
-                    "probe": evidence, "conda": {"enabled": False}}
-        if evidence["status"] == "failed":
+            current = evidence
+        elif evidence["status"] == "failed":
             failures.append({"prefix": str(current_prefix), "error": evidence["error"]})
 
     conda = os.environ.get("CONDA_EXE") or shutil.which("conda")
-    if not conda:
-        if failures:
-            return {"status": "failed", "reason": "environment_probe_failed", "failures": failures,
-                    "checked_prefixes": checked}
-        return {"status": "missing", "reason": "conda_not_found"}
+    prefixes = conda_prefixes(conda, preferred, required, envs_dirs) if conda else []
     uid = os.geteuid() if hasattr(os, "geteuid") else None
     compatible = []
-    for prefix in conda_prefixes(conda, preferred, required):
+    for prefix in prefixes:
         try:
             has_python = any((prefix / path).is_file() for path in ("bin/python", "python.exe"))
         except OSError as exc:
@@ -123,7 +138,9 @@ def probe_environment(site_config_sha256, preferred, imports, *, required=None, 
         if not has_python:
             continue
         checked.append(str(prefix))
-        evidence = probe_python([conda, "run", "--prefix", str(prefix), "python", "-I"], prefix, modules)
+        evidence = probe_python(
+            [conda, "run", "--prefix", str(prefix), "python", "-I"], prefix, modules, login_libraries,
+        )
         if evidence["status"] == "failed":
             failures.append({"prefix": str(prefix), "error": evidence["error"]})
         elif evidence["status"] == "success":
@@ -142,13 +159,16 @@ def probe_environment(site_config_sha256, preferred, imports, *, required=None, 
     if candidates:
         return {
             "status": "needs_selection", "site_config_sha256": site_config_sha256,
-            "next_action": "choose_conda_environment" if owned else "ask_conda_prefix",
+            "next_action": "choose_conda_environment",
             "candidates": [{"env_name": prefix.name, "env_prefix": str(prefix)} for prefix, _ in candidates],
         }
+    if current is not None:
+        return {"status": "success", "site_config_sha256": site_config_sha256, "probe": current,
+                "conda": {"enabled": False, "python_executable": current["python"]}}
     if failures:
         return {"status": "failed", "reason": "environment_probe_failed", "failures": failures,
                 "checked_prefixes": checked}
-    return {"status": "missing", "reason": "no_compatible_conda_environment",
+    return {"status": "missing", "reason": "no_compatible_conda_environment" if conda else "conda_not_found",
             "checked_prefixes": checked}
 
 
@@ -204,6 +224,10 @@ def probe_program(args):
         command.extend(["--require-env", args.require_env])
     if args.include_current:
         command.append("--include-current")
+    for directory in args.envs_dirs:
+        command.extend(["--envs-dir", directory])
+    for library in args.login_libraries:
+        command.extend(["--defer-login-library", library])
     for module in args.imports:
         command.extend(["--import", module])
     source = Path(__file__).read_text(encoding="utf-8")
@@ -251,11 +275,16 @@ def bind_environment(site, task_dir, report):
         raise ValueError("A successful environment probe for the current Runsite is required")
     conda = report["conda"]
     evidence = report["probe"]
-    if (conda.get("enabled") is not True or evidence.get("status") != "success"
-            or "onescience" not in evidence["modules"]
-            or not Path(evidence["python"]).is_absolute() or conda.get("env_prefix") != evidence["prefix"]
-            or not all(conda.get(key) for key in ("env_name", "activate_script"))):
-        raise ValueError("Environment probe lacks verified Conda and OneScience information")
+    if (evidence.get("status") != "success" or "onescience" not in evidence["modules"]
+            or not Path(evidence["python"]).is_absolute()):
+        raise ValueError("Environment probe lacks verified Python and OneScience information")
+    if conda.get("enabled") is True:
+        if (conda.get("env_prefix") != evidence["prefix"]
+                or not conda.get("env_name")
+                or not conda.get("activate_script")):
+            raise ValueError("Environment probe lacks the verified Conda name, prefix or activation command")
+    elif conda.get("enabled") is not False or conda.get("python_executable") != evidence["python"]:
+        raise ValueError("Environment probe lacks the verified current Python executable")
     config = site.load_config(config_path)
     if site.training_config_digest(config) != runsite["config_sha256"]:
         raise ValueError("Runsite changed while binding the environment")
@@ -279,6 +308,10 @@ def main():
         command.add_argument("--prefer", help="Order a preferred candidate first without bypassing selection")
         command.add_argument("--require-env", help="Only verify the specified Conda environment name or absolute prefix")
         command.add_argument("--include-current", action="store_true", help="Allow a non-Conda current Python environment")
+        command.add_argument("--envs-dir", action="append", dest="envs_dirs", default=[],
+                             help="Also discover environments under this configured target directory")
+        command.add_argument("--defer-login-library", action="append", dest="login_libraries", default=[],
+                             help="SONAME confirmed to require the Slurm compute-node environment")
         command.add_argument("--import", action="append", dest="imports", default=[])
     remote_probe.add_argument("--setup", help="Remote Bash commands that load the task modules and environment")
     remote = commands.add_parser("run-remote", help="Run an Installer shell program using task SSH configuration")
@@ -299,6 +332,7 @@ def main():
             result = probe_environment(
                 args.site_config_sha256, args.prefer, args.imports,
                 required=args.require_env, include_current=args.include_current,
+                envs_dirs=args.envs_dirs, login_libraries=args.login_libraries,
             )
         elif args.action in {"run-remote", "probe-remote"}:
             if args.timeout is not None and args.timeout < 1:

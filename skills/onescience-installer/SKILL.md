@@ -18,6 +18,7 @@ capabilities:
     - onescience.json
     - env_gap
     - install_profile
+    - hpc_software_resource
   outputs:
     - install_result
     - env_status
@@ -69,12 +70,12 @@ capabilities:
 
 1. 从 handoff 获取任务目录与本次操作的执行位置。远程操作读取 `<任务目录>/.onescience/onescience.json` 的 `runtime.ssh`。本地操作沿用站点配置。
 2. 所有远程分支通过 `scripts/task_environment.py run-remote --task-dir <任务目录>` 执行。任务配置不存在、SSH 字段不完整或连接待修正时，按 [运行站点交接](references/runsite-handoff.md) 请求 Runsite。收到回执后重读同一文件并恢复原步骤。
-3. 首次或换目标后的 `installer_reason=task_environment_binding` 按[任务级运行环境](references/task-environment-binding.md)完成发现、按需安装及配置写回。其他安装流程读取 `./references/discover-route.md`，识别用户意图、安装领域、Python 包列表、`runtime.conda` 状态和目标环境路径。
+3. 首次或换目标后的 `installer_reason=task_environment_binding` 按[任务级运行环境](references/task-environment-binding.md)完成发现、按需安装及配置写回。编排器传入 `inputs.install_intent=hpc_software` 和 `inputs.hpc_software_resource` 时，直接进入[按原语准备任务目录内的软件](references/install-hpc-software.md#按原语准备任务目录内的软件)。其他安装流程读取 `./references/discover-route.md`，识别用户意图、安装领域、Python 包列表、`runtime.conda` 状态和目标环境路径。
 4. 根据“意图 + 环境路径 + conda 状态”读取对应分支文件，并且只读取命中的分支文件。
 5. 需要渲染探测、下载、安装、验证命令时，读取 `./references/install_flow.md`。
 6. OneScience 自身按 bootstrap 处理。CPU 目标使用[任务级运行环境](references/task-environment-binding.md)的 CPU 路径。GPU/DCU 按 `workspace_bootstrap_profiles.json.install.extra_naming_convention` 选择 `{domain}-{accelerator}` extra，并使用指定镜像安装。pip 报 `does not provide the extra` 或设备类型待确认时，按 profile 探测 wheel 的 `Provides-Extra`。bio extra 当前支持 DCU。探测 wheel 仅用于读取元数据。
 7. 检测成功、安装成功且验证成功后，若 `install_intent` 为 `bootstrap` 或 `python_packages`，读取 `./references/writeback-conda-state.md` 写回 `onescience.json.runtime.conda`。若 `install_intent=hpc_software`，跳过 conda 写回（HPC 软件不依赖 conda 环境）。
-8. 写回成功后，若当前任务带有上游 handoff / resume 信息，则返回调用它的技能继续执行；若没有明确调用方，则交回 `onescience-orchestrator` 规划后续任务。installer 不得自行推断新的业务 downstream skill；除文档中已明确的 runsite 补齐调用外，后续由谁执行一律由 caller 或 `onescience-orchestrator` 决定。
+8. 完成所选分支并返回正式结果。当前任务带有上游 handoff / resume 信息时，交回调用方续接。没有明确调用方时，交回 `onescience-orchestrator` 规划后续任务。后续执行方由调用方或 `onescience-orchestrator` 决定。
 
 ## 必要资产
 
@@ -96,7 +97,7 @@ installer 的环境信息写回位置是 `onescience.json.runtime.conda`。除 `
 6. **若上游调用方传入 `installer_reason=preflight_validation`**：进入纯环境就绪验证模式，读取 `./references/preflight-validation.md` 执行完整的环境预检。此模式不做任何安装操作；若预检发现环境缺失，再按失败分类路由到对应安装分支。此模式是 orchestrator 和 runtime 的环境前置检测的统一入口，实现环境检测职责从 orchestrator/runtime 向 installer 的完整迁移。
 7. `install_intent=bootstrap` 必须解析安装领域；无法从请求映射到 `install_domains.json` 时，询问用户安装哪个领域或是否安装 `all`。
 8. `install_intent=python_packages` 必须解析包名列表；缺少包名时只询问包名。
-9. `install_intent=hpc_software` 必须从 `./assets/hpc_software_profiles.json` 中匹配到 target software；无法匹配时告知用户当前支持的软件列表并询问。
+9. 独立的 `install_intent=hpc_software` 安装请求从 `./assets/hpc_software_profiles.json` 匹配目标软件。无法匹配时告知用户当前支持的软件列表并询问。编排器交接的 `inputs.hpc_software_resource` 按任务目录安装流程验证和使用。
 10. **autonomous_mode** 下意图不明确时：若 `install_intent` 无法自动判定且 `autonomous_mode: true`，使用默认安全策略（不安装新环境、不覆盖已有配置），并返回 `status: blocked` 告知原因，而非向用户提问。
 
 ## 分支映射
@@ -124,13 +125,13 @@ installer 的环境信息写回位置是 `onescience.json.runtime.conda`。除 `
   - **autonomous_mode 例外**：当上游 `step_handoff.execution_flags.autonomous_mode` 为 `true` 时，安装确认自动通过，不向用户提问。但安装失败后仍需报告失败原因，不得静默跳过。若安装过程涉及不可逆操作（如覆盖已有 conda 环境），仍需返回 `status: blocked` 说明风险，不得直接覆盖。
 - 远程环境探测、软件安装、包安装、安装验证、环境预检和远程路径探测一律通过 SSH 在配置的目标服务器上执行。禁止使用 SCNet MCP、`scnet-chat`、队列提交或本地 shell 执行这些操作，包括作为回退。业务作业的 `access_mode` 用于作业执行。
 - `onescience` 始终由 bootstrap 分支安装。GPU/DCU 按对应 extra 安装，探测规则见上文。没有适用 CPU extra 时，按[任务级运行环境](references/task-environment-binding.md)选择 CPU 兼容的依赖与基础发行包。
-- `runtime.conda` 缺失时先走 `detect-existing-onescience.md`。环境发现以 `onescience` 和 `torch` 的安装记录为准。优先选当前账号的 Conda 环境，当前账号有多个候选时由宿主发起单选。验证成功后写回 `runtime.conda`。确认无可用环境后按授权进入安装分支。
+- `runtime.conda` 缺失时先走 `detect-existing-onescience.md`。逐一探测目标侧可见的 Conda 环境，以 `onescience` 和 `torch` 的安装记录及交接的业务依赖为据。当前账号无合格候选时选可访问的共享环境。被选中的候选组只有一个时直接复用，多个时由宿主发起单选。复验后将环境名称、绝对路径和激活命令写回任务 `onescience.json` 的 `runtime.conda`。确认无可用环境后按授权进入安装分支。
   - **autonomous_mode 例外**：当 `autonomous_mode: true` 且 `runtime.conda` 缺失、目标环境无 `onescience` 时，自动创建 conda 环境并安装 onescience（使用 `install_domains.json` 中与任务领域匹配的默认 extra），不向用户提问。
 - 已有 `runtime.conda.enabled=true` 时，后续 Conda 路径必须使用记录的 `env_name` 和 `activate_script`。
 - 已有 `runtime.conda.enabled=false` 时，默认按当前环境路径处理；除非用户明确同意，否则不要创建 Conda 环境。
 - 安装失败或验证失败时，不要写入成功状态。
-- HPC 软件安装前：必须确认安装目录且获得用户明确同意；不得在用户未确认的情况下自动下载或解压。
-- HPC 软件安装时：`install_intent=hpc_software` 路径不读取 `backend_profiles.json`、`workspace_bootstrap_profiles.json`、`install_domains.json`，也不写回 `runtime.conda`；仅使用 `hpc_software_profiles.json` 和 `install_flow.md` 中 §20-§25 的 HPC 专用模板。
+- 独立 HPC 软件安装前确认安装目录及用户同意。按原语在任务目录内准备软件时沿用上游已绑定的目录和安装授权，授权有缺口时交回编排器。
+- `install_intent=hpc_software` 路径跳过 Conda 资产和 `runtime.conda` 写回。独立安装使用 `hpc_software_profiles.json` 和 `install_flow.md` 中 §20-§25 的 HPC 模板。任务目录安装使用原语回执和现有的本地或 SSH 通道。
 
 ## 输出契约
 

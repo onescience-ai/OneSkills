@@ -2,6 +2,34 @@
 
 每次 `install_intent=hpc_software` 的安装任务都先读取本工作流。读取本文件前，`SKILL.md` 中的运行站点门禁必须已经通过；远程安装命令统一使用 `install_flow.md` 中的 SSH 入口。
 
+## 按原语准备任务目录内的软件
+
+编排 handoff 含 `inputs.install_intent=hpc_software` 和 `inputs.hpc_software_resource` 时，使用本节完成安装并返回结果。下文的静态 profile 流程用于独立安装。
+
+1. 核对原语条目的 `name`、`type=hpc_software_primitive` 和 `content` 与任务匹配，从 `content` 取得归档、构建版本、可执行入口、依赖、环境初始化和安装指引。按 Runsite 回执核对构建和目标站点。需要补充知识时，说明缺项并交编排器通过原语回执补齐。
+2. 在目标的任务运行目录使用 `.onescience/software/<软件名>/<构建版本>/`。本地沿用任务根，远端沿用绑定的 `execution_target.remote_work_dir` 并使用 `task_environment.py run-remote`。核对安装路径和可执行文件实际解析到任务目录内。已有同一站点和构建的校验回执时，复核入口和环境初始化后复用该目录内的副本。
+3. 缺少可用副本时，按原语的安装指引从已授权的来源下载并解压。原语使用站点提供的变量（如 `PACKAGE_URL`）时，从已授权的执行环境解析，回执只记录来源标识。下载到任务目录内的临时位置，校验发布方提供的校验值（如有），确认归档及链接不会写出目标目录，再解压和验证入口。验证成功后发布到最终目录并记录实际 SHA-256。重试沿用已验证的副本，避免覆盖有效安装。
+4. 在 Installer 可用的目标执行环境核对入口、构建和原语所列的环境要求。存在需在计算节点确认的条件时，列入 `next_action` 并交编排器续接预检。通过 `execution_result` 返回 `install_result` 产物引用，包含软件名、版本、来源标识、归档校验值、`target_identity`、安装目录、可执行路径、环境初始化方式及 `install_state` 和 `verify_state`。下载源不可用、授权缺失或构建不兼容时，给出具体缺项与恢复位置。
+
+### 按 VASP 原语使用 curl 安装的示例
+
+假设原语回执给出了 `dcu-vasp642-25Aug2026-dtk2604-all.tar.gz`，且 Runsite 已确认目标与该 DCU 构建匹配。Installer 在目标任务运行目录中执行以下命令，`PACKAGE_URL` 由授权渠道提供。远端任务沿用已绑定的 SSH 通道。
+
+```bash
+(
+  set -eu
+  : "${PACKAGE_URL:?请由授权渠道提供 VASP 软件包地址}"
+  download_dir="$PWD/.onescience/software/vasp/.downloads"
+  archive="$download_dir/dcu-vasp642-25Aug2026-dtk2604-all.tar.gz"
+
+  mkdir -p -- "$download_dir"
+  curl -f -C - -o "$archive" -- "$PACKAGE_URL"
+  tar -tzf "$archive"
+)
+```
+
+`-C -` 使用已有的部分下载继续传输。已有完整归档时可直接进入校验。按上面的安装流程核对发布方校验值以及归档路径和链接，再用 `tar -xzf` 解压到任务目录内的临时目录。以归档实际顶层目录为准，核对其中的 `env.sh` 和可执行的 `bin/vasp_std`，再将验证过的目录发布到 `.onescience/software/vasp/dcu-vasp642-25Aug2026-dtk2604-all/`。Installer 将该目录下的 `bin/vasp_std` 绝对路径和环境初始化方式写入安装回执，供 Runtime 预检使用。
+
 ## 前置条件
 
 - 已完成 discover 阶段的意图识别与软件匹配

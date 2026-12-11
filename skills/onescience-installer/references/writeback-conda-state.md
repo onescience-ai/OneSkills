@@ -23,9 +23,11 @@
 ```
 
 - 将 `onescience311` 替换为实际 `env_name`
-- 复用探测到的 Conda 环境时保存完整的探测结果 `conda` 对象，包括 `env_prefix` 和按绝对路径激活的 `activate_script`。
+- 复用探测到的 Conda 环境时保存完整的探测结果 `conda` 对象，包括实际 `env_name`、`env_prefix` 和按绝对路径激活的 `activate_script`。
 
 ## 当前环境或预装包成功
+
+探测回执已绑定非 Conda 解释器时，随 `enabled=false` 写入其 `python_executable` 绝对路径。
 
 ```json
 {

@@ -49,7 +49,8 @@ class RemoteInstallerTests(unittest.TestCase):
     def test_remote_probe_sends_program_only_to_configured_ssh_host(self):
         self.save_site(ssh={"hostname": "login.example", "user": "runner", "port": 2222})
         args = ["installer", "probe-remote", "--task-dir", str(self.task), "--include-current",
-                "--setup", "module load science", "--require-env", "/remote path/env"]
+                "--setup", "module load science", "--require-env", "/remote path/env",
+                "--envs-dir", "/shared envs", "--defer-login-library", "libgalaxyhip.so.5"]
         output = StringIO()
         with patch.object(sys, "argv", args), redirect_stdout(output), \
              patch.object(installer.subprocess, "run",
@@ -60,6 +61,8 @@ class RemoteInstallerTests(unittest.TestCase):
         program = ssh.call_args.kwargs["input"]
         self.assertIn("module load science", program)
         self.assertIn("--require-env '/remote path/env'", program)
+        self.assertIn("--envs-dir '/shared envs'", program)
+        self.assertIn("--defer-login-library libgalaxyhip.so.5", program)
         self.assertIn("def probe_environment", program)
         self.assertEqual(json.loads(output.getvalue())["status"], "success")
 
@@ -79,7 +82,7 @@ class RemoteInstallerTests(unittest.TestCase):
 
 
 class PackageDiscoveryTests(unittest.TestCase):
-    def probe(self, *packages, extra_imports=()):
+    def probe(self, *packages, extra_imports=(), login_libraries=()):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for package in packages:
@@ -94,6 +97,7 @@ class PackageDiscoveryTests(unittest.TestCase):
                 [sys.executable, "-I", "-S", "-c", setup + installer.PROBE, directory,
                  "onescience", "torch", *extra_imports],
                 capture_output=True, text=True, check=True,
+                env={**os.environ, "ONESCIENCE_PROBE_LOGIN_LIBRARIES": json.dumps(login_libraries)},
             )
             return json.loads(result.stdout.removeprefix(installer.PROBE_MARKER))
 
@@ -113,6 +117,18 @@ class PackageDiscoveryTests(unittest.TestCase):
         result = self.probe("onescience", "torch", "extra_dependency", extra_imports=("extra_dependency",))
         self.assertEqual(result["status"], "failed")
         self.assertIn("extra_dependency: ImportError", result["error"])
+
+    def test_only_confirmed_compute_node_library_errors_are_deferred(self):
+        result = self.probe("onescience", "torch", "affected", extra_imports=("affected",),
+                            login_libraries=("libgalaxyhip.so.5",))
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["deferred_imports"], [
+            {"module": "affected", "missing_library": "libgalaxyhip.so.5"},
+        ])
+        result = self.probe("onescience", "torch", "affected", extra_imports=("affected", "missing_module"),
+                            login_libraries=("libgalaxyhip.so.5",))
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("missing_module: ModuleNotFoundError", result["error"])
 
 
 @unittest.skipUnless(hasattr(os, "geteuid"), "POSIX environment ownership")
@@ -151,6 +167,9 @@ class CondaSelectionTests(unittest.TestCase):
     def command(self, command, **kwargs):
         if command == ["stub-conda", "env", "list", "--json"]:
             return subprocess.CompletedProcess(command, 0, json.dumps({"envs": list(map(str, self.listed))}), "")
+        if command[0] == sys.executable:
+            evidence = {"status": "success", "python": sys.executable, "prefix": sys.prefix}
+            return subprocess.CompletedProcess(command, 0, installer.PROBE_MARKER + json.dumps(evidence), "")
         self.assertEqual(command[:3], ["stub-conda", "run", "--prefix"])
         prefix = Path(command[3])
         self.checked.append(prefix)
@@ -183,6 +202,7 @@ class CondaSelectionTests(unittest.TestCase):
         result = self.probe()
         self.assertEqual(result["status"], "success")
         self.assertEqual(result["conda"]["env_prefix"], str(self.first))
+        self.assertEqual(result["conda"]["env_name"], self.first.name)
         self.assertEqual(result["probe"]["modules"], ["onescience", "torch"])
 
     def test_sole_shared_environment_is_reused(self):
@@ -191,11 +211,32 @@ class CondaSelectionTests(unittest.TestCase):
         self.assertEqual(result["status"], "success")
         self.assertEqual(result["conda"]["env_prefix"], str(self.shared))
 
-    def test_multiple_shared_environments_prompt_for_a_path(self):
+    def test_multiple_shared_environments_use_the_same_selection_popup(self):
         self.listed = [self.shared, self.shared_second]
         result = self.probe()
         self.assertEqual(result["status"], "needs_selection")
-        self.assertEqual(result["next_action"], "ask_conda_prefix")
+        self.assertEqual(result["next_action"], "choose_conda_environment")
+        self.assertCountEqual([item["env_prefix"] for item in result["candidates"]],
+                              [str(self.shared), str(self.shared_second)])
+        self.assertNotIn("conda", result)
+
+    def test_unlisted_active_environment_and_configured_shared_directory_are_checked(self):
+        self.listed = [self.missing]
+        result = installer.probe_environment(
+            "site-digest", None, [], envs_dirs=[str(self.shared_second.parent)],
+        )
+        self.assertEqual(result["status"], "needs_selection")
+        self.assertCountEqual(self.checked, [self.shared, self.shared_second, self.missing])
+
+    def test_current_python_is_used_only_after_checking_conda(self):
+        with patch.object(sys, "prefix", str(self.missing.parent)):
+            result = self.probe(include_current=True)
+            self.assertEqual(result["status"], "needs_selection")
+            self.assertCountEqual(self.checked, [self.first, self.second, self.shared, self.missing])
+            self.listed = [self.missing]
+            with patch.dict(os.environ, {"CONDA_PREFIX": ""}):
+                result = installer.probe_environment("site-digest", None, [], include_current=True)
+            self.assertEqual(result["conda"], {"enabled": False, "python_executable": sys.executable})
 
     def test_rechecks_only_the_selected_absolute_prefix(self):
         result = self.probe(required=str(self.second))
@@ -210,10 +251,11 @@ class CondaSelectionTests(unittest.TestCase):
 
     def test_no_compatible_environment_and_probe_failure_have_distinct_results(self):
         self.listed = [self.missing]
-        result = installer.probe_environment("site-digest", None, ["torch"])
-        self.assertEqual(result["status"], "missing")
-        self.listed.append(self.broken)
-        result = installer.probe_environment("site-digest", None, ["torch"])
+        with patch.dict(os.environ, {"CONDA_PREFIX": ""}):
+            result = installer.probe_environment("site-digest", None, ["torch"])
+            self.assertEqual(result["status"], "missing")
+            self.listed.append(self.broken)
+            result = installer.probe_environment("site-digest", None, ["torch"])
         self.assertEqual(result["status"], "failed")
         self.assertEqual(result["failures"][0]["prefix"], str(self.broken))
 

@@ -66,6 +66,14 @@ executor 优先在原生独立上下文中完成当前步骤；原生执行接�
 
 任务目录和专属交付要求遵循[任务约束与产物目录](task_output_layout.md)。
 
+### 任务目录中的 HPC 软件准备
+
+用户要求运行或提交具名 HPC 软件，并要求在任务运行目录内准备软件或限制任务只访问该目录时，按软件名调用 `onescience-primitives`。使用 `intent: resource`、`resource_type: tool`、`filters.category: hpc_software` 和软件名 `filters.keyword`，定向获取软件包来源、构建与站点适配要求、安装步骤、可执行入口和环境初始化知识。可复用已有、满足这些内容的原语回执。通过 `resource_retrieval_result` 消费知识，`matched_resources[].path` 作为来源标识。
+
+按现有流程选站和绑定环境。用户未提供已可用的任务目录内入口时，在具体入口的 Runtime 预检前增加一个 Installer 依赖步骤。沿用 `step_handoff`，传入 `inputs.install_intent=hpc_software` 和 `inputs.hpc_software_resource`（正式回执中与软件匹配的 `matched_resources[]` 条目，含 `name`、`type`、`path` 和 `content`）。同时传入已核验的 Runsite 绑定、任务目录及文件系统约束。由 Installer 在该目标检查可复用的任务目录内副本，缺失时按[任务目录安装流程](../../onescience-installer/references/install-hpc-software.md#按原语准备任务目录内的软件)补齐。
+
+Installer 返回安装成功及验证通过后，将 `install_result` 引用登记到原业务步骤，把安装回执中的入口路径和环境初始化方式绑定到 Runtime 的入口及业务依赖。继续原 Runtime 预检，适用的既有预检回执可复用。下载授权、软件来源或目标适配条件缺失时，记录 Installer 回执和恢复点，补齐后续接原步骤。已绑定的作业按原作业记录续接。
+
 ## 执行技能返回格式
 
 ```yaml
