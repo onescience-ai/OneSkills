@@ -1,0 +1,16 @@
+{
+  "name": "fft-components",
+  "type": "component",
+  "domain": "general",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "FFT 分发和球面谱卷积组件。",
+  "tags": [
+    "fft-components",
+    "onescience",
+    "spherical_spectral_conv",
+    "src:modules/fft/spherical_spectral_conv.py"
+  ]
+}

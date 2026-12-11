@@ -1,0 +1,20 @@
+{
+  "name": "pooling-components",
+  "type": "component",
+  "domain": "general",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "用序列 mask、注意力或图聚合将变长表示池化。",
+  "tags": [
+    "pooling-components",
+    "onescience",
+    "onepooling",
+    "rnn_cluster_pooling",
+    "set2set",
+    "src:modules/pooling/onepooling.py",
+    "src:modules/pooling/rnn_cluster_pooling.py",
+    "src:modules/pooling/set2set.py"
+  ]
+}

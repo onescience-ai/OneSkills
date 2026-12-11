@@ -1,0 +1,15 @@
+{
+  "name": "stormer",
+  "type": "model",
+  "domain": "climate",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "Stormer 把多变量天气场嵌入 token，以 lead time 条件化 Transformer 并还原到格点场。",
+  "tags": [
+    "stormer",
+    "onescience",
+    "src:models/stormer"
+  ]
+}

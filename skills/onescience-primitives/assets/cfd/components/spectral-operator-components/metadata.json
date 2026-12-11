@@ -1,0 +1,28 @@
+{
+  "name": "spectral-operator-components",
+  "type": "component",
+  "domain": "cfd",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "频谱卷积、因式分解 Fourier、小波核及群谱算子。",
+  "tags": [
+    "spectral-operator-components",
+    "onescience",
+    "MultiWaveletTransform",
+    "WaveletFourierKernel",
+    "WaveletSpatialKernel",
+    "ffno_layers",
+    "fno_layers",
+    "fnofourier",
+    "group_spectral",
+    "src:modules/fourier/MultiWaveletTransform.py",
+    "src:modules/fourier/WaveletFourierKernel.py",
+    "src:modules/fourier/WaveletSpatialKernel.py",
+    "src:modules/fourier/ffno_layers.py",
+    "src:modules/fourier/fno_layers.py",
+    "src:modules/fourier/fnofourier.py",
+    "src:modules/fourier/group_spectral.py"
+  ]
+}

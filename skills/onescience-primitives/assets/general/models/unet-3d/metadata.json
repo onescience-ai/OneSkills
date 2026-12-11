@@ -1,0 +1,16 @@
+{
+  "name": "unet-3d",
+  "type": "model",
+  "domain": "general",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "独立的三维 U-Net 使用编码器、解码器和跳连输出体网格场。",
+  "tags": [
+    "unet-3d",
+    "onescience",
+    "unet",
+    "src:models/unet"
+  ]
+}

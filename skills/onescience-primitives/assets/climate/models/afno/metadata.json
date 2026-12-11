@@ -1,0 +1,15 @@
+{
+  "name": "afno",
+  "type": "model",
+  "domain": "climate",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "把规则网格切成 patch，在频域按通道块做自适应混合，然后恢复格点。PrecipNet 将 AFNO 骨干的输出接入降水头。",
+  "tags": [
+    "afno",
+    "onescience",
+    "src:models/afno"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "name": "koopman-components",
+  "type": "component",
+  "domain": "cfd",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "Koopman 模型的状态编码和谱推进组件。",
+  "tags": [
+    "koopman-components",
+    "onescience",
+    "encoding",
+    "spectral",
+    "src:modules/koopman/encoding.py",
+    "src:modules/koopman/spectral.py"
+  ]
+}

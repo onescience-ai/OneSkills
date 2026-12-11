@@ -1,0 +1,15 @@
+{
+  "name": "equiformer-v3",
+  "type": "model",
+  "domain": "matchem",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "在原子图上以等变球谐特征与邻域注意力求解原子体系属性，另有 DeNS 构型去噪变体。",
+  "tags": [
+    "equiformer-v3",
+    "onescience",
+    "src:models/equiformer_v3"
+  ]
+}

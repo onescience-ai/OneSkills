@@ -1,0 +1,16 @@
+{
+  "name": "fuxi-components",
+  "type": "component",
+  "domain": "climate",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "FuXi 模型的网格和窗口辅助函数。",
+  "tags": [
+    "fuxi-components",
+    "onescience",
+    "fuxi_utils",
+    "src:modules/func_utils/fuxi_utils.py"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "name": "decoder-components",
+  "type": "component",
+  "domain": "general",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "按网格、图或条件神经场恢复输出特征。",
+  "tags": [
+    "decoder-components",
+    "onescience",
+    "graphvit_decoder",
+    "unet_decoder",
+    "src:modules/decoder/graphvit_decoder.py",
+    "src:modules/decoder/unet_decoder.py"
+  ]
+}

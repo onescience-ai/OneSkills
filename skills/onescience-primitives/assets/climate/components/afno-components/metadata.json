@@ -1,0 +1,16 @@
+{
+  "name": "afno-components",
+  "type": "component",
+  "domain": "climate",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "AFNO 频域混合算子与 style 分发。",
+  "tags": [
+    "afno-components",
+    "onescience",
+    "oneafno",
+    "src:modules/afno/oneafno.py"
+  ]
+}

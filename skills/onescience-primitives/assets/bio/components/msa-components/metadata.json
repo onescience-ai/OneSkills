@@ -1,0 +1,16 @@
+{
+  "name": "msa-components",
+  "type": "component",
+  "domain": "bio",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "多序列比对的表征、聚合与样式分发。",
+  "tags": [
+    "msa-components",
+    "onescience",
+    "onemsa",
+    "src:modules/msa/onemsa.py"
+  ]
+}

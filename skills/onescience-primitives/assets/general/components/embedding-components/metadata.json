@@ -1,0 +1,32 @@
+{
+  "name": "embedding-components",
+  "type": "component",
+  "domain": "general",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "为坐标、时间步、随机 mask 和场值构建嵌入。",
+  "tags": [
+    "embedding-components",
+    "onescience",
+    "calendar_time_encoding",
+    "fourier_pos_embedding",
+    "mattergen_property_embeddings",
+    "oneembedding",
+    "random_masking",
+    "setconv",
+    "soap",
+    "timestepembedder",
+    "wavelength_embedding",
+    "src:modules/embedding/calendar_time_encoding.py",
+    "src:modules/embedding/fourier_pos_embedding.py",
+    "src:modules/embedding/mattergen_property_embeddings.py",
+    "src:modules/embedding/oneembedding.py",
+    "src:modules/embedding/random_masking.py",
+    "src:modules/embedding/setconv.py",
+    "src:modules/embedding/soap.py",
+    "src:modules/embedding/timestepembedder.py",
+    "src:modules/embedding/wavelength_embedding.py"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "nequip",
+  "type": "model",
+  "domain": "matchem",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "NequIP 用等变消息传递构建原子图势，模型构建器、图字段与能量派生输出分层。",
+  "tags": [
+    "nequip",
+    "onescience",
+    "src:models/nequip"
+  ]
+}

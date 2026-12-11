@@ -1,0 +1,32 @@
+{
+  "name": "mattergen-layers",
+  "type": "component",
+  "domain": "matchem",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "晶体去噪器的基展开、径向嵌入和原子特征交互层。",
+  "tags": [
+    "mattergen-layers",
+    "onescience",
+    "atom_update_block",
+    "base_layers",
+    "basis_utils",
+    "efficient",
+    "embedding_block",
+    "interaction_block",
+    "radial_basis",
+    "scaling",
+    "spherical_basis",
+    "src:modules/layer/mattergen/atom_update_block.py",
+    "src:modules/layer/mattergen/base_layers.py",
+    "src:modules/layer/mattergen/basis_utils.py",
+    "src:modules/layer/mattergen/efficient.py",
+    "src:modules/layer/mattergen/embedding_block.py",
+    "src:modules/layer/mattergen/interaction_block.py",
+    "src:modules/layer/mattergen/radial_basis.py",
+    "src:modules/layer/mattergen/scaling.py",
+    "src:modules/layer/mattergen/spherical_basis.py"
+  ]
+}

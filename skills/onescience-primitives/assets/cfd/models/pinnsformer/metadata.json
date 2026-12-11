@@ -1,0 +1,15 @@
+{
+  "name": "pinnsformer",
+  "type": "model",
+  "domain": "cfd",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "提供时空坐标版 PINNsformer 和 PINNs、FLS、QRes 基线，包含一维及二维变体。",
+  "tags": [
+    "pinnsformer",
+    "onescience",
+    "src:models/pinnsformer"
+  ]
+}

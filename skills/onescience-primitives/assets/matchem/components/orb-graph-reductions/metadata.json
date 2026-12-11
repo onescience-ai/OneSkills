@@ -1,0 +1,16 @@
+{
+  "name": "orb-graph-reductions",
+  "type": "component",
+  "domain": "matchem",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "ORB 的原子图分段规约算子。",
+  "tags": [
+    "orb-graph-reductions",
+    "onescience",
+    "segment_ops",
+    "src:modules/layer/orb/segment_ops.py"
+  ]
+}

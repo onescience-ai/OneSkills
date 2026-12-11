@@ -1,0 +1,15 @@
+{
+  "name": "gencast",
+  "type": "model",
+  "domain": "climate",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "GenCast 以气象图网络做条件概率预报，使用扩散采样获得多个未来成员。",
+  "tags": [
+    "gencast",
+    "onescience",
+    "src:models/gencast"
+  ]
+}

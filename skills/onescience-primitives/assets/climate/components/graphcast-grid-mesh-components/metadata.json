@@ -1,0 +1,22 @@
+{
+  "name": "graphcast-grid-mesh-components",
+  "type": "component",
+  "domain": "climate",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "GraphCast 的球面网格、图连接、插值或权重与气象张量工具。",
+  "tags": [
+    "graphcast-grid-mesh-components",
+    "onescience",
+    "data_utils",
+    "graph_utils",
+    "icosahedral_mesh",
+    "loss",
+    "src:modules/utils/graphcast/data_utils.py",
+    "src:modules/utils/graphcast/graph_utils.py",
+    "src:modules/utils/graphcast/icosahedral_mesh.py",
+    "src:modules/utils/graphcast/loss.py"
+  ]
+}

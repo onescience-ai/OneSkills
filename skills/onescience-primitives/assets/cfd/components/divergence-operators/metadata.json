@@ -1,0 +1,24 @@
+{
+  "name": "divergence-operators",
+  "type": "component",
+  "domain": "cfd",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "使用自动微分、有限差分、有限体积或 Fourier 求散度。",
+  "tags": [
+    "divergence-operators",
+    "onescience",
+    "autograd_div",
+    "finite_difference_div",
+    "finite_volume_div",
+    "fourier_div",
+    "onedivergence",
+    "src:modules/divergence/autograd_div.py",
+    "src:modules/divergence/finite_difference_div.py",
+    "src:modules/divergence/finite_volume_div.py",
+    "src:modules/divergence/fourier_div.py",
+    "src:modules/divergence/onedivergence.py"
+  ]
+}

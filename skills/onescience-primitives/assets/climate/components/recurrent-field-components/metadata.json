@@ -1,0 +1,26 @@
+{
+  "name": "recurrent-field-components",
+  "type": "component",
+  "domain": "climate",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "卷积循环单元、时空 LSTM、轨迹 GRU 和约束循环组件。",
+  "tags": [
+    "recurrent-field-components",
+    "onescience",
+    "convlstm",
+    "mclstm",
+    "mim",
+    "onernn",
+    "spatiotemporal_lstm",
+    "trajgru",
+    "src:modules/rnn/convlstm.py",
+    "src:modules/rnn/mclstm.py",
+    "src:modules/rnn/mim.py",
+    "src:modules/rnn/onernn.py",
+    "src:modules/rnn/spatiotemporal_lstm.py",
+    "src:modules/rnn/trajgru.py"
+  ]
+}

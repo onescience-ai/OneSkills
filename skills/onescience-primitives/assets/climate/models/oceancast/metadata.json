@@ -1,0 +1,15 @@
+{
+  "name": "oceancast",
+  "type": "model",
+  "domain": "climate",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "OceanCast 在 patch 网格上进行特征建模，再把预测重排为 (B,C_out,H,W) 海洋场。",
+  "tags": [
+    "oceancast",
+    "onescience",
+    "src:models/oceancast"
+  ]
+}

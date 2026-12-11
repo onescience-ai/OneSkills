@@ -1,0 +1,16 @@
+{
+  "name": "mesh-edge-components",
+  "type": "component",
+  "domain": "cfd",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "更新图上的边特征，包含适应分布式网格的实现。",
+  "tags": [
+    "mesh-edge-components",
+    "onescience",
+    "mesh_edge_distributed_block",
+    "src:modules/edge/mesh_edge_distributed_block.py"
+  ]
+}

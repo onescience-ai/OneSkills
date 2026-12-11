@@ -1,0 +1,22 @@
+{
+  "name": "derivative-operators",
+  "type": "component",
+  "domain": "cfd",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "对物理场使用自动微分、有限差分或 Fourier 频域求导。",
+  "tags": [
+    "derivative-operators",
+    "onescience",
+    "autograd_derivative",
+    "finite_difference",
+    "fourier_derivative",
+    "onederivative",
+    "src:modules/derivative/autograd_derivative.py",
+    "src:modules/derivative/finite_difference.py",
+    "src:modules/derivative/fourier_derivative.py",
+    "src:modules/derivative/onederivative.py"
+  ]
+}

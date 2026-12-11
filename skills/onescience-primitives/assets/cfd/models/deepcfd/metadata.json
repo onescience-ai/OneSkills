@@ -1,0 +1,15 @@
+{
+  "name": "deepcfd",
+  "type": "model",
+  "domain": "cfd",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "使用卷积自编码器或 U-Net 将规则网格上的几何和条件特征映射为流场。Ex 变体提供额外的解码路径。",
+  "tags": [
+    "deepcfd",
+    "onescience",
+    "src:models/deepcfd"
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "name": "feedforward-components",
+  "type": "component",
+  "domain": "general",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "全连接、门控、超网络和分布式 MLP。",
+  "tags": [
+    "feedforward-components",
+    "onescience",
+    "GMLP",
+    "MLP",
+    "fully_connected",
+    "mesh_graph_distributed_mlp",
+    "src:modules/mlp/GMLP.py",
+    "src:modules/mlp/MLP.py",
+    "src:modules/mlp/fully_connected.py",
+    "src:modules/mlp/mesh_graph_distributed_mlp.py"
+  ]
+}

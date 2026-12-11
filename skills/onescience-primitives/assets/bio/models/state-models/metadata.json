@@ -1,0 +1,16 @@
+{
+  "name": "state-models",
+  "type": "model",
+  "domain": "bio",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "State 包公开虚拟细胞状态嵌入、表达响应预测和多种基线。",
+  "tags": [
+    "state-models",
+    "onescience",
+    "state",
+    "src:models/state"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "mattergen",
+  "type": "model",
+  "domain": "matchem",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "CrystalGenerator 编排周期晶体扩散生成，GemNetT 去噪器处理晶体结构，adapter 接入性质条件。",
+  "tags": [
+    "mattergen",
+    "onescience",
+    "src:models/mattergen"
+  ]
+}

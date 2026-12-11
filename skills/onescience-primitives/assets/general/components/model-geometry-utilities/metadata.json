@@ -1,0 +1,16 @@
+{
+  "name": "model-geometry-utilities",
+  "type": "component",
+  "domain": "general",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "模型共用的几何和张量变换辅助接口。",
+  "tags": [
+    "model-geometry-utilities",
+    "onescience",
+    "mace_irreps_tools",
+    "src:modules/func_utils/mace_irreps_tools.py"
+  ]
+}

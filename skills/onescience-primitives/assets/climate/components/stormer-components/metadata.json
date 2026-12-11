@@ -1,0 +1,28 @@
+{
+  "name": "stormer-components",
+  "type": "component",
+  "domain": "climate",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "Stormer 的变量与时间条件编码、Transformer、预测头和工具。",
+  "tags": [
+    "stormer-components",
+    "onescience",
+    "stormerattention",
+    "stormerembedding",
+    "stormertimestepembedder",
+    "stormer_utils",
+    "stormerhead",
+    "stormermlp",
+    "stormerblock",
+    "src:modules/attention/stormerattention.py",
+    "src:modules/embedding/stormerembedding.py",
+    "src:modules/embedding/stormertimestepembedder.py",
+    "src:modules/func_utils/stormer_utils.py",
+    "src:modules/head/stormerhead.py",
+    "src:modules/mlp/stormermlp.py",
+    "src:modules/transformer/stormerblock.py"
+  ]
+}

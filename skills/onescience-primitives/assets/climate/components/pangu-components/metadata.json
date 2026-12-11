@@ -1,0 +1,20 @@
+{
+  "name": "pangu-components",
+  "type": "component",
+  "domain": "climate",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "Pangu 的混合变量维和气压层网格组件以及分布式融合。",
+  "tags": [
+    "pangu-components",
+    "onescience",
+    "pangu_utils",
+    "pangudistributedfuser",
+    "pangu_layer",
+    "src:modules/func_utils/pangu_utils.py",
+    "src:modules/fuser/pangudistributedfuser.py",
+    "src:modules/layer/pangu_layer.py"
+  ]
+}

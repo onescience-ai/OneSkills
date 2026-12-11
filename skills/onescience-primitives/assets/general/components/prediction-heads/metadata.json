@@ -1,0 +1,22 @@
+{
+  "name": "prediction-heads",
+  "type": "component",
+  "domain": "general",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "将模型特征映射到场值、分布参数或任务输出。",
+  "tags": [
+    "prediction-heads",
+    "onescience",
+    "bernoulli_gamma_head",
+    "gaussian_head",
+    "maskedmsahead",
+    "unet_head",
+    "src:modules/head/bernoulli_gamma_head.py",
+    "src:modules/head/gaussian_head.py",
+    "src:modules/head/maskedmsahead.py",
+    "src:modules/head/unet_head.py"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "chai1",
+  "type": "model",
+  "domain": "bio",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "Chai-1 包装组合分子结构模型的分阶段导出组件，并用结构候选对象承载输出。",
+  "tags": [
+    "chai1",
+    "onescience",
+    "src:models/chai1"
+  ]
+}

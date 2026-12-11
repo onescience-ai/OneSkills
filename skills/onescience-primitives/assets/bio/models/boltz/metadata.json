@@ -1,0 +1,15 @@
+{
+  "name": "boltz",
+  "type": "model",
+  "domain": "bio",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "Boltz1 和 Boltz2 是分子结构模型的不同实现版本，分别组合表征主干、结构预测和质量估计。",
+  "tags": [
+    "boltz",
+    "onescience",
+    "src:models/boltz"
+  ]
+}

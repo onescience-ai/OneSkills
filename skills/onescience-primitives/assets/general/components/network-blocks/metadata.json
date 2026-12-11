@@ -1,0 +1,22 @@
+{
+  "name": "network-blocks",
+  "type": "component",
+  "domain": "general",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "常用卷积块、边界填充和空间特征处理。",
+  "tags": [
+    "network-blocks",
+    "onescience",
+    "convnext",
+    "depthwise_separable_conv",
+    "geographic_padding",
+    "partial_conv",
+    "src:modules/block/convnext.py",
+    "src:modules/block/depthwise_separable_conv.py",
+    "src:modules/block/geographic_padding.py",
+    "src:modules/block/partial_conv.py"
+  ]
+}

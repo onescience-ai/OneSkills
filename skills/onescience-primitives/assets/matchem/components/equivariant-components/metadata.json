@@ -1,0 +1,24 @@
+{
+  "name": "equivariant-components",
+  "type": "component",
+  "domain": "matchem",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "球谐或群等变操作、对称收缩与晶体约束组件。",
+  "tags": [
+    "equivariant-components",
+    "onescience",
+    "crystal_symmetry",
+    "group_conv",
+    "mace_symmetric_contraction",
+    "mace_wrapper_ops",
+    "oneequivariant",
+    "src:modules/equivariant/crystal_symmetry.py",
+    "src:modules/equivariant/group_conv.py",
+    "src:modules/equivariant/mace_symmetric_contraction.py",
+    "src:modules/equivariant/mace_wrapper_ops.py",
+    "src:modules/equivariant/oneequivariant.py"
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "name": "evolution-components",
+  "type": "component",
+  "domain": "climate",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "通过数值或神经演化模块推进状态，其中一支用于临近预报。",
+  "tags": [
+    "evolution-components",
+    "onescience",
+    "neural_ode",
+    "nowcastnet",
+    "oneevolution",
+    "src:modules/evolution/neural_ode.py",
+    "src:modules/evolution/nowcastnet.py",
+    "src:modules/evolution/oneevolution.py"
+  ]
+}

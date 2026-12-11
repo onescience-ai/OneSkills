@@ -1,0 +1,15 @@
+{
+  "name": "aurora",
+  "type": "model",
+  "domain": "climate",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "通过 Batch 接收地表、高空和静态变量，使用多层 Perceiver 编解码器与 3D Swin 主干推进天气场。",
+  "tags": [
+    "aurora",
+    "onescience",
+    "src:models/aurora"
+  ]
+}

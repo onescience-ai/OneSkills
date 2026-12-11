@@ -1,0 +1,15 @@
+{
+  "name": "geneformer",
+  "type": "model",
+  "domain": "bio",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "单细胞多任务包装使用 Geneformer 编码基因 token，再对细胞级表示接入任务头。",
+  "tags": [
+    "geneformer",
+    "onescience",
+    "src:models/geneformer"
+  ]
+}

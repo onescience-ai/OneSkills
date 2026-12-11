@@ -1,0 +1,30 @@
+{
+  "name": "graph-network-layers",
+  "type": "component",
+  "domain": "cfd",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "网格和图上的嵌入、图结构与多尺度数据操作。",
+  "tags": [
+    "graph-network-layers",
+    "onescience",
+    "bsms",
+    "distributed_graph",
+    "embedder",
+    "graph",
+    "mesh_edge_block",
+    "mesh_graph_mlp",
+    "mesh_node_block",
+    "utils",
+    "src:modules/layer/gnn_layers/bsms.py",
+    "src:modules/layer/gnn_layers/distributed_graph.py",
+    "src:modules/layer/gnn_layers/embedder.py",
+    "src:modules/layer/gnn_layers/graph.py",
+    "src:modules/layer/gnn_layers/mesh_edge_block.py",
+    "src:modules/layer/gnn_layers/mesh_graph_mlp.py",
+    "src:modules/layer/gnn_layers/mesh_node_block.py",
+    "src:modules/layer/gnn_layers/utils.py"
+  ]
+}

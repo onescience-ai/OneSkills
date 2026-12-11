@@ -1,0 +1,15 @@
+{
+  "name": "orb",
+  "type": "model",
+  "domain": "matchem",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "ORB 势函数以原子图模型做结构能量与力预测，提供预训练加载流程。",
+  "tags": [
+    "orb",
+    "onescience",
+    "src:models/orb"
+  ]
+}

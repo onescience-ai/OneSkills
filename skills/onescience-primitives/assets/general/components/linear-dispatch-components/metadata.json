@@ -1,0 +1,16 @@
+{
+  "name": "linear-dispatch-components",
+  "type": "component",
+  "domain": "general",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "线性组件的 style 分发和特定线性算子。",
+  "tags": [
+    "linear-dispatch-components",
+    "onescience",
+    "onelinear",
+    "src:modules/linear/onelinear.py"
+  ]
+}

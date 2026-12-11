@@ -1,0 +1,18 @@
+{
+  "name": "mesh-processor-components",
+  "type": "component",
+  "domain": "cfd",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "多尺度网格处理与按 style 分发。",
+  "tags": [
+    "mesh-processor-components",
+    "onescience",
+    "bistride_processor",
+    "oneprocessor",
+    "src:modules/processor/bistride_processor.py",
+    "src:modules/processor/oneprocessor.py"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "name": "gaussian-process-regression",
+  "type": "model",
+  "domain": "cfd",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "以 GPyTorch 精确高斯过程做标量回归，GPPLUS 扩展分类变量嵌入和可配置均值。",
+  "tags": [
+    "gaussian-process-regression",
+    "onescience",
+    "GPs",
+    "src:models/GPs"
+  ]
+}

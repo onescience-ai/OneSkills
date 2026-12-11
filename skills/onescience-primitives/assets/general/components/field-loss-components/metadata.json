@@ -1,0 +1,32 @@
+{
+  "name": "field-loss-components",
+  "type": "component",
+  "domain": "general",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "连续场训练中的概率评分、频带和空间邻域损失。",
+  "tags": [
+    "field-loss-components",
+    "onescience",
+    "bandpass_reconstruction",
+    "bernoulli_gamma_loss",
+    "crps",
+    "energy_score",
+    "focal_frequency_loss",
+    "fractions_skill_loss",
+    "hydrological",
+    "stateloss",
+    "variogram_score",
+    "src:modules/loss/bandpass_reconstruction.py",
+    "src:modules/loss/bernoulli_gamma_loss.py",
+    "src:modules/loss/crps.py",
+    "src:modules/loss/energy_score.py",
+    "src:modules/loss/focal_frequency_loss.py",
+    "src:modules/loss/fractions_skill_loss.py",
+    "src:modules/loss/hydrological.py",
+    "src:modules/loss/stateloss.py",
+    "src:modules/loss/variogram_score.py"
+  ]
+}

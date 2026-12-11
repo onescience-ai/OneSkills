@@ -1,0 +1,16 @@
+{
+  "name": "weather-fuser-components",
+  "type": "component",
+  "domain": "climate",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "融合多变量或多层气象场，包含分布式气象融合实现。",
+  "tags": [
+    "weather-fuser-components",
+    "onescience",
+    "onefuser",
+    "src:modules/fuser/onefuser.py"
+  ]
+}

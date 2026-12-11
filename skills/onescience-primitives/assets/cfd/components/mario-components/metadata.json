@@ -1,0 +1,26 @@
+{
+  "name": "mario-components",
+  "type": "component",
+  "domain": "cfd",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "MARIO 的几何编码器、Fourier 位置特征、超网络、神经场和解码器。",
+  "tags": [
+    "mario-components",
+    "onescience",
+    "mario_decoder",
+    "mario_fourier_embedding",
+    "mario_encoder",
+    "mario_neural_field",
+    "mario_loss",
+    "mario_hypernetwork",
+    "src:modules/decoder/mario_decoder.py",
+    "src:modules/embedding/mario_fourier_embedding.py",
+    "src:modules/encoder/mario_encoder.py",
+    "src:modules/layer/mario_neural_field.py",
+    "src:modules/loss/mario_loss.py",
+    "src:modules/mlp/mario_hypernetwork.py"
+  ]
+}

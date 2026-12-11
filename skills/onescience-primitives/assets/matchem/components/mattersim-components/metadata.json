@@ -1,0 +1,26 @@
+{
+  "name": "mattersim-components",
+  "type": "component",
+  "domain": "matchem",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "MatterSim 使用图嵌入、径向与角向层、图交互以及效应缩放。",
+  "tags": [
+    "mattersim-components",
+    "onescience",
+    "mattersim_block",
+    "mattersim_embedding",
+    "mattersim_jit",
+    "mattersim_regressor",
+    "mattersim_scaling",
+    "mattersim_layer",
+    "src:modules/block/mattersim_block.py",
+    "src:modules/embedding/mattersim_embedding.py",
+    "src:modules/func_utils/mattersim_jit.py",
+    "src:modules/func_utils/mattersim_regressor.py",
+    "src:modules/func_utils/mattersim_scaling.py",
+    "src:modules/layer/mattersim_layer.py"
+  ]
+}

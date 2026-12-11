@@ -1,0 +1,22 @@
+{
+  "name": "nanoweathergpt-components",
+  "type": "component",
+  "domain": "climate",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "NanoWeatherGPT 的注意力、MLP、Transformer 块和气象辅助接口。",
+  "tags": [
+    "nanoweathergpt-components",
+    "onescience",
+    "nanoweathergptattention",
+    "nanoweathergpt_utils",
+    "nanoweathergptmlp",
+    "nanoweathergptblock",
+    "src:modules/attention/nanoweathergptattention.py",
+    "src:modules/func_utils/nanoweathergpt_utils.py",
+    "src:modules/mlp/nanoweathergptmlp.py",
+    "src:modules/transformer/nanoweathergptblock.py"
+  ]
+}

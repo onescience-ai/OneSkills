@@ -1,0 +1,22 @@
+{
+  "name": "nowcast-discriminator-layers",
+  "type": "component",
+  "domain": "climate",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "临近预报的空间判别和谱归一化层。",
+  "tags": [
+    "nowcast-discriminator-layers",
+    "onescience",
+    "DBlock2",
+    "SpaDiscriminator",
+    "spectralNormalization",
+    "utils",
+    "src:modules/layer/discrimination/DBlock2.py",
+    "src:modules/layer/discrimination/SpaDiscriminator.py",
+    "src:modules/layer/discrimination/spectralNormalization.py",
+    "src:modules/layer/discrimination/utils.py"
+  ]
+}

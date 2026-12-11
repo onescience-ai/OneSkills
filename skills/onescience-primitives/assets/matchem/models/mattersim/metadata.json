@@ -1,0 +1,15 @@
+{
+  "name": "mattersim",
+  "type": "model",
+  "domain": "matchem",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "MatterSim 用 M3Gnet 从周期原子图预测势能相关量，并提供势函数封装。",
+  "tags": [
+    "mattersim",
+    "onescience",
+    "src:models/mattersim"
+  ]
+}

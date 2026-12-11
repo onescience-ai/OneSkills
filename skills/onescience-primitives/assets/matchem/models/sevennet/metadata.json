@@ -1,0 +1,15 @@
+{
+  "name": "sevennet",
+  "type": "model",
+  "domain": "matchem",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "SevenNet 用 E(3) 等变原子图网络预测势能，并提供模型构建和 checkpoint 配置入口。",
+  "tags": [
+    "sevennet",
+    "onescience",
+    "src:models/sevennet"
+  ]
+}

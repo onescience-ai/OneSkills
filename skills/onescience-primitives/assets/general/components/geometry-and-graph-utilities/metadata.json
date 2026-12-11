@@ -1,0 +1,20 @@
+{
+  "name": "geometry-and-graph-utilities",
+  "type": "component",
+  "domain": "general",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "网格、图、谱与波形辅助工具。",
+  "tags": [
+    "geometry-and-graph-utilities",
+    "onescience",
+    "distributed_graph",
+    "graph",
+    "wavelet_utils",
+    "src:modules/utils/distributed_graph.py",
+    "src:modules/utils/graph.py",
+    "src:modules/utils/wavelet_utils.py"
+  ]
+}

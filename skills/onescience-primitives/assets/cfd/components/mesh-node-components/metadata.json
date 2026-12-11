@@ -1,0 +1,16 @@
+{
+  "name": "mesh-node-components",
+  "type": "component",
+  "domain": "cfd",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "图节点的消息聚合及分布式更新。",
+  "tags": [
+    "mesh-node-components",
+    "onescience",
+    "mesh_node_distributed_block",
+    "src:modules/node/mesh_node_distributed_block.py"
+  ]
+}

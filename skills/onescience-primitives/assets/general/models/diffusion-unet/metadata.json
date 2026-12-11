@@ -1,0 +1,16 @@
+{
+  "name": "diffusion-unet",
+  "type": "model",
+  "domain": "general",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "提供 Song、Dhariwal U-Net 和 VP、VE、iDDPM、EDM 等扩散预条件包装，支持条件或超分辨率变体。",
+  "tags": [
+    "diffusion-unet",
+    "onescience",
+    "diffusion",
+    "src:models/diffusion"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "srrn",
+  "type": "model",
+  "domain": "cfd",
+  "version": "source-44d7f1e7876f",
+  "visibility": "public",
+  "created_at": "2026-12-10",
+  "updated_at": "2026-12-10",
+  "description": "SRResNet 以 3D 卷积、残差块和体素重排对低分辨率体场做空间超分辨率。",
+  "tags": [
+    "srrn",
+    "onescience",
+    "src:models/srrn"
+  ]
+}
