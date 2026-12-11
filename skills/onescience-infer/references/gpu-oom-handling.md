@@ -124,7 +124,7 @@ max_parallel_seeds = len(feasible_gpus)
 
 # 步骤 5：决策
 if max_parallel_seeds == 0:
-    → 所有卡都不够单任务最低需求 → 阻断，blocking_reason=gpu_oom_all_gpus_insufficient
+    → 所有卡都不够单任务最低需求 → 回执记录 gpu_oom_all_gpus_insufficient
 elif max_parallel_seeds == 1:
     → 仅 1 张卡可行 → 单卡执行，num_seeds=1
 else:
@@ -138,7 +138,7 @@ else:
 |------|------|-----------|---------|
 | 单卡满足 | 单卡执行 | 用户指定或默认 1 | `CUDA_VISIBLE_DEVICES=0` |
 | 单卡不满足，N 张卡满足 | 多卡多 seed | N（使用全部可行 GPU） | 每卡 1 seed，`CUDA_VISIBLE_DEVICES=i` |
-| 所有卡都不满足最低需求 | 阻断 | — | `blocking_reason=gpu_oom_all_gpus_insufficient` |
+| 所有卡都不满足最低需求 | 本地自动选站按 Runtime 预检回退 | — | `blocking_reason=gpu_oom_all_gpus_insufficient` |
 
 **关于 seed 数量上限**：
 - 多 seed 并行通过 `CUDA_VISIBLE_DEVICES` 隔离，每个进程完全独立，**不存在技术上的并发上限**
@@ -168,7 +168,7 @@ else:
 
 ## 3. 自动参数降级策略
 
-当 OOM 发生或预执行估算为高风险时，按以下优先级自动降级参数：
+当 OOM 发生或预执行估算为高风险时，先使用保持输出契约的分批、分段物化或已验证的并行方式。下表是候选缓解方式。涉及精度、模型迭代、有效上下文或输出语义的变化时，按任务契约和用户授权决定是否采用。
 
 ### 3.1 AlphaFold 3 类蛋白质结构预测
 
@@ -210,21 +210,7 @@ else:
 
 ### 4.2 GPU 显存清理
 
-每次重试前执行：
-
-```bash
-# 1. 杀除残余 Python 进程
-pkill -f python 2>/dev/null; sleep 2
-
-# 2. 清理 JAX/XLA 编译缓存（JAX 特有）
-rm -rf /tmp/jax_cache_* ~/.jax_cache 2>/dev/null
-
-# 3. 清理 PyTorch CUDA 缓存
-python -c "import torch; torch.cuda.empty_cache(); torch.cuda.reset_peak_memory_stats()" 2>/dev/null
-
-# 4. 检查 GPU 状态
-nvidia-smi --query-gpu=index,memory.used,memory.free --format=csv,noheader
-```
+先通过 runtime 确认本次尝试已退出。进程内重试时释放本批次张量引用，再按当前框架清理本进程缓存。需要终止挂起的尝试时，仅操作已核实属于本任务的进程或作业。用目标后端支持的设备查询核对剩余显存。
 
 ### 4.3 重试证据记录
 

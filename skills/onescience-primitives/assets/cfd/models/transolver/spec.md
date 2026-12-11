@@ -98,5 +98,13 @@ Transolver 的架构定位是 `物理切片 Transformer`。它在 CFD_Benchmark 
 
 # code_references
 
+独立目录还包含 Transolver2D、Transolver3D 及各自的 plus 变体。构造时匹配二维或三维点特征布局，并使用同一变体的类和权重。
+
+- `Transolver2D(self, space_dim=1, n_layers=5, n_hidden=256, dropout=0, n_head=8, act='gelu', mlp_ratio=1, fun_dim=1, out_dim=1, slice_num=32, ref=8, unified_pos=False)`，`Transolver2D.forward(self, data)`（`src/onescience/models/transolver/Transolver2D.py:9`）
+- `Transolver2D_plus(self, space_dim=1, n_layers=5, n_hidden=256, dropout=0, n_head=8, act='gelu', mlp_ratio=1, fun_dim=1, out_dim=1, slice_num=32, ref=8, unified_pos=False)`，`Transolver2D_plus.forward(self, data)`（`src/onescience/models/transolver/Transolver2D_plus.py:10`）
+- `Transolver3D(self, space_dim=1, n_layers=5, n_hidden=256, dropout=0, n_head=8, act='gelu', mlp_ratio=1, fun_dim=1, out_dim=1, slice_num=32, ref=8, unified_pos=False)`，`Transolver3D.forward(self, data)`（`src/onescience/models/transolver/Transolver3D.py:9`）
+- `Transolver3D_plus(self, space_dim=1, n_layers=5, n_hidden=256, dropout=0, n_head=8, act='gelu', mlp_ratio=1, fun_dim=1, out_dim=1, slice_num=32, ref=8, unified_pos=False)`，`Transolver3D_plus.forward(self, data)`（`src/onescience/models/transolver/Transolver3D_plus.py:9`）
+
+
 - `{onescience_path}/onescience/src/onescience/models/cfd_benchmark/Transolver.py`
 - `{onescience_path}/onescience/examples/cfd/CFD_Benchmark/exp/exp_airfoil.py`

@@ -39,6 +39,8 @@
 
 ## runtime_environment
 
+运行本原语时，默认必须执行 `module load sghpc-mpi-gcc/26.3` 和 `module load sghpcdas/25.6` 加载 MPI 和 DTK 运行环境。
+
 默认执行 `module use /work2/share/sghpc_sdk/modulefiles/`、`module load sghpc-mpi/26.10-gcc`，再执行 `source "$PACKAGE_DIR/env.sh"`。找不到模块时先检查 `module avail`，核对现场可用模块后用 `--modulepath`、`--mpi-module` 明确传入替代值。可向维护方核对站点模块选择，但不要直接加载包外的历史构建脚本：这类脚本可能含代理凭据、模块重置和命令跟踪。Slurm 作业重新加载相同模块，使用传入的包绝对路径和 Python 解释器，不依赖登录 shell 中 Conda 激活状态。
 
 # cluster_execution

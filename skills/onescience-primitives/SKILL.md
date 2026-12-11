@@ -1,6 +1,6 @@
 ---
 name: onescience-primitives
-description: OneScience 原语资源召回技能。根据自然语言需求检索相关原语资源及 Task-Centric 科研知识；本地知识缺失时按模型或数据集意图检索魔搭 OneScience 仓库 README，剩余缺口继续在线查证；包含明确要求的训练监控接入、曲线查看和采集诊断知识；不做科研规划与代码实现。
+description: OneScience 原语资源召回技能。检索模型、组件、数据管线、应用、可视化、工作流、契约和 Task-Centric 科研知识；按需返回训练主题、指定模型训练或调优正文，以及明确请求的训练监控接入、曲线查看和采集诊断知识；本地知识缺失时按模型或数据集意图检索魔搭 OneScience 仓库 README，剩余缺口继续在线查证；不做科研规划、代码实现或训练执行。
 type: resource
 capabilities:
   owns:
@@ -9,6 +9,7 @@ capabilities:
     - 快速过滤
     - 语义匹配
     - 知识召回
+    - 通用、领域和单模型训练知识召回
   not_owns:
     - 科研规划
     - 代码实现
@@ -20,6 +21,7 @@ capabilities:
   prereq: []
   intent_aspects:
     - resource_retrieval
+    - training_knowledge
   operation_types:
     - retrieve
   artifact_types:
@@ -57,7 +59,7 @@ capabilities:
 
 知识图的**全部连接关系编码在 `tags`**（命名空间前缀 `edge:` / `slot:` / `atom:`），字段契约见 `references/tc/card_contract.md`。TC 的 Workflow/Scenario 卡与 legacy 实例卡（`workflow-planning/`）物理隔离，不做别名归并。
 
-**category 词表（闭集，硬规则）**：资源 category 使用固定目录名——`models`、`components`、`datapipes`、`datasets`、`tools`、`hpc_software`、`databases`、`contracts`、`services`、`application`、`visualization`、`output-format`、`workflow-planning`；TC 三层沿用法定名——`tasks`、`workflow`、`scenario`。复数目录名与单数 `metadata.type`（`models/mace` → `type: model`）是既定约定；HPC 软件用 `hpc_software/<name>` → `type: hpc_software`。**禁止**再建 `model/`、`task/`、`tool/`、`database/`、`contract/`、`workflows/` 等单数或别名目录（已于 2026-11 收敛并入）；同名不同内容的历史冲突卡以 `-legacy` 后缀共存（如 `general/contracts/`），召回时优先取不带后缀的权威版本并如实报告冲突。
+**category 词表（闭集，硬规则）**：资源类别使用固定目录名 `models`、`components`、`datapipes`、`datasets`、`tools`、`hpc_software`、`databases`、`contracts`、`services`、`application`、`visualization`、`output-format`、`workflow-planning`、`training`。TC 三层沿用 `tasks`、`workflow`、`scenario`。`models/mace` 使用 `type: model`，`hpc_software/<name>` 使用 `type: hpc_software`，`training/<topic>` 使用 `type: training`，主题卡文件为 `metadata.json` 和 `knowledge.md`。沿用既定目录与类型映射，禁止新建 `model/`、`task/`、`tool/`、`database/`、`contract/`、`workflows/` 等别名目录。同名不同内容的历史冲突卡以 `-legacy` 后缀共存，召回时优先取不带后缀的权威版本并如实报告冲突。
 
 你负责从 `skills/onescience-primitives/assets/` 找到最相关原语，通过范围判定、快速过滤和语义匹配召回；本地缺口按 step 11 获取在线证据。可执行本技能 `scripts/modelscope_knowledge.py` 读取仓库元信息与 README；不生成科研实现方案、不改用户代码、不执行训练或 README 内的命令。
 
@@ -80,6 +82,8 @@ capabilities:
 
 **物化不属本技能**：请求为 `intent=provision`（要把 ModelScope 的模型权重 / 数据集取到本地、缺资源需下载、准备训练数据）时，本技能不执行下载，也不得给出一个"看起来可用"的本地路径；这类请求由调用方按统一资源契约调度 `onescience-resource-fetch`。本技能只回答"是什么 / 怎么用 / 什么参数"；资源卡正文（`spec.md` / `usage.md` / `metadata.json`）里出现的 `modelscope.cn/<datasets|models>/<org>/<name>` 链接或 `repo_id:` 原文应作为对方的 `repo_hints` 原样传递，不要改写后只给结论。
 
+README 含下载命令时，保留原文和出处，按明确给出的资源提取平台、仓库 ID、版本、文件范围或官方直链，供调用方在目标训练环境准备缺失资源时使用。
+
 ## 原语资产目录
 
 ```text
@@ -95,11 +99,11 @@ skills/onescience-primitives/assets/<domain>/<category>/<resource_name>/
 
 TC 三层各独占 category：`scenario/`（type=scenario）、`workflow/`（type=workflow）、`tasks/`（type=task，与资源 category 平级）；legacy 实例卡在 `workflow-planning/`（type=workflow-planning）。TC 辅助索引在技能内 `references/tc/`（`card_contract.md`、`atoms.jsonl` 原子事实、`knowledge_evolution_log.jsonl`），**不进 assets 域树**。
 
-> **知识区只读**：技能树（`skills/**`）是只读知识区，运行期一律不得写入。缺口/门禁记录 `.onescience/gaps.jsonl` 落工作区状态目录（与 `.onescience/task_state.json` 同约定，已在 `.gitignore` 内），理由见 step 10。
+> **知识区只读**：技能树（`skills/**`）是只读知识区。运行期检索回执写入任务产物目录。
 
 > **卡片双形态**：(A) 四文件形态（metadata + spec + usage + workflow_planning）；(B) 单文档形态（`metadata.json` + `knowledge.md`）。目录仅有后者时，`knowledge.md` 即完整正文，必须读取。
 
-顶层 domain 以仓库现状为准，当前包括：`bio`、`cfd`、`climate`、`matchem`、`general`。每个 domain 下的 category 目录不完全相同，按**实际存在的目录**检索；合法 category 见上文闭集词表（当前实际使用：`scenario`、`workflow`、`tasks`、`workflow-planning`、`components`、`models`、`datasets`、`datapipes`、`tools`、`hpc_software`、`databases`、`contracts`、`application`、`visualization`、`output-format`）。
+顶层 domain 以仓库现状为准，当前包括 `bio`、`cfd`、`climate`、`matchem`、`general`。合法 category 见上文闭集词表，检索时以各 domain 下实际存在的目录为准。
 
 ## Task-Centric 知识检索路径
 
@@ -146,30 +150,23 @@ TC 三层各独占 category：`scenario/`（type=scenario）、`workflow/`（typ
    - **none**：无 Task 命中
 
 9b. **跨路径实质命中判定（决定 `knowledge_gap`——在线兜底触发的唯一依据，必做、不可跳过）**：`retrieval_level` 只在 task_centric 路径产生；走 traditional_resource 路径、或 TC 无卡回退 legacy 平铺卡时，也必须再判定一次 `knowledge_gap`：
-   - **领域实质命中（`knowledge_gap=false`，本地可答）**：命中与 `user_request` 目标 domain + 具体研究对象/属性/方法**直接相关**的可执行 Task 卡或领域专属资源卡（model/tool/dataset/datapipe/component/database/contract/scenario/workflow 等），足以支撑对该具体科学问题的准确回答。`full` 与 `partial` 均属实质命中。
+   - **本地完整覆盖（`knowledge_gap=false`）**：证据与请求的领域和研究对象直接相关，且能回答每个知识项。`retrieval_level` 描述资源链的完整度，知识覆盖仍逐项判断。
    - **没查到领域知识（`knowledge_gap=true`，触发在线兜底）**，任一即是：a. TC 路径 `retrieval_level ∈ {none, task_only}`；b. traditional 路径 `matched_resources` 为空；c. 命中**仅**由泛化规划/流程卡构成（全部是 `workflow_planning_primitive` 或 `legacy_instance: true` 的通用「文献综述/通用分析/通用建模流程/通用四步筛选」类卡），无任何领域专属资源或 Task；d. 命中资源 domain 与请求 domain 不一致且无该 domain 实质资源。
    - **铁律**：泛化 `workflow-planning` 卡只描述「怎么做研究」的通用流程，**不构成对具体科学问题的领域知识回答**。仅命中此类卡一律 `knowledge_gap=true`，不得当成「有资源可用」继续往下走。
+   - **训练知识请求**：按下文范围核对主题、模型与版本。适用的 `general` 训练主题可回答通用请求，但不替代领域或模型专属知识。显式请求正文时，只有摘要、推理说明或版本不符仍是缺口；若已满足一部分，保留该部分并对未满足项应用步骤 10–11。
 
-10. **缺口记录**：`retrieval_level != full` **或** `knowledge_gap=true` 时，向工作区状态目录 `.onescience/gaps.jsonl`（相对当前工作区根，**不是** `skills/` 内任何路径）**追加**一行 JSON：`{ts, domain, task, retrieval_level, knowledge_gap, request_slots{}, missing_resources[], dangling_edges[], suggested_fill, domain_match_summary{exact, adjacent, cross_domain}, gate_hit, gate_layer}`。只追加、不删改历史。
-    - **本轮身份与门禁交接**：首次记录即携带 `session_id/retrieval_id`；OpenCode 使用技能工具输出附带的宿主 ID。用户限定 `test/` 时首次用宿主 write 写 `test/.onescience/gaps.jsonl`，绑定同一任务根目录。缺口为 true 时登记 `knowledge_requests[{id,kind,entity,question}]`、`remaining_gaps`（未覆盖 ID）、`repository_receipts/online_receipts/coverage`；后续追加完整快照。字段、命令及降级条件统一见 [在线兜底门禁协议](references/knowledge_fallback_protocol.md)。
-    - **禁止写进技能树内路径**（`skills/**` 只读；运行期写入会污染知识库、破坏「同一知识库多次运行结果可比」）。`.onescience/` 不存在时先创建（不得为写入修改技能树内任何文件）。
-    - `domain_match_summary`：兜底完成后按 step 11 标签统计三档数量；未触发时三档填 0。
-    - `gate_hit` ∈ {`domain_mismatch`, `bare_number_reject`, `result_identity_lock`, `validation_rollback`, `complete_downgrade`, null}：本技能只在 A 层命中时填 `domain_mismatch`（cross_domain 文献被当参数来源、或文献兜底后 exact=0）；B/C/D 层由 orchestrator 各自追加（同一 gaps.jsonl 四层共用，便于 A/B 归因）。`gate_layer` ∈ {`A_knowledge`, `B_planning`, `C_execution`, `D_acceptance`}。
+10. **执行检索**：完成 `assets` 检索后立即按 [知识检索与交接](references/knowledge_fallback_protocol.md) 运行 `modelscope_knowledge.py recall`。完全覆盖时传 `knowledge_gap=false`。只命中部分所需知识时，登记所有未覆盖项；`recall` 会逐项自动执行魔搭 OneScience 搜索和候选 README 获取，包含纯科学缺口。
 
-11. **在线兜底检索（`knowledge_gap=true` 时强制触发——涵盖 none / task_only / 空召回 / 仅命中泛化卡 / domain 不符五种情形）**：这是两条召回路径共同的集中入口。
-    - **先判断缺失知识的意图**：模型架构、输入输出、训练/推理/使用说明 → `model`；数据格式、字段、样本、划分、许可、加载说明 → `dataset`；两者都缺分别检索。训练/优化具名模型即使上层 `intent=task`，也必须先补其模型使用知识；不能因请求含「训练」就只查数据集。其他科学知识直接走后续在线查证。
-    - **模型/数据集优先魔搭**：先读 `references/modelscope_fallback.md`，使用实际技能目录中的 `scripts/modelscope_knowledge.py`，限制 `OneScience` 命名空间，先搜索并语义审核候选，再获取完整 README。模型相关数据集只沿正文明确链接/仓库 ID 提取，不能猜测同名仓库。`intent=provision` 的权重/数据下载仍交 `onescience-resource-fetch`。
-    - **核对问题覆盖情况**：读取 README 正文，按本次需求填 `fallback_resolution=resolved|partial|unresolved` 与 `remaining_gaps[]`；有仓库/非空 README 不自动等于 resolved。魔搭证据放 `online_evidence.repository_docs[]`，保留来源、正文和工具回执，不伪装成本地资源卡或论文证据。`knowledge_gap` 仍记录本地缺失，不因联网命中改成 false。
-    - **只补剩余缺口**：魔搭正文已完整覆盖请求则返回，不再调用文献兜底；否则把已取得文档与具体 `remaining_gaps` 交 `onescience-online-knowledge`，其他意图直接调用它。未命中/README 缺失/接口失败均如实记录并继续此通道。`online_fallback` 记录 `modelscope|modelscope_then_online_knowledge|online_knowledge`。后续在线查证的文献通道走 lit_search，结构/参数通道按领域选权威源（材料→COD、生化→PDB/UniProt、气候→ERA5 等），保留现有证据纪律。硬约束：
-    - **通道准入与执行验收分离**：模型/数据集缺口在调用 online-knowledge/live-literature 或直接执行在线脚本前，必须存在本轮、对应实体与 repo_type 的魔搭 README 或有效未命中/失败尝试回执。有候选的 search found 不算完成。`modelscope` 仅可保持或推进为 `modelscope_then_online_knowledge`；纯 science 缺口独立走 `online_knowledge`。加载在线技能不代表实际检索；执行放行需本轮工具回执、内容 hash 与逐项覆盖摘录，或真实尝试后的明确降级。详见上述共同门禁协议。
+11. **审核覆盖与在线兜底**：读取本轮魔搭回执及正文，逐项记录可支撑回答的证据。若前两层已完整覆盖，直接 `finish`。若仍有缺口，调起 `onescience-online-knowledge` 并执行原语脚本的 `continue`，只检索尚未覆盖的项。零命中、README 缺失和网络失败使用实际回执推进。按问题选择检索通道，权重和数据下载仍交 `onescience-resource-fetch`。依据在线结果复核覆盖后执行 `finish`，将证据和剩余缺口交调用方。
+
     ① 答案顶部显式标注「⚠ 本地知识缺口（knowledge_gap=true, retrieval_level=<值>），以下为在线仓库文档/查证兜底结果」，按实际来源选择措辞；
     ② 全程遵守在线兜底纪律铁律（原 live-literature 与 online-knowledge 同源）（只引池内论文、数值/极性有出处、abstract-only 降权标注、失败通道显式报告）；
-    ③ 按 step 10 **追加**本轮完整状态快照，保留 `session_id/retrieval_id/knowledge_requests`，更新 `fallback_resolution/remaining_gaps/repository_receipts/online_receipts/coverage`；保留 `knowledge_gap=true`。回执包括搜索、README 和预期失败的真实尝试，均与本轮 ID 一致；`suggested_fill` 注明实际通道。用宿主文件工具更新状态，不用 shell 拼接重定向；
+    ③ 在本次调用的上下文中更新覆盖项、剩余项和回执引用，保留原有会话、检索和知识项 ID。保存工具生成的搜索、README 和在线查证回执。
     ④ 兜底答案是**补充而非替代**——仍有本地 Task/资源命中时须一并列出本地凭证；
     ⑤ **严禁编造**：不得用泛化剧本假装完成、不得返回「模拟检索结果/模拟数据/默认参数/历史案例」充数；联网通道不可用（离线）时**不得报错、不得中断整个任务**：如实标注「本地知识缺口 + 当前离线，在线兜底不可用」，把缺口作为已知限制交回上层继续任务其余部分（离线不构成 blocked）；
     ⑥ **单一集中通道 + 证据并回召回结果**：本 step 是在线兜底**唯一集中执行点**；仓库文档、引文和接地事实均并入 `online_evidence`。orchestrator 按 `fallback_resolution` 与 `remaining_gaps` 判断是否需补查：resolved 且无剩余缺口时不得重复检索；partial/unresolved 只补缺失部分，不能仅凭 online_evidence 非空就认为完成；
     ⑦ **召回阶段证据边界（严禁自造）**：召回结果不得填入任何未经「用户提供/本地卡/仓库 README 出处/在线引文[n]」支持的参数、阈值、数据集或研究对象；无法支持者只能标 `proposed_candidate(待确认)` 或留空。README 的使用规格可引用仓库文档；其中声称的效果不等于本轮训练或实验证实；
-    ⑧ **domain_match 标签与跨域降级（A 层门禁）**：`online_evidence.citations[]` 每条必须带 `domain_match ∈ {exact, adjacent, cross_domain}`——`exact`=研究对象与本任务目标域及具体对象直接一致；`adjacent`=同域不同子场景；`cross_domain`=不同应用领域。**cross_domain 只能作方法学参考，不得作本次参数/阈值/几何/工况来源**；违反则该参数降级 `proposed_candidate(待确认)` 并追加 gaps.jsonl `gate_hit=domain_mismatch, gate_layer=A_knowledge`。实际走文献通道且文献池内 `exact`=0 时，必须触发第二轮场景锚词精炼检索（锚词=目标域+具体研究对象）；仍为 0 则在 `online_evidence` 顶部标注「在线兜底形式成功、实质未命中目标域（exact=0）」，相关科学结论保持 BLOCKED/诚实 PARTIAL，不得用 adjacent/cross_domain 硬凑。`knowledge_gap=false` 不触发兜底，仅在缺口处按 step 10 记录。
+    ⑧ **domain_match 标签与跨域降级（A 层门禁）**：`online_evidence.citations[]` 每条必须带 `domain_match ∈ {exact, adjacent, cross_domain}`——`exact`=研究对象与本任务目标域及具体对象直接一致；`adjacent`=同域不同子场景；`cross_domain`=不同应用领域。**cross_domain 只能作方法学参考，不得作本次参数/阈值/几何/工况来源**；违反则该参数降级 `proposed_candidate(待确认)` 并在检索结果中标注 `domain_match=cross_domain`。实际走文献通道且文献池内 `exact`=0 时，必须触发第二轮场景锚词精炼检索（锚词=目标域+具体研究对象）；仍为 0 则在 `online_evidence` 顶部标注「在线兜底形式成功、实质未命中目标域（exact=0）」，相关科学结论保持 BLOCKED/诚实 PARTIAL，不得用 adjacent/cross_domain 硬凑。`knowledge_gap=false` 不触发兜底，仅在缺口处按 step 10 记录。
     ⑨ **引用溯源可机判（交付前必跑）**：终稿里每个具体标识符（DOI / COD 号 / arXiv 号 / PDB / UniProt）必须满足二者之一——**逐字见于本轮工具产出证据**（`lit_result.json` / `structure_result.json` / `param_result.json` / `readme_result.json` / 回验通过的 CIF），或在**同一行**如实标注为「模型先验·未经在线核实」。仓库文档回执可通过 `--extra-workdir <魔搭证据目录>` 纳入校验，文献域匹配/全文门禁仅用于实际调用的文献通道，不因仅有仓库文档而触发 exact=0 文献补查。交付前执行
     `python3 skills/onescience-online-knowledge/scripts/check_provenance.py --answer <终稿.md> --workdir <在线产物目录>`，**退出码 2（存在 violation）时必须先修正再交付**（把无回执标识符改成先验标注，或补一轮针对性检索取回真实回执）。注意：你自己写的 `online_knowledge.json` **不构成出处**（循环论证），该脚本默认已将其排除。
 
@@ -180,7 +177,7 @@ TC 三层各独占 category：`scenario/`（type=scenario）、`workflow/`（typ
 ### Task 检索与传统资源检索的桥接
 
 - Task 卡 `edge:resource:<category>/<name>` 指向的就是传统原语目录，解析成功后按传统路径 Read 其 `metadata.json` + 正文。
-- **悬空边**视为资源缺失：不得编造资源能力，计入 `partial` 降级并写 `gaps.jsonl`。
+- **悬空边**视为资源缺失：不得编造资源能力，计入 `partial` 并在检索结果中报告。
 - **反向边**：资源卡可用 `edge:task:<name>` 声明被哪些 Task 引用，便于从资源侧回查。
 - TC 卡与传统资源卡**共用同一检索基础设施**（catalog_search 优先 + 文件系统降级），无需第二套索引。
 
@@ -195,7 +192,17 @@ TC 三层各独占 category：`scenario/`（type=scenario）、`workflow/`（typ
 >
 > **【路径规范】** 文中 `assets/` 或 `skills/onescience-primitives/assets/` 均指实际加载的本技能目录下的 `assets/`；三层嵌套 `<domain>/<category>/<primitive_name>/`。用技能加载返回的位置拼接完整路径，不能将安装路径当作工作区相对路径。跨类别 Glob 使用 `**` 递归，已确定 category 时可在该 category 内精确匹配。
 >
-> **【命名直查优先】** 执行常规管道（步骤 0-6）前先检查是否满足命名直查条件。
+> **【分流顺序】** 先识别训练知识请求；未触发时，执行常规管道（步骤 0-6）前先检查是否满足命名直查条件。
+
+### 训练知识召回
+
+仅对 `intent: resource` 的训练相关选型、数据、训练、实验、评估或调优知识请求启用。用 `user_request`、`filters` 和 `content_request` 确定领域、主题、模型与版本，以及所需训练模式、原生入口、输入规模和后端；未给定领域时沿用领域判定。普通模型规格、独立工具或数据集接口、纯推理、监控接入和实际执行不走此分支。
+
+1. **锁定范围**：通用方法查 `assets/general/training/`；领域共用规则查 `assets/<domain>/training/`，按主题名、`description`、`train:topic:*` 选卡。指定模型的训练或调优正文只在原有 `assets/<domain>/models/` 按模型名直查，不要求训练标签。领域不明且无法唯一定位时报告歧义；确需通用知识时单独查 `general`，不放宽已确定的领域。
+2. **定位与回退**：优先 `catalog_search`（`kind=primitive`，`domain` 传已定领域，`q` 用主题或模型名），核对类别和原语身份，再用 `catalog_resolve` 取所需正文。工具不可用、无范围内匹配、正文缺失或版本不适用时，从实际加载的技能目录在同一范围内回退，不跨类别或跨领域找替代正文。
+3. **按需返回**：必须先读 [资产细则](references/asset_materialization.md)。主题卡先读 `knowledge.md`；通用与领域卡定位相关知识点和策略，仅在需要公式、接口、实现或实验细节时跟随该策略指向的 `references/` 正文链接。指定模型按所请求的训练或调优正文分别读取；需要专项细节时，只跟随所选模型正文相关 H3 明确指向的模型内 `references/` Markdown，已有结构和数据处理资料不重复蒸馏。用 `matched_resources[*].content` 返回适用正文、版本、模式和证据。所需专项或模型正文仅部分可得时，保留可用部分，返回 `status: partial`、`retrieval_level: partial`、`knowledge_gap: true` 并记录缺项；无所需正文时不以占位、元数据、推理说明或通用卡冒充命中。沿用步骤 9–11 和现有缺口机制；若另请求模型规格或使用内容，照常解析组件依赖。不改 Task-Centric 路径。
+
+非训练请求的常规资源召回不把 `training` 类卡纳入候选；该约束同时适用于 catalog 结果和本地枚举。只剩被排除的 catalog 候选时按无匹配处理。
 
 ### 命名直查模式
 
@@ -231,7 +238,7 @@ TC 三层各独占 category：`scenario/`（type=scenario）、`workflow/`（typ
 9. **填充输出字段**：按「字段取值规则」推导 `detected_domain`、`task_intent`、各资源 `type`，并按「质量要求」生成 `why_matched`、摘要 `content`、`limitations`。**填充前必须先读取 `references/field_value_rules.md`**（domain/category scope 判定细则、枚举映射表、质量要求全文）。
    **【强制·跨路径兜底闸门，不可跳过】**本 traditional_resource 路径填充输出后**同样必须**执行上文 TC 检索步骤的 step 9b（跨路径实质命中判定）、step 10（缺口记录）、step 11（在线兜底）——不因走常规管道而豁免（否则 off-shape 场景会因回退本路径命中泛化卡而绕过兜底）：
    - 按 9b 计算 `knowledge_gap`：`matched_resources` 为空、或**仅**命中泛化 `workflow_planning_primitive`（legacy「文献综述/通用分析/通用建模流程/通用四步筛选」类卡）而无领域专属资源、或命中 domain 与请求不符 → 一律 `knowledge_gap=true`，`retrieval_level` 折算 `none`。
-   - `knowledge_gap=true` 时按 step 10 追加 gaps.jsonl、按 step 11 先识别模型/数据集意图并优先魔搭 README，剩余缺口调用 `onescience-online-knowledge`；**严禁**把泛化卡当领域知识回答返回，更严禁编造模拟结果充数。
+   - `knowledge_gap=true` 时执行 step 10–11 的固定检索链，并返回逐项覆盖证据。
    - `knowledge_gap=false`（命中领域专属资源）时 `online_fallback` 置 `not_triggered`，正常返回。
 
 ## 输入格式
@@ -294,13 +301,13 @@ resource_retrieval_result:
     domain_match_summary: { exact: <int>, adjacent: <int>, cross_domain: <int> }  # 文献通道 exact=0 时需第二轮检索；仅仓库文档不触发
     # 为空（offline 或未触发）时上层必须进入证据边界模式：不得自造参数/数据/阈值充当本次结果
   matched_resources:
-    - type: model_primitive | component_primitive | datapipe_primitive | application_primitive | tool_primitive | hpc_software_primitive | database_primitive | output_format_primitive | visualization_primitive | workflow_planning_primitive | contract_primitive | task_primitive | method_primitive | operation_primitive | validation_primitive | scenario_primitive | workflow_task_graph_primitive | atom_primitive
+    - type: model_primitive | component_primitive | datapipe_primitive | application_primitive | tool_primitive | hpc_software_primitive | database_primitive | output_format_primitive | visualization_primitive | workflow_planning_primitive | contract_primitive | training_primitive | task_primitive | method_primitive | operation_primitive | validation_primitive | scenario_primitive | workflow_task_graph_primitive | atom_primitive
       path: assets/<domain>/<category>/<primitive_name>/
       name: <原语名称>
       why_matched: <匹配理由，1句话>
       limitations: <使用限制，1-2句话>
       content: <根据 content_request 组织的内容>
-  gap_record:                                              # 仅 retrieval_level != full 时存在，与 gaps.jsonl 追加行同构
+  gap_record:                                              # 仅 retrieval_level != full 时存在，在检索结果中交接
     gap_id: <string>
     missing_layer: <task | resource | operation | validation | atom | executable>
     dangling_edges: [<解析失败的 edge:* 值>]
@@ -309,7 +316,7 @@ resource_retrieval_result:
 
 **TC 检索结果说明**（`retrieval_path=task_centric` 时）：条目可能含 `task_primitive`（content 为 `knowledge.md` 正文 + 沿 `edge:*` 展开资源；有可执行落点时附脚本路径与命令）、`scenario_primitive`/`workflow_task_graph_primitive`（Task Graph 与阶段门槛）、传统资源卡（沿 `edge:resource:*` 解析）、`atom_primitive`（statement/value/unit/evidence）。Method/Operation/Validation **不单独成条**，作为 task_primitive content 章节与词表边返回。
 
-**knowledge_gap 说明**：`false`=命中领域专属 Task/资源，本地足以作答；`true`=本地没查到领域实质知识（none/task_only/空召回/仅泛化卡/domain 不符）——**泛化流程卡只讲「怎么做研究」，不等于领域回答，仅命中它一律 true**。true 时按 step 11 强制触发联网兜底并显式标注「本地知识缺口」；false 不触发。
+**knowledge_gap 说明**：`false`=适用的本地 Task、资源或训练正文足以作答；`true`=仍缺请求的实质知识。泛化流程卡不能充当领域回答。true 时按 step 11 对缺项兜底，保留已满足的正文并标记「本地知识缺口」；false 不触发。
 
 ## 共享训练监控知识的召回
 

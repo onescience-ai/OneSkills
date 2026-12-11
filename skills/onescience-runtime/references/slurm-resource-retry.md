@@ -29,7 +29,7 @@ sacctmgr show qos format=Name,MaxTRESPU,MaxTRESPerUser,MaxWall -P
 
 ## Adjustment Rules
 
-只做临时执行覆盖，不直接写回 `onescience.json`。把覆盖值记录到 `evidence.execute.slurm_adjustments`：
+只做临时执行覆盖，不直接写回 `onescience.json`。以本次 `job_cluster` 为起点，保留 [作业资源契约](contract.md#slurm-作业资源) 的需求下限、固定并行规模和用户限制。把覆盖值记录到 `evidence.execute.slurm_adjustments`：
 
 - `original_cluster`
 - `adjusted_cluster`
@@ -43,7 +43,7 @@ sacctmgr show qos format=Name,MaxTRESPU,MaxTRESPerUser,MaxWall -P
 当反馈表明 partition 不存在、不可用或当前 partition 不接受请求资源时：
 
 1. 用 `sinfo/scontrol` 列出 `up` 或可提交的 partition。
-2. 优先选择与原始 `runtime.target.accelerator_kind`、`runtime.cluster.gpu_type`、`nodes`、`gpus_per_node`、`cpus_per_task`、`memory` 兼容的 partition。
+2. 优先选择与 `runtime.target.accelerator_kind`、`job_cluster` 及每卡显存需求兼容的 partition；用户固定的分区不得自动替换。
 3. 若多个 partition 兼容，优先选择默认 partition（`*`）、空闲资源更多、时间限制满足请求的候选。
 4. 只替换 `cluster.partition` 并重渲染 `run_job.slurm`；其它字段保持不变。
 
@@ -60,10 +60,12 @@ sacctmgr show qos format=Name,MaxTRESPU,MaxTRESPerUser,MaxWall -P
 
 ### Memory
 
+本节只调整主机内存 `--mem`；CUDA/DCU 显存 OOM 交回 orchestrator，由业务 owner 调整策略或更新算力需求。
+
 当反馈表明内存请求无法满足时：
 
-1. 对 `runtime.cluster.memory` 和 `sinfo/scontrol` 的内存单位做归一化，统一比较 MB/G/GB。
-2. 若提交阶段提示请求内存超过 partition/node 上限，优先寻找满足原请求的其它 partition；没有时可把 `memory` 降到候选 partition 的最大可用值。
+1. 对 `job_cluster.memory` 和 `sinfo/scontrol` 的内存单位做归一化，统一比较 MB/G/GB。
+2. 若提交阶段提示请求内存超过 partition/node 上限，优先寻找满足原请求的其它 partition；只有不低于本次需求及用户下限时才可缩小申请，否则报告资源冲突。
 3. 若作业已运行后因 OOM 失败，允许把 `memory` 增加到下一档或 partition 最大值后重试一次；不要把 OOM 误判为业务脚本失败。
 4. 如果调整后的内存低于用户明确要求，或 OOM 后没有更高可用内存，停止并报告资源阻断。
 
@@ -79,7 +81,7 @@ sacctmgr show qos format=Name,MaxTRESPU,MaxTRESPerUser,MaxWall -P
 
 - 对提交前的 scheduler rejection，最多自动调整并重试 2 次。
 - 对运行后 OOM，只允许自动增加 memory 并重试 1 次。
-- 每次重试前必须重新生成并保留新的 `run_job.slurm`，不要原地无记录覆盖证据。
+- 每次重试先按 [作业资源解析](job-resource-resolution.md) 用原需求、明确限制与新目标事实重新校验，再预检并生成新的 `run_job.slurm`；不复用其它分区的显存证据，不原地无记录覆盖脚本。
 - 超过预算后停止，输出 `blocking_reason=slurm_resource_retry_exhausted`。
 
 ## Output Additions

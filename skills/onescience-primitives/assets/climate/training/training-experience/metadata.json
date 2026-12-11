@@ -1,0 +1,11 @@
+{
+  "name": "training-experience",
+  "type": "training",
+  "domain": "climate",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "用于排查气象模型单步好而滚动漂移、短临误报、极端命中不足及降尺度过度锐化，区分输入、训练分布、模型与评分原因，验证修复和停止条件。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:training-experience", "滚动漂移", "静力不平衡", "偏雨采样", "误报", "降尺度锐化"]
+}

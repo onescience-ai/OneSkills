@@ -6,13 +6,14 @@
 
 1. **上下文隔离**：executor 读取 handoff 文件获取任务；使用原生独立调用或只挂载当前技能的非持久化上下文，不继承无关技能正文。
 2. **持久化中间产物**：handoff 文件和 result 文件作为中间产物，可审查、可回放。
-3. **自动清理**：所有步骤完成后，handoff 目录归档到 `.onescience/archive/{task_id}/`。
+3. **路径绑定**：按[任务约束与产物目录](task_output_layout.md)选择当前步骤的交接根，持续引用已绑定路径。
 
 ## Handoff 文件格式
 
-路径：`.onescience/handoff/step_{step_id}.yaml`
+路径：`<handoff_dir>/<step_id>/<attempt>/request.yaml`
 
 ```yaml
+task_id: "task-1"
 step_id: "step-3"
 attempt: 2
 execution_skill: "onescience-coder"
@@ -23,48 +24,27 @@ execution_flags:
 completion_scope: code_delivery
 step_wallclock_budget_seconds: 1800
 task_context:
-  user_goal: "复现论文 2406.01465"
+  user_goal: "实现模型入口"
   constraints:
-    - "使用 PyTorch 框架"
-    - "支持 GPU 训练"
-  relevant_artifacts:
-    - path: ".paper2code_work/2406.01465/reproduction_spec.md"
-      kind: "reproduction_spec"
-      sha256: "<磁盘规格文件的 SHA-256>"
-      description: "唯一论文复现规格，由目标 executor 按需读取并校验"
-resource_bindings:
-  - type: "model_card"
-    path: "assets/matchem/models/deepmd"
-    purpose: "模型架构参考"
+    - "使用 PyTorch"
 inputs:
-  paper_repro_handoff: true
-  reproduction_spec_path: ".paper2code_work/2406.01465/reproduction_spec.md"
-  reproduction_spec_sha256: "<磁盘全文的 SHA-256>"
-  key_unresolved: []
   target_dir: "models/"
-  target_file: "models/resnet.py"
-  parameters:
-    num_classes: 1000
-    variant: "resnet50"
+  target_file: "models/model.py"
 required_outputs:
-  - "ResNet 模型类定义文件"
-  - "支持论文中的三种配置变体 (resnet18/resnet50/resnet101)"
+  - "模型定义文件"
 completion_criteria:
-  - "模型类定义完整，可通过 import 导入"
-  - "支持三种配置变体"
+  - "模型类满足既定接口"
   - "代码可通过静态检查"
 ```
 
-以上为结构示例；`training_allowed=false` 的代码交付任务不传训练 `tier_config`，不激活训练
-层级。已授权训练时才按分层契约添加 tier_config。论文规格通过路径和 SHA-256 作为任务产物
-交接，由目标 executor 在其技能执行上下文中读取并校验；不创建旧版 `coder_task_description.md`。
-每次交接携带会话持续授权、禁止事项和输出根目录，不能只传任务标题。
+交接携带会话持续授权、禁止事项和输出根目录。已授权训练时才按分层契约添加 `tier_config`。
 
 ## Result 文件格式
 
-路径：`.onescience/handoff/step_{step_id}_result.yaml`
+路径：`<handoff_dir>/<step_id>/<attempt>/result.yaml`
 
 ```yaml
+task_id: "task-1"
 step_id: "step-3"
 attempt: 2
 execution_skill: "onescience-coder"
@@ -73,14 +53,13 @@ failure_category: null
 completion_scope: code_delivery
 result_identity: not_a_result
 artifacts:
-  - path: "models/resnet.py"
-    description: "ResNet 模型实现"
+  - path: "models/model.py"
+    description: "模型实现"
     lines: 156
 observation:
-  summary: "已完成 ResNet 模型定义，支持三种配置变体"
+  summary: "已完成模型定义，支持三种配置变体"
   completed:
     - "模型类定义"
-    - "三种配置变体 (resnet18/resnet50/resnet101)"
     - "forward 方法实现"
   risks: []
   next_recommendation: "代码交付完成；本次禁止训练，运行/论文指标未验证"
@@ -106,11 +85,13 @@ status 取值：
 ```
 1. 选择 Next Step Spec
 2. 将 step_handoff（含 attempt、step_wallclock_budget_seconds 字段）序列化为 YAML
-3. 创建 .onescience/handoff/ 目录（如不存在）
-4. 先写入临时文件 .onescience/handoff/step_{step_id}.yaml.tmp
+3. 创建已绑定的步骤尝试目录
+4. 先写入临时文件 <handoff_dir>/<step_id>/<attempt>/request.yaml.tmp
 5. 确保内容完整写入（flush/fsync）
-6. 原子重命名：将 .tmp 文件 rename 为 .onescience/handoff/step_{step_id}.yaml
+6. 原子重命名：将 .tmp 文件 rename 为 <handoff_dir>/<step_id>/<attempt>/request.yaml
 ```
+
+准备请求并登记活动步骤后才启动业务命令。命令链应检查准备命令的退出码，可以用 `&&` 或 `subprocess.run(..., check=True)`。回执从已绑定的请求继承 `task_id`、`step_id`、`attempt` 和 `execution_skill`，由接收方对照活动步骤核验。登记可由 `context_selection.artifact_ids` 引用的产物时生成唯一 ID，重复登记同一产物复用已有 ID。修复历史状态只补缺失 ID，保留现有引用。
 
 ### 写入 task_state.json
 
@@ -123,22 +104,20 @@ status 取值：
 
 ### 读取 result
 
+带 `observation.in_flight_job` 的 `partial` 回执保存为在途 observation，写入 `active_step.in_flight_job`。列表下方的结果文件流程仅处理同一次尝试的正式结果。正式结果接受后清除在途引用。
+
 ```
 1. Wait for executor 完成
-2. 读取 .onescience/handoff/step_{step_id}_result.yaml
+2. 读取 <handoff_dir>/<step_id>/<attempt>/result.yaml
 3. Parse execution_result（含 attempt、failure_category、events 字段）
 4. 只将状态、result_identity、artifacts、observation 和 events 写入 Task State；完整日志和大文本保留在文件产物中
 5. 原子写入 .onescience/task_state.json
 ```
 
-### 归档
+### 历史交接
 
-```
-1. 所有步骤完成后
-2. 创建 .onescience/archive/{task_id}/ 目录
-3. 移动所有 handoff 文件和 result 文件到归档目录
-4. 删除 .onescience/handoff/ 目录
-```
+新任务的请求和回执留在原步骤尝试目录，保持计划和 manifest 的引用有效。历史目录
+`.onescience/handoff/step_{step_id}.yaml`、对应回执及已有归档继续按原绑定读取。
 
 ## Executor 侧的读写流程
 
@@ -146,7 +125,7 @@ status 取值：
 
 执行器在启动时应：
 
-1. 检查 `.onescience/handoff/` 目录是否存在对应的 `step_{step_id}.yaml`
+1. 检查调用方本次绑定的请求路径。历史任务沿已绑定的旧路径读取。
 2. 若存在，从文件读取 `step_handoff`
 3. 若不存在，使用上下文传入的 `step_handoff`
 
@@ -155,29 +134,16 @@ status 取值：
 执行完毕后：
 
 1. 将 `execution_result`（含 attempt、failure_category、events 字段）序列化为 YAML
-2. 先写入临时文件 `.onescience/handoff/step_{step_id}_result.yaml.tmp`
+2. 先写入临时文件 `<handoff_dir>/<step_id>/<attempt>/result.yaml.tmp`
 3. 确保内容完整写入（flush/fsync）
-4. 原子重命名：将 .tmp 文件 rename 为 `.onescience/handoff/step_{step_id}_result.yaml`
+4. 原子重命名：将 .tmp 文件 rename 为 `<handoff_dir>/<step_id>/<attempt>/result.yaml`
 5. 同时在上下文输出中返回 `execution_result` 摘要（供 orchestrator 快速判断），不返回技能正文、references 或完整执行转录
 
 ## 目录结构
 
-```
-.onescience/
-├── task_state.json                    ← 当前 Task State
-├── handoff/                           ← 当前步骤交接文件
-│   ├── step_1.yaml
-│   ├── step_1_result.yaml
-│   ├── step_2.yaml
-│   ├── step_2_result.yaml
-│   └── ...
-└── archive/                           ← 已完成任务的归档
-    └── paper-repro-2406.01465/
-        ├── task_state_final.json
-        ├── step_1.yaml
-        ├── step_1_result.yaml
-        └── ...
-```
+`handoff_dir` 取 `step_handoff.artifact_layout.handoff`。任务级默认 `.onescience/handoff/`，
+进化步骤默认 `.onescience/round_<次数>/handoff/`。读回执核对任务、步骤、尝试及执行技能；
+读取旧记录时兼容 `skill`、扁平文件和包装对象，缺省身份从已绑定的历史尝试解析。
 
 ## 与上下文 handoff 的关系
 
@@ -191,5 +157,5 @@ status 取值：
 
 - 每个 handoff 文件和 result 文件通过 `step_id + attempt` 组合唯一标识一次执行。
 - orchestrator 在重新执行同一 `step_id` 时必须递增 `attempt`。
-- executor 检查 `.onescience/handoff/step_{step_id}_result.yaml` 时：若 `result.attempt == handoff.attempt`，该步骤已执行完成，可直接复用结果，不重复执行。
+- executor 检查 `<handoff_dir>/<step_id>/<attempt>/result.yaml` 时：若 `result.attempt == handoff.attempt`，该步骤已执行完成，可直接复用结果，不重复执行。
 - 原子写入（`.tmp → rename`）确保即使在写入中途进程崩溃，也只会留下 `.tmp` 文件，不会产生损坏的正式文件。

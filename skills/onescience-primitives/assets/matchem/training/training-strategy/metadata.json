@@ -1,0 +1,11 @@
+{
+  "name": "training-strategy",
+  "type": "training",
+  "domain": "matchem",
+  "version": "1.1.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "为材料性质、原子势和晶体生成比较从头训练、微调、多保真与条件去噪，处理多目标掩码归约、精度和检查点交接。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:training-strategy", "原子势", "分子性质", "多保真迁移", "条件去噪", "力与应力", "缺失标签"]
+}

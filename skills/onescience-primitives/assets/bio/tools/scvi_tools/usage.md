@@ -20,7 +20,7 @@ adata.layers["scvi_normalized"] = model.get_normalized_expression()
 
 # usage_notes
 
-- Use raw counts for registration.
+- Register AnnData/MuData, feature order, layers and categories according to the selected model: SCVI uses measured RNA counts, while SysVI/VELOVI follow their own protocols. Registration is not normalization.
 - Keep model outputs in AnnData for downstream Scanpy analysis.
 - Choose the model family that matches the modality and task.
-- Save checkpoints if retraining would be expensive.
+- Save the model and data registry; model export does not by itself guarantee restoration of optimizer and other full training state.

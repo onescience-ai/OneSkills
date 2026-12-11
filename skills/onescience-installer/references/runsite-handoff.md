@@ -1,32 +1,17 @@
 # 工作流 - 运行站点配置交接
 
-当无法从根目录 `onescience.json` 获取完整运行站点配置时，读取本工作流。
+Installer 根据 handoff 的执行位置判断本地或远程。执行位置未知时，请编排器确认运行站点。远程操作以 `<任务目录>/.onescience/onescience.json` 为准。
 
 ## 触发条件
 
-满足任一条件时必须触发：
-
-- `onescience.json` 不存在。
-- `onescience.json.runtime.execution_profile.run_site` 缺失或不是 `local|remote`。
-- `run_site=remote`，但 `onescience.json.runtime.ssh` 缺少 `host/hostname`、`port`、`user`、`identity_file` 中任一项。
+远程操作发现任务配置缺失、SSH 字段不完整、SSH 连接属于其他目标或连接失败时，返回 `partial`。`run-remote` 用 `installer_ssh_config_missing` 或 `installer_ssh_connection_failed` 报告原因。
 
 ## 处理步骤
 
-1. 停止 onescience-installer 当前安装流程，不要执行包检测、安装或 verify。
-2. 读取并调用 `skills/onescience-runsite/SKILL.md`。
-3. 按 `onescience-runsite` 的规则补齐或生成运行站点配置；runsite 只负责配置发现、补问、保存和交接，不执行安装。
-4. runsite 成功后，必须重新读取根目录 `onescience.json`。
-5. 若重新读取后仍缺少 `run_site` 或远程 SSH 信息，返回：
-   - `install_state=blocked`
-   - `blocking_reason=runsite_config_incomplete`
-   - `next_action=onescience-runsite`
-6. 若配置完整，回到 `discover-route.md` 重新识别意图与路由。
+1. 保存 `resume_target`、`resume_phase`、已知 `target_identity` 和原执行授权。
+2. 通过[统一执行交接](../../onescience-orchestrator/references/execution_handoff_contract.md)向编排器回传 `purpose=installer_ssh`、`next_action=onescience-runsite`、任务目录、配置路径和原因。编排器正式派发 Runsite。
+3. Runsite 返回待选择或待填写时，编排器通过宿主交互收集字段，再继续同一请求。成功后 Installer 重读同一配置并恢复原步骤。安装途中断开时，先检查目标环境的当前状态，再决定是否重试。
 
 ## 成功条件
 
-`onescience.json` 至少包含：
-
-- `runtime.execution_profile.run_site`
-- 当 `run_site=remote` 时，包含完整 `runtime.ssh`
-
-不要把 runsite 的交接物当成环境探测结果；onescience-installer 后续仍需按自身工作流执行检测、安装和验证。
+收到 `success` 回执且任务配置包含已验证的 `runtime.ssh` 后，Installer 继续原本的检测、安装或验证。

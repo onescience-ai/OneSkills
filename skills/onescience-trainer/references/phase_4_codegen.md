@@ -1,6 +1,10 @@
 # 阶段 4：训练代码生成
 
-目标：生成与训练契约、数据契约和 checkpoint 语义一致、可复现的训练 pipeline。
+本文件的 Coder 交接是向编排器报告的实现依赖，不是 Trainer 直接调用。保存已定义的内容、路径/散列和本阶段恢复位置，以正式结果交回编排器派发；取得代码回执后再续接。当前资源召回与本技能自身内容生成不受此条替代。
+
+目标：复用或生成与训练契约、数据契约和 checkpoint 语义一致的训练 pipeline。
+
+先核对 `training_contract.entry_kind`。`direct_reuse` 时记录原生入口、固定版本、命令和配置，跳过代码生成及 Coder 交接；仍保留数据、权重和验证契约。需要适配或新实现时才执行下文。
 
 ## Codegen 输入
 
@@ -14,9 +18,11 @@
 - 运行目标和硬件约束
 - 必需输出和验证标准
 
-本阶段由 trainer 负责生成完整训练脚本内容与代码级契约，包括训练策略、数据配置、split 假设、loss、optimizer、scheduler、评测频率、checkpoint 策略、日志与验证要求。这里的“生成”指 trainer 先行定义脚本应包含的全部内容，而不是把这些内容再交给 `onescience-coder` 重新决定。仅当需要将这些已定义内容写入仓库、修改仓库现有文件、补齐最终文件路径或对接项目原生目录结构时，才使用 `onescience-coder`。交接包含当前步骤需要的路径、散列、契约、参数默认值和阻塞项；大文本保持为 trainer 任务产物，由 coder 在技能执行上下文按需读取并校验，不重复内嵌全文。
+本阶段由 trainer 负责生成完整训练脚本内容与代码级契约，包括训练策略、数据配置、split 假设、loss、optimizer、scheduler、评测频率、checkpoint 策略、日志与验证要求。这里的“生成”指 trainer 先行定义脚本应包含的全部内容，而不是把这些内容再交给 `onescience-coder` 重新决定。仅当需要将这些已定义内容写入仓库、修改仓库现有文件、补齐最终文件路径或对接项目原生目录结构时，才提出 Coder 落盘依赖，交编排器派发。交接包含当前步骤需要的路径、散列、契约、参数默认值和阻塞项；大文本保持为 trainer 任务产物，由 coder 在技能执行上下文按需读取并校验，不重复内嵌全文。
 
 ## Pipeline 要求
+
+将训练计划的损失、精度、累积与真实更新步、指标归约、数据 provenance 和 checkpoint 写入规则落实到公共入口。保存恢复区分完整训练状态与权重导出，分布式按框架保存机制汇集所需分片。trainer 定义行为，coder 在既有交接中落盘。
 
 论文复现时，生成前将训练计划和代码配置逐字段对照上游规格，检查实验/阶段/更新对象和来源。
 不得把未决值改成默认值，不得重新决定 split、网络拓扑、loss 或 best/last checkpoint 语义。
@@ -49,7 +55,7 @@
 ```text
 trainer_handoff=true
 task_method=training_codegen
-trainer_workdir=<code_save_dir>/.trainer_work/<run_id>
+trainer_workdir=<resolved_training_record_dir>
 code_save_dir=<用户代码保存目录>
 source_capture_path=<trainer_workdir>/source_capture.md
 source_capture_sha256=<文件 SHA-256>

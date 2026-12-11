@@ -45,3 +45,5 @@ Expected outputs include processed `.h5ad` files, QC metric tables, QC figures, 
 # provenance
 
 Distilled from `scientific-agent-skills/skills/scanpy` version `1.5`. Execution scripts from that source were not copied into this primitive.
+
+Training guidance: [scanpy](https://github.com/K-Dense-AI/scientific-agent-skills/blob/c21d13b3cc2894680229ba9959a53281acb9200e/skills/scanpy/SKILL.md) at the pinned upstream revision.

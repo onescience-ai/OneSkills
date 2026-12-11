@@ -1,21 +1,24 @@
 ---
 name: onescience-trainer
-description: OneScience 科学模型训练执行技能。用于用户希望基于文本说明、网页说明、本地项目路径、已有 checkpoint 或项目原生训练入口来规划、生成并执行模型训练工作流，覆盖气象/地球系统、生信、材料、流体和通用科研模型等领域，包括训练信息获取、数据与切分规划、训练策略整理、完整训练脚本内容生成、训练执行组织以及结果验证。接收格式与 onescience-orchestrator 调用执行技能时的 step_handoff 保持一致，返回 execution_result。需要时协调交接给 onescience-coder、onescience-runtime 以及数据工作流技能。
+description: OneScience 科学模型训练执行技能。用于用户希望基于文本说明、网页说明、本地项目路径、已有 checkpoint 或项目原生训练入口来复用、适配或生成并执行模型训练工作流，覆盖气象/地球系统、生信、材料、流体和通用科研模型等领域，包括训练信息获取、既定数据契约落实、训练策略整理、完整训练脚本内容生成、训练执行组织以及结果验证。接收格式与 onescience-orchestrator 调用执行技能时的 step_handoff 保持一致，返回 execution_result。需要时协调交接给 onescience-coder、onescience-runtime 以及数据工作流技能。
 type: executor
 capabilities:
   owns:
     - 训练信息获取
-    - 数据切分规划
+    - 既定数据契约落实
     - 训练策略整理
     - 训练脚本内容生成
     - 训练执行组织
-    - 结果验证
+    - 训练过程自检与训练产物完整性验证
   not_owns:
     - 代码落盘
     - SLURM提交
     - 环境安装
+    - 专家及执行技能的正式调度
   inputs:
     - step_handoff
+    - training_contract
+    - resource_requirements
     - training_config
     - checkpoint
     - data_path
@@ -27,7 +30,6 @@ capabilities:
   downstream:
     - onescience-coder
     - onescience-runtime
-    - onescience-data-profile
   prereq:
     - 训练目标已明确
     - 数据路径已知
@@ -37,10 +39,14 @@ capabilities:
   operation_types:
     - create
     - run
+    - prepare_experiment_trial
+    - execute_experiment_trial
   artifact_types:
     - code
     - model
     - log
+    - trial_configuration
+    - trial_result
   domains:
     - earth
     - biology
@@ -61,10 +67,9 @@ capabilities:
 本技能支持两种输入方式：
 
 1. **上下文 handoff**（默认）：从调用方传入的 `step_handoff` 获取任务信息。
-2. **文件 handoff**（autonomous_mode）：从 `.onescience/handoff/step_{step_id}.yaml`
-   读取任务信息。执行后，将结果写入 `.onescience/handoff/step_{step_id}_result.yaml`。
+2. **文件 handoff**（autonomous_mode）：读取调用方绑定的本次交接文件，完成后原子写回对应回执。
 
-启动时优先检查 `.onescience/handoff/` 目录是否存在对应的交接文件；若存在则使用文件模式，否则使用上下文模式。
+已有任务沿已绑定的交接路径恢复。未指定文件交接时使用上下文 handoff。
 
 文件交接格式参见 `skills/onescience-orchestrator/references/file_handoff_contract.md`。
 
@@ -74,26 +79,30 @@ capabilities:
 
 将本技能作为科学模型训练任务的执行工作流。把 orchestrator 交给本技能的当前步骤，例如“根据网页说明生成训练脚本”“基于已有 checkpoint 继续训练”“按文本给定的数据与优化器约束生成微调入口”“整理训练计划并提交训练”，转化为从训练信息获取到结果验证的可追踪闭环。
 
-本技能只消费当前执行步骤，不重新规划完整用户目标。本技能负责训练工作流契约和阶段顺序，负责明确训练策略、数据配置、split 假设、loss、optimizer、scheduler、评测频率、checkpoint 策略、日志与验证要求等完整训练脚本内容；这些内容由 trainer 直接定义并保留在 trainer_workdir 中。训练执行阶段的外层控制、入口确定、预检要求和结果归因也由 trainer 负责。只有当这些已定义内容需要写入仓库、修改现有项目文件或对接项目原生目录结构时，才把当前步骤中的文件落盘子动作交接给 `onescience-coder`。依赖包、硬件和运行环境需求不单独成阶段，而是在训练执行阶段通过 `onescience-runtime` 统一处理。
+本技能只消费当前训练步骤，不重新规划完整目标。负责在已采纳专业方案内落实数据、split、loss、optimizer、scheduler、评测/checkpoint、日志和验证要求，保存在 `trainer_workdir`。需要代码落盘、运行或环境产物时，记录依赖并可建议 Coder / Runtime；由编排器正式派发并续接 Trainer。训练语义由 Trainer 持有，调度权不随当前步骤转移。
 
 ## 工作流
 
-先继承会话和 handoff 的执行范围、已有连续执行授权、输出目录及禁止事项。用户禁止训练或
+训练内验证只服务于过程监测、早停及检查点选择；结束时交付实际配置、更新和产物证据，不代替外部单次实验评测或跨实验统计。后续评测消费这些已有事实，不要求 Trainer 为验收重训或另建运行记录。
+
+接收 `inputs.training_contract`、数据/权重清单和专家方案，沿用既定切分、结构、预算及比较协议。试验数量、最低有效训练量和预算从已采纳的实验优化与算力方案取得。Trainer 不自行制定轮数、总额、墙钟或缩短正式训练。缺项或预算与最低有效进度冲突时，带具体缺口交回编排器。先继承会话和 handoff 的执行范围、已有连续执行授权、输出目录及禁止事项。用户禁止训练或
 `execution_flags.training_allowed=false` 时，只完成所需计划/代码和获准检查，阶段 5 不执行
 训练、参数更新、训练 dry-run 或作业提交，阶段 6 只验证实际交付，不生成训练指标。
 论文任务以原始用户要求和上游唯一 `reproduction_spec.md` 为科学依据；通用训练建议不能覆盖
-该规格或填补其未决项。缺口按目标实验/阶段交回 paper-repro，从官方 GitHub 只读补证后更新
+该规格或填补其未决项。缺口按目标实验/阶段交回编排器，可建议 paper-repro 从官方 GitHub 只读补证后更新
 同一规格；仍缺失则保留，继续独立可交付部分，不把 `ASSUMPTION` 当作论文设定。
 
-创建或更新工作目录；当 `step_handoff.inputs.runtime.code_save_dir`、上游交接物或用户明确指定了代码保存目录时，`trainer_workdir` 必须使用 `<code_save_dir>/.trainer_work/<run_id>/`。其中 `code_save_dir` 用于保存最终训练脚本、配置、日志引用和用户要求的结果输出，`trainer_workdir` 用于保存训练知识、计划、manifest、runtime 请求/结果、验证报告等 trainer 中间知识产物。若上游已显式提供 `step_handoff.inputs.runtime.trainer_workdir`，则应直接使用该目录，并要求其与 `code_save_dir` 语义保持一致；若未提供代码保存目录，但 `step_handoff.inputs.runtime.workdir`、`task_context.relevant_artifacts` 或用户明确指定了工作目录，则沿用该目录；否则兼容性回退到 `.onescience/trainer/<run_id>/`。进入具体代码生成或执行阶段时，必须从 `trainer_workdir` 中已保存的知识文件读取并交接，不依赖未落盘的会话上下文。
+工作路径按[任务约束与产物目录](../onescience-orchestrator/references/task_output_layout.md)解析。`trainer_workdir` 保存本次训练计划、manifest、运行引用和验证记录，默认使用 `artifact_layout.training/<run_id>/`。采用任务指定的代码、数据和权重路径，未指定时分别使用布局中的对应角色。生成代码和执行训练前，读取工作目录中已落盘的知识文件。
 
-本技能不依赖 `scripts/` 目录下的预置脚本；训练入口、配置、数据适配器、损失函数、评估逻辑和测试要求等完整训练脚本内容都由 trainer 先行定义，不再把这些内容重新交给 `onescience-coder` 决定。若需要将这些已定义内容写入仓库、修改现有项目文件或对接项目原生目录结构，再交接给 `onescience-coder` 落盘为明确文件。
+`direct_reuse` 保留原生入口，跳过新增训练代码；适配或新实现时明确配置、数据适配、loss、评估及测试要求，将落盘依赖交编排器，可建议 Coder，不让实现方重新决定训练语义。
 
-在消费上游交接或生成产物前，先读取 `references/workflow_contract.md`。随后必须先根据 `step_handoff.step_goal`、`task_context.user_goal`、`inputs`、`resource_bindings` 和用户直接请求，从 `type=resource` 技能中召回与训练目标相关的资源，获取训练规格知识、模型/数据使用知识和训练规划决策知识；无论上游是否提供了 `resource_bindings`，都不能跳过初始资源召回。资源 `path` 仅用于标识和追踪，允许作为训练依据的只有用户明确提供内容、上游已展开的资源内容和资源技能返回的 `matched_resources[*].content`。
+在消费上游交接或生成产物前，先读取 `references/workflow_contract.md`。根据 `step_handoff.step_goal`、`task_context.user_goal`、`inputs`、`resource_bindings` 和用户直接请求，按资源协议调用 `onescience-primitives`：指定模型时请求对应版本和模式的训练正文，按需补领域和通用的 `task-data`、`training-strategy`、`training-experience`、`evaluation`，另取所需模型、数据和框架接口。外部分词、分布式预训练、文本后训练或长上下文确为目标时另查 `research-model-training-tool-selection`，涉及 TRL 时取版本化检查。不得跳过初始召回；只消费用户提供、上游已展开或 `matched_resources[*].content` 中的依据。通用规则与推理接口不填补缺失的单模型训练证据。
 
 资源召回是 trainer 内部子流程，`resource_retrieval_request` 不是面向用户或上游的最终执行结果。先运行已安装 `onescience-orchestrator/scripts/discover_skill_metadata.py`（默认扫描其兄弟技能，独立调用时从当前技能目录定位 `../onescience-orchestrator/scripts/`；多根目录用 `--skills-root` 指定，不调用原生元信息接口），根据完整的 frontmatter 元信息选择匹配的 `type=resource` 技能；优先原生调用，不可用时只临时挂载已选 resource 技能正文，取得 `resource_retrieval_result` 后卸载并继续阶段 0 到阶段 3。两种上下文能力都不可用时才返回明确缺失；不得只输出请求 YAML 后结束当前训练步骤。
 
-阶段 0 到阶段 3 在执行具体任务前，必须先基于当前阶段目标评估已召回资源是否足够；若资源缺失、粒度不足或与当前阶段目标不匹配，应再次调用 `type=resource` 技能，按当前阶段目标补充召回资源，再结合资源内容完成该阶段产物。阶段 4 之后消费阶段 0 到阶段 3 已落盘的知识产物与资源使用记录，由 trainer 生成完整训练脚本内容；仅在需要仓库改写或最终文件落点时，按需交接给 `onescience-coder`。
+阶段 0 到阶段 3 在执行前评估资源是否足够；缺失或粒度不符时按阶段目标补召 resource 并完成产物。阶段 4 据此确定入口复用或适配；需改代码时生成训练内容与落盘依赖，交回编排器派发，不直接调用执行技能。
+
+获准执行时，按训练交接声明入口实际读取的数据集、模型包、初始权重或续训 checkpoint。以资源需求传递 README 中已确认的仓库 ID、下载目录名、下载文件名和必需的相对路径。使用目标环境经过校验的实际路径更新运行配置。只做计划或代码时将实际获取视为待执行事项。 [训练交接](../onescience-orchestrator/references/model_training_handoff.md)
 
 随后按顺序执行以下阶段，并在进入某个阶段时读取对应阶段文件：
 
@@ -101,9 +110,15 @@ capabilities:
 2. 训练知识整理：读取 `references/phase_1_training_knowledge.md`
 3. 数据与切分规划：读取 `references/phase_2_data_and_split.md`
 4. 训练策略规划：读取 `references/phase_3_training_strategy.md`
-5. 训练代码生成：读取 `references/phase_4_codegen.md`
+5. 入口复用或训练代码生成：读取 `references/phase_4_codegen.md`
 6. 训练执行：读取 `references/phase_5_execution.md`
 7. 结果验证：读取 `references/phase_6_validation.md`
+
+### 试验训练
+
+- 多轮训练沿用 handoff 给出的原任务、轮次、已采纳训练规格、固定参照和允许差异，完成并回传当前训练步骤。后续科研判断和调度交回编排器。
+- 正式候选训练、续训和短试验均按已采纳规格执行。纳入账本的试验在准备阶段生成配置指纹，执行阶段绑定准入回执并核对实际配置和训练量。后续重试和晋级由编排器按各专业回执办理。 [训练试验契约](references/short_trial.md)
+- 诊断驱动改造沿用 `training_spec` 中的证据引用、基线、允许变化、固定项、配对种子、观测点、科学护栏和预算。缺关键原生配置或实现支持时交回相应依赖。按照[改法生效检查](references/phase_6_validation.md#诊断驱动改造)核对本次改动的实际证据。
 
 ## 交接边界
 
@@ -149,19 +164,19 @@ execution_result:
     next_recommendation: <下一步建议>
 ```
 
-### 下游技能
+### 依赖建议与恢复
 
-当需要将 trainer 已定义的训练脚本内容写入仓库、修改项目现有文件、补齐最终文件路径或对接项目原生目录结构时，使用 `onescience-coder`。`onescience-coder` 负责代码落盘与静态对齐，不负责补全 trainer 尚未明确的训练核心决策。该委托只覆盖 trainer 当前步骤内的文件落盘子动作；若 coder 返回后当前步骤仍由 trainer 持有，则恢复 trainer 继续完成训练工作流；若后续任务已超出 trainer 当前职责，则交回 `onescience-orchestrator`。
+按[统一交接](../onescience-orchestrator/references/execution_handoff_contract.md#step-owner依赖建议与统一调度)在正式结果中返回缺项、所需产物、理由、验收标准和恢复位置；可建议承接者，不直接调用：
 
-当需要安装依赖、修复 CUDA/PyTorch、配置 conda 环境、检查硬件或提交运行时，把 package 和环境需求写入执行阶段的 runtime handoff，由 `onescience-runtime` 在执行过程中统一处理运行通道与环境动作。训练执行阶段的外层控制与结果解释仍由 trainer 持有。该委托只覆盖 trainer 当前步骤内的运行与环境子动作，不授权 trainer 自行选择新的业务 executor。
+- 代码落盘可建议 Coder，传已定义内容及路径/散列；不将未决训练决策留给实现方。
+- 运行可建议 Runtime，准备 `runtime_request.json`，包含入口、环境/package、预算与原试验身份；环境和站点依赖由编排器进一步组织，不由 Trainer 展开链路。
+- 实质数据准备列输入、转换/验证动作和目标数据契约，可建议对应数据执行能力；不静默重划分。
 
-当需要本地或远程执行、SLURM 提交、SCnet 路由、日志同步、执行诊断或运行前环境处理时，通过 `onescience-runtime` 选择和调用合适的运行通道。runtime 返回后若下一动作仍属于当前 trainer 步骤，则由 trainer 恢复并继续；若已超出训练工作流边界，则返回 `execution_result` 给 `onescience-orchestrator` 决策。
-
-当数据接入、格式转换、重网格化、切分构建或可复用数据集构建成为实质性子任务时，使用 `onescience-dataset-builder` 等数据工作流技能；若该数据子任务超出 trainer 当前步骤的显式委托范围，则返回 orchestrator 决策。
+保存 manifest、当前阶段和原步骤/尝试、准入及作业引用后返回。编排器补依赖后以正式回执续接，已有代码/运行不重做，原作业在途只观察，补依赖不构成重试或新的预留。真正重训/重试须沿用专业方案、预算和授权；需改科研方案时回编排组织专家判断。
 
 当用户只要求规划或代码生成时，不要静默安装 package、提交远程作业或下载大型数据集。如果用户明确要求运行训练，则在完成必要的预检和授权后继续进入执行阶段。
 
-trainer 只拥有当前执行步骤，不拥有全局工作流；除上述显式窄委托外，不得自行决定后续交给哪个业务技能执行。
+Trainer 只拥有当前训练语义及验收，不拥有全局工作流；所有专家与执行技能派发归编排器，资源知识召回沿用原协议。
 
 ## 证据规则
 
@@ -181,7 +196,6 @@ trainer 只拥有当前执行步骤，不拥有全局工作流；除上述显式
 
 至少在 `trainer_workdir` 中生成或更新以下产物：
 
-- `step_handoff.json`：接收到或规范化后的 orchestrator 执行交接
 - `training_request.json`：从 `step_handoff` 派生出的训练请求和约束
 - `source_capture.md`：文本或 URL 中已确认的训练事实、来源与缺口
 - `training_knowledge.md`：有来源的训练事实和缺口
@@ -204,7 +218,7 @@ trainer 只拥有当前执行步骤，不拥有全局工作流；除上述显式
 
 本节仅适用于 OneCode 中用户明确要求监控，或已有训练任务配置要求监控的训练。普通代码生成、未要求监控的训练和其他宿主继续使用各自原有流程，无需为本节额外登记 OneCode 平台任务。
 
-在上述场景中，通过原有提交工具为本次执行携带 onecode_execution={task_type:"training",monitoring:{enabled:true}}，不提前登记训练脚本。MCP 同时在 monitoring.work_dir 提供本次实际绝对工作目录，沿用真实提交连接和区域；SSH/本地复用实际执行连接及其允许目录。生成代码优先使用注入的 ONECODE_TENSORBOARD_DIR 写本次事件，并通过 ONECODE_RUNTIME_MANIFEST 上报真实目录；不把项目默认目录当作采集授权范围。只生成代码时交付这些接入逻辑与说明，不登记运行、不提交作业。跨会话执行依据当前请求或明确继承的 handoff 判断监控需求，不扫描脚本或创建入口清单。
+在上述场景中，通过原有提交工具为本次执行携带 onecode_execution={task_type:"training",monitoring:{enabled:true}}，不提前登记训练脚本。MCP 同时在 monitoring.work_dir 提供本次实际绝对工作目录，沿用真实提交连接和区域；SSH/本地复用实际执行连接及其允许目录。生成代码使用注入的 ONECODE_TENSORBOARD_DIR 写本次事件，平台直接绑定该目录，默认采集不要求生成或等待 runtime.json；仅自定义目录发现或 SCNet 实际子作业身份交接复用标准报告辅助，不自行拼装 JSON。不把项目默认目录当作采集授权范围。只生成代码时交付这些接入逻辑与说明，不登记运行、不提交作业。跨会话执行依据当前请求或明确继承的 handoff 判断监控需求，不扫描脚本或创建入口清单。
 
 ## 训练监控知识
 

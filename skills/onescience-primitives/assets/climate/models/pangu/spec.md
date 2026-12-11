@@ -115,6 +115,20 @@ patch embedding
 
 # code_references
 
+四阶段版本另有中间阶段。按同一实现匹配阶段序号、形状和通信配置。
+
+- `Pangu_stage0(self, img_size=(721, 1440), patch_size=(2, 4, 4), embed_dim=192, num_heads=(6, 12, 12, 6), window_size=(2, 6, 12), config=None)`，`Pangu_stage0.forward(self, x)`（`src/onescience/models/pangu_distributed_4stage/pangu_distributed_4stage.py:217`）
+- `Pangu_stage1(self, img_size=(721, 1440), patch_size=(2, 4, 4), embed_dim=192, num_heads=(6, 12, 12, 6), window_size=(2, 6, 12), config=None)`，`Pangu_stage1.forward(self, x)`（`src/onescience/models/pangu_distributed_4stage/pangu_distributed_4stage.py:337`）
+- `Pangu_stage2(self, img_size=(721, 1440), patch_size=(2, 4, 4), embed_dim=192, num_heads=(6, 12, 12, 6), window_size=(2, 6, 12), config=None)`，`Pangu_stage2.forward(self, x)`（`src/onescience/models/pangu_distributed_4stage/pangu_distributed_4stage.py:449`）
+- `Pangu_stage3(self, img_size=(721, 1440), patch_size=(2, 4, 4), embed_dim=192, num_heads=(6, 12, 12, 6), window_size=(2, 6, 12), config=None)`，`Pangu_stage3.forward(self, x)`（`src/onescience/models/pangu_distributed_4stage/pangu_distributed_4stage.py:585`）
+
+
+两阶段流水线版本公开独立阶段类。阶段交接使用本模块定义的布局，配置和权重需与同一拆分对应。
+
+- `Pangu_stage0(self, img_size=(721, 1440), patch_size=(2, 4, 4), embed_dim=192, num_heads=(6, 12, 12, 6), window_size=(2, 6, 12), config=None)`，`Pangu_stage0.forward(self, x)`（`src/onescience/models/pangu_distributed/pangu_distributed.py:220`）
+- `Pangu_stage1(self, img_size=(721, 1440), patch_size=(2, 4, 4), embed_dim=192, num_heads=(6, 12, 12, 6), window_size=(2, 6, 12), config=None)`，`Pangu_stage1.forward(self, x)`（`src/onescience/models/pangu_distributed/pangu_distributed.py:361`）
+
+
 - `{onescience_path}/onescience/src/onescience/models/pangu/pangu.py`
 - `{onescience_path}/onescience/src/onescience/modules/fuser/pangufuser.py`
 - `{onescience_path}/onescience/src/onescience/modules/sample/pangudownsample.py`

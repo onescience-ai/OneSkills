@@ -28,6 +28,8 @@ curl -f -C - -o dcu-vasp642-25Aug2026-dtk2604-all.tar.gz "$PACKAGE_URL"
 
 ## runtime_environment
 
+运行本原语时，默认必须执行 `module load sghpc-mpi-gcc/26.3` 和 `module load sghpcdas/25.6` 加载 MPI 和 DTK 运行环境。
+
 适配器默认使用 `module use /work2/share/sghpc_sdk/modulefiles/`、`sghpc-mpi/26.10-gcc`、`compiler/intel/2021.3.0` 和 `mpi/intelmpi/2021.3.0`，再加载包内 `env.sh`。模块不匹配时检查 `module avail` 与 `ldd`，通过 `--modulepath`、`--mpi-module`、`--intel-module`、`--intelmpi-module` 显式指定经确认的替代环境。单节点脚本使用 `I_MPI_FABRICS=shm` 与 `HSA_FORCE_FINE_GRAIN_PCIE=1`；后者在一个包内算例中与成功进入主循环相关，但不是普适结论。Slurm 分配的 DCU 设备可见性以实际环境为准。
 
 单 DCU 或多 DCU 用 `--dcus N`；多 DCU 每 MPI 进程绑定一个 DCU。依赖非空 `WAVECAR`、`CHGCAR` 的重启算例要注意它们在重跑时会被归档。

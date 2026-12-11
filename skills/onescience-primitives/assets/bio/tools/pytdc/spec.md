@@ -62,3 +62,5 @@ No source scripts were promoted as execution assets in this batch. Source-side f
 # provenance
 
 Distilled from `scientific-agent-skills/skills/pytdc`.
+
+Training guidance: [pytdc](https://github.com/K-Dense-AI/scientific-agent-skills/blob/c21d13b3cc2894680229ba9959a53281acb9200e/skills/pytdc/SKILL.md) at the pinned upstream revision.

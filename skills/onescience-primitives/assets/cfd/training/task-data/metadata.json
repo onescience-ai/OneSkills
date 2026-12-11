@@ -1,0 +1,11 @@
+{
+  "name": "task-data",
+  "type": "training",
+  "domain": "cfd",
+  "version": "1.1.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "用于稳态流体代理、非稳态场预测、求解器修正和 PINN，定义网格、物理字段、时序窗口和边界条件，按轨迹、几何或工况独立划分并核对重映射误差。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:task-data", "流体场", "网格", "PINN", "轨迹", "工况", "数据泄漏", "粗高保真", "多相流"]
+}

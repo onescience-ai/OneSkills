@@ -55,3 +55,5 @@ No source scripts were promoted in this batch. Source-side file counts were: ref
 # provenance
 
 Distilled from `scientific-agent-skills/skills/torchdrug`.
+
+Training guidance: [torchdrug](https://github.com/K-Dense-AI/scientific-agent-skills/blob/c21d13b3cc2894680229ba9959a53281acb9200e/skills/torchdrug/SKILL.md) at the pinned upstream revision.

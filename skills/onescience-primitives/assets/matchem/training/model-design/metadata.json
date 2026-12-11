@@ -1,0 +1,11 @@
+{
+  "name": "model-design",
+  "type": "training",
+  "domain": "matchem",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "按材料输入、对称性、输出类型与规模选择成分基线、周期图、等变原子势或生成模型，比较空间交互、平滑截断与直接力和保守力。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:model-design", "材料性质预测", "等变图网络", "高体阶", "能量导数", "晶体扩散"]
+}

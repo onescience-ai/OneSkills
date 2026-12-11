@@ -39,6 +39,8 @@ Expected outputs include selected test or model, assumption diagnostics, effect 
 
 Distilled from `scientific-agent-skills/skills/statistical-analysis` version `1.1`. Scripts were not copied.
 
+Training guidance: [statistical-analysis](https://github.com/K-Dense-AI/scientific-agent-skills/blob/c21d13b3cc2894680229ba9959a53281acb9200e/skills/statistical-analysis/SKILL.md) at the pinned upstream revision.
+
 # knowledge_assets
 
 - `references/test_selection_guide.md`: map design and variable structure to tests or models.

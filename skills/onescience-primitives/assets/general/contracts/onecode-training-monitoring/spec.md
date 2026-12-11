@@ -21,7 +21,7 @@
 
 区分命令发起位置、实际训练环境、采集连接：OneCode 本地 Bash 里的 SSH 命令在远端训练，不能把本地当成采集目标。平台只对可确认的执行形态自动准备监控：原本地/SSH执行、单条 literal SSH 远端命令及原 SCNet 提交。连接通过账号已有目标的主机、用户、端口唯一匹配，仍校验访问范围；不能把 DCU、队列或 region 当成文件连接，也不能取消目标校验。不可识别的嵌套包装、动态展开、多跳或不确定目标保留原训练命令，监控报告 unavailable，不扫描任意脚本源码猜执行链。
 
-监控准备成功时，平台为当前调用分配 task/run/attempt 身份及唯一 ONECODE_RUNTIME_MANIFEST，并持久化当前 session。在现有传输边界注入 ONECODE_TASK_ID、ONECODE_RUN_ID、ONECODE_ATTEMPT_ID、ONECODE_EXECUTION_TARGET、ONECODE_RUNTIME_MANIFEST、ONECODE_REGION 等完整上下文；支持的直接 SSH 形态把变量注入远端命令。调度脚本需保持已有环境继承（例如 sbatch 默认/--export=ALL），不可自行丢弃或重写这些变量。对自定义包装脚本不声称自动跨越隐藏传输边界；监控不可用不影响原训练。
+监控准备成功时，平台为当前调用分配 task/run/attempt 身份、独立 ONECODE_TENSORBOARD_DIR，并直接将该目录绑定为采集来源，同时持久化当前 session。在现有传输边界注入 ONECODE_TASK_ID、ONECODE_RUN_ID、ONECODE_ATTEMPT_ID、ONECODE_EXECUTION_TARGET、ONECODE_TENSORBOARD_DIR、ONECODE_REGION 等上下文；ONECODE_RUNTIME_MANIFEST 路径继续保留兼容和特殊报告用途，默认目录采集不要求写入该文件。本地/SSH 默认不轮询报告，SCNet 可独立读取报告确认实际子作业。支持的直接 SSH 形态把变量注入远端命令。调度脚本需保持已有环境继承（例如 sbatch 默认/--export=ALL），不可自行丢弃或重写这些变量。对自定义包装脚本不声称自动跨越隐藏传输边界；监控不可用不影响原训练。
 
 监控准备失败时返回 ONECODE_EXECUTION_RESULT 的监控 warning，继续执行原训练一次。依原工具返回保留真实作业号、输出和退出码，不把监控失败当提交失败，不据此重跑训练。此前提交响应不明的同一任务必须先核对实际作业，禁止猜测未提交后重试。原调用仍由已有权限、取消机制与执行编排负责。
 
@@ -29,15 +29,15 @@
 
 按通用工具卡的可选监控边界隔离调用；已有 OptionalTrainingMonitor 可复用，但它是项目/技能辅助而不是 OneScience 公共 API，不要求复制新的执行资产。OneScience 的 import、MonitorConfig、MetricSpec 和 create_monitor 放进 factory；原生后端独立于这些类型。既有运行身份和输出目录在 factory 外准备，两个后端共用。factory 不能包含模型/数据初始化或训练计算。
 
-有完整平台身份时，以 ONECODE_RUN_ID/ONECODE_ATTEMPT_ID 配置实际后端，优先采用平台注入的 ONECODE_TENSORBOARD_DIR 作为本次独立事件根目录；所有 rank 共用身份，不能每个 rank 自行产生不同 attempt。若完全独立运行，允许使用训练配置中的显式运行身份采集本地数据，但不得伪造平台绑定。没有完整平台 task/run/attempt/target/manifest 时，跳过平台报告并记录告警；禁止写空字符串身份的 runtime.json，禁止自行默认到共享 $ROOT/runtime.json。
+有完整平台身份时，以 ONECODE_RUN_ID/ONECODE_ATTEMPT_ID 配置实际后端，使用平台注入的 ONECODE_TENSORBOARD_DIR 作为本次独立事件根目录；所有 rank 共用身份，不能每个 rank 自行产生不同 attempt。默认目录由平台直接采集，不手写 runtime.json，不为目录绑定增加报告动作。若完全独立运行，允许使用训练配置中的显式运行身份采集本地数据，但不得伪造平台绑定。特殊报告需要完整平台 task/run/attempt/target 和注入的 manifest 路径；缺少时跳过该报告并记录告警，禁止写空字符串身份的 runtime.json，禁止自行默认到共享 $ROOT/runtime.json。
 
 使用适配器的 record_train/record_validation、start_phase/end_phase、flush/close 等监控调用。with monitor.stage(...) 仅包围测时，训练体异常必须继续向外传播。Loss 使用训练已有且口径正确的 scalar，不因监控改变通信、梯度、AMP、优化器、checkpoint 或早停逻辑。生命周期以 finally/with 关闭；close 的 closed/error/pending_records 与训练结果分别报告。OneScience 组件不可用时按任务卡使用已有原生 TensorBoard；两个后端均不可用且禁止安装时才标 unavailable。原生分支按真实能力报告，不声称高级指标或全局聚合完整。
 
-rank 0 初始化真实 writer 后，通过平台接入辅助上报真实绝对目录；裸 TrainingMonitor 没有 publish_runtime 方法。已有 OptionalTrainingMonitor 提供该辅助，新生成代码可使用本卡 usage 的等价清单上报片段。写入位置仅为实际执行环境注入的 ONECODE_RUNTIME_MANIFEST；原子写 onecode.training/v1、kind=training、taskId/runId/attemptId、executionTargetRef、eventRoot，以及有值时的真实 SLURM_JOB_ID/region。eventRoot 指向当前 attempt 中实际事件所在目录或其精确独立根目录；多 rank 不读取旧汇总代，不将 sources 原始分段当 TensorBoard 事件。不得按 latest、ls|tail、名称相似或旧日志选择目录。
+默认目录初始化真实 writer 后即可写指标，不调用 publish_runtime 来完成目录绑定。只有实际自定义目录发现或 SCNet 子作业身份交接需要报告：自定义目录发现须在提交中显式配置 monitoring.runtime_manifest_path；已明确提供 monitoring.event_root 的目录也由平台直接绑定，不得由后续报告任意换绑。特殊报告复用已有 OptionalTrainingMonitor 辅助或本卡 usage 的标准函数，不自行拼装协议 JSON；裸 TrainingMonitor 没有 publish_runtime 方法。写入位置仅为实际执行环境注入的 ONECODE_RUNTIME_MANIFEST；原子写 onecode.training/v1、kind=training、taskId/runId/attemptId、executionTargetRef、eventRoot，以及有值时的真实 SLURM_JOB_ID/region。eventRoot 指向当前 attempt 中实际事件所在目录或其精确独立根目录；多 rank 不读取旧汇总代，不将 sources 原始分段当 TensorBoard 事件。不得按 latest、ls|tail、名称相似或旧日志选择目录。
 
 ### 当前采集、展示与按需诊断
 
-平台继续读取本次执行的精确运行报告，校验身份、目标、作业与事件目录后交给已有增量采集器和 TensorBoard。标准事件产生后按已绑定目录采集展示，正常流程不额外执行 verify、最小点数检查或页面验收。
+默认采集直接使用平台已分配并授权的事件目录，不等待运行报告；标准事件产生后交给已有增量采集器和 TensorBoard。SCNet 子作业报告独立校验身份、目标、作业与目录，缺失或错误报告不能将外层启动器结果当成子作业结果，也不阻断已绑定默认目录的指标采集。自定义目录发现及已有历史记录继续按原报告规则校验。正常流程不额外执行 verify、最小点数检查或页面验收。
 
 普通作业、未提交候选和准备失败项不伪装成已执行训练；已确认训练可以显示等待数据或采集失败。真实训练结果、事件写入、采集状态和页面状态分别报告，监控缺失不推断训练失败。
 
@@ -63,4 +63,4 @@ control.paused 是持久意图：错误恢复不能解除暂停，暂停不停�
 
 ## 训练退出结果与重试
 
-当前身份清单可在结束时原子补写 trainingExitCode（0–255 整数）；0 表示训练成功，非零仅表示真实业务失败。监控缺失/verify waiting 不是非零训练结果。平台继续读取已确认清单以接收真实训练退出结果，结果一经确认不可改写。受管任务提交去重、不确定提交核对和重试准入由原提交流程负责；监控只维护自身身份及记录幂等，不额外决定是否重跑训练。SCNet completed 只是终态，不能单独证明训练成功；在已终止且无成功证据时明确 retry 可沿用 run、新建 attempt，已知训练成功则不能因监控问题重试。禁止把 retry 改 new 绕过拒绝。
+普通受管执行直接复用原任务状态和退出码，不要求为监控额外生成结束报告。需要特殊报告的执行可在当前身份清单结束时原子补写 trainingExitCode（0–255 整数）；0 表示训练成功，非零仅表示真实业务失败。监控缺失/verify waiting 不是非零训练结果。此类执行继续读取已确认清单以接收真实训练退出结果，结果一经确认不可改写。受管任务提交去重、不确定提交核对和重试准入由原提交流程负责；监控只维护自身身份及记录幂等，不额外决定是否重跑训练。SCNet completed 只是终态，不能单独证明训练成功；在已终止且无成功证据时明确 retry 可沿用 run、新建 attempt，已知训练成功则不能因监控问题重试。禁止把 retry 改 new 绕过拒绝。

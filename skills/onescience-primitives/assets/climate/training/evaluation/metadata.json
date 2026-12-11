@@ -1,0 +1,11 @@
+{
+  "name": "evaluation",
+  "type": "training",
+  "domain": "climate",
+  "version": "1.1.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "用于天气预报、集合、降尺度与长期气候模拟的训练验收，核对纬度面积加权指标、极端与可靠性、独立切片、时空一致性及长期收支与强迫响应。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:evaluation", "ACE2-ERA5", "RMSE", "ACC", "CRPS", "极端天气", "气候模拟", "内部变率", "强迫响应", "质量与水分收支"]
+}

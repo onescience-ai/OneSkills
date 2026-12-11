@@ -1,0 +1,11 @@
+{
+  "name": "task-data",
+  "type": "training",
+  "domain": "matchem",
+  "version": "1.1.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "为材料性质预测、原子势和晶体生成选择数据与独立基准，判断跨来源 DFT 标签、多保真与非平衡语料适用性，并按晶体原型、轨迹、分子骨架或实体划分。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:task-data", "LeMat-Traj", "LeMat-BulkUnique", "原子势", "DFT 标签兼容性", "重复晶体", "弛豫轨迹", "分子性质", "scaffold", "晶体生成"]
+}

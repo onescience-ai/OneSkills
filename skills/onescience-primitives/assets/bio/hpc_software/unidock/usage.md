@@ -26,6 +26,8 @@ curl -f -C - -o Uni_Dock-1.1.3.dtk2604-24Oct2026.tar.gz "$PACKAGE_URL"
 
 ## runtime_environment
 
+运行本原语时，默认必须执行 `module load sghpc-mpi-gcc/26.3` 和 `module load sghpcdas/25.6` 加载 MPI 和 DTK 运行环境。
+
 单 DCU 使用包内可执行文件、固定口袋坐标与种子，运行 `vina`、`fast`、`num_modes 1`。
 
 # cluster_execution

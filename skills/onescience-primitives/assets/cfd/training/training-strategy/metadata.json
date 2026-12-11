@@ -1,0 +1,11 @@
+{
+  "name": "training-strategy",
+  "type": "training",
+  "domain": "cfd",
+  "version": "1.1.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "用于流场代理、神经算子、PINN 和求解器修正，选用逐变量损失与物理约束，并比较真值单步、扰动单步、多步展开、直预测和在环训练的梯度与资源代价。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:training-strategy", "PINN", "相对 L2", "PDE 残差", "rollout", "teacher forcing", "求解器在环", "训练课程"]
+}

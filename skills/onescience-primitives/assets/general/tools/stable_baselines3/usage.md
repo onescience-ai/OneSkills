@@ -3,8 +3,8 @@
 1. Match the task to `general.tools.stable_baselines3` by domain, package, workflow, or artifact type.
 2. Retrieve the summary content first and inspect `knowledge_assets` when detailed guidance is needed.
 3. Bind task-specific inputs, versions, and provenance before choosing an execution route.
-4. Hand off computation to a reviewed executor, notebook, or future execution asset.
-5. Return outputs with limitations, validation checks, and source assumptions.
+4. Reuse native learn, callbacks and save/load for training; distinguish environment transitions from gradient updates.
+5. Preserve the state required for the agreed resume semantics and evaluate on independent scenarios/seeds, keeping terminated and truncated distinct.
 
 # source_usage_signals
 
@@ -12,7 +12,7 @@
 - [SBX](https://github.com/araffin/sbx): SB3 + JAX implementations for users who prefer JAX over PyTorch
 - total_timesteps is a lower bound; actual training may exceed this due to batch collection
 - Use model.load() as a static method, not on an existing instance
-- The replay buffer is NOT saved with the model to save space
+- The replay buffer is NOT saved with the model; save/load it separately when required, along with VecNormalize, schedule and environment configuration.
 - PPO/A2C: General-purpose, supports all action space types, good for multiprocessing
 
 # migrated_knowledge

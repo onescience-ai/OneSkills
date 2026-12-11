@@ -1,6 +1,6 @@
 ---
 name: onescience-online-knowledge
-description: OneScience 统一在线查证技能。为任务一次性补齐三类承重知识——①文献（论文题录/摘要/数值/引用）②晶体结构与物质数据（COD 等开放数据库的真实 CIF→晶格参数/空间群/分数坐标）③软件级计算参数（VASP/QE/CASTEP 的 INCAR 标签、截断能、k 点、GIPAW 设置等惯例值）。核心纪律：线上优先，线上确实取不到才允许回退到模型先验，但模型先验必须显式标注「⚠ 未经在线核实」且严禁冒充某篇文献/数据库的出处；结构数据下载后必须用化学式回验、绝不默写坐标；任何一类知识缺失都不构成 blocked 理由（不因缺知识而停摆，而是降级为「带标注的先验」继续跑）。type=executor，作为 primitives/orchestrator 的剩余知识在线查证 executor；具名模型/数据集说明须先有本轮魔搭 OneScience 尝试回执，只消费其未覆盖缺口；其他科学知识可直接查证。只产出会话级结构化证据对象与交接种子，不写卡片库。
+description: OneScience 统一在线查证技能。为任务一次性补齐三类承重知识——①文献（论文题录/摘要/数值/引用）②晶体结构与物质数据（COD 等开放数据库的真实 CIF→晶格参数/空间群/分数坐标）③软件级计算参数（VASP/QE/CASTEP 的 INCAR 标签、截断能、k 点、GIPAW 设置等惯例值）。核心纪律：线上优先，线上确实取不到才允许回退到模型先验，但模型先验必须显式标注「⚠ 未经在线核实」且严禁冒充某篇文献/数据库的出处；结构数据下载后必须用化学式回验、绝不默写坐标；任何一类知识缺失都不构成 blocked 理由（不因缺知识而停摆，而是降级为「带标注的先验」继续跑）。type=executor，作为 primitives/orchestrator 的剩余知识在线查证 executor；由原语发起的知识兜底须先有对应知识项的本轮魔搭 OneScience 尝试回执，只消费其未覆盖缺口；其他科学知识可直接查证。只产出会话级结构化证据对象与交接种子，不写卡片库。
 type: executor
 capabilities:
   owns:
@@ -44,7 +44,7 @@ capabilities:
 本技能支持两种输入方式：
 
 1. **上下文 handoff**（默认）：从调用方传入的 `step_handoff` 获取任务信息（待查证的知识点清单、目标域、化学式/物质名、软件栈等）。
-2. **文件 handoff**（autonomous_mode）：从 `.onescience/handoff/step_{step_id}.yaml` 读取；结果写入 `step_{step_id}_result.yaml`。
+2. **文件 handoff**（autonomous_mode）：从 已绑定的请求文件 读取；结果写入 `step_{step_id}_result.yaml`。
 
 启动时优先检查 `.onescience/handoff/` 是否存在交接文件；存在则文件模式，否则上下文模式。
 
@@ -147,10 +147,7 @@ capabilities:
 
 ## 五、与 orchestrator / primitives 的衔接
 
-- `knowledge_gap=true` 时先识别缺失知识：模型/数据集说明必须先有本轮魔搭尝试回执且仍有未覆盖项；其他科学知识可直接交本技能。不得把本地无命中直接等价为文献检索。
-- **启动校验**：按 [共同兜底门禁协议](../onescience-primitives/references/knowledge_fallback_protocol.md) 读取任务根目录 gaps/handoff，核对 `session_id/retrieval_id/knowledge_requests/remaining_gaps/repository_receipts`。缺口为空或前置凭证不足时拒绝查证，交回调用方补齐流程；这属于协议纠正，不是联网失败。
-- 在缺口兜底中，三个检索脚本须携带 `--gate-context <任务目录>/.onescience/gaps.jsonl --request-id <retrieval_id> --session-id <session_id> --gap-id <剩余知识ID>`；参数通道同时加 `--live`。脚本复用共同校验器，执行后保存独立 `retrieval_receipt.json`，其 stdout 的 `onescience_receipt` 路径加入 `online_receipts`。加载技能不代表检索完成，不能解除 Gate B。
-- 逐项读取内容并登记 `coverage` 后更新完整状态快照；仍有缺口时保留 `remaining_gaps`。真实尝试后的降级必须显式记录范围与限制，不把先验或离线标成 resolved。
+- 原语发起的知识兜底按[当前检索交接](../onescience-primitives/references/knowledge_fallback_protocol.md)核验魔搭实际回执，只消费未覆盖项。原语入口 `continue` 会执行本技能的检索脚本。补查脚本使用 `--knowledge-context`、`--gap-id` 和 `--workdir`，参数查证另加 `--live`。\n- 逐项读取正文并核对覆盖情况，将实际回执和剩余缺项交还原语。
 - 本技能回传 `online_knowledge.json`，其中：
   - `verified_online=true` 的条目 → 下游可直接作为承重参数，引用其 `provenance`。
   - `source_type=model-prior` 的条目 → 下游可继续用（不停摆），但在方案/报告里**必须原样保留 `⚠ 未经在线核实` 标注**，不得升格为「来自文献/数据库」。
@@ -188,7 +185,7 @@ python3 scripts/lit_search.py "glycine polymorph alpha gamma 13C 15N solid-state
 # 检索式自己控（| 分隔多条，每条 ≤4 词）：
 python3 scripts/lit_search.py "glycine GIPAW" --sub-queries "glycine GIPAW|glycine NMR chemical shift|polymorph magnetic shielding"
 ```
-> 输出条数用 `--top N` 控制，**不要用 shell `head`/`tail` 再截**（截断会使上层看不到 `domain_match_summary`/`caveat` 而误判）。完整结果始终落在 `<workdir>/lit_result.json`。脚本输出的 `domain_match_summary` 可直接抄进 `gaps.jsonl`，无需自行点数。
+> 输出条数用 `--top N` 控制，**不要用 shell `head`/`tail` 再截**（截断会使上层看不到 `domain_match_summary`/`caveat` 而误判）。完整结果始终落在 `<workdir>/lit_result.json`。脚本输出的 `domain_match_summary` 可直接作为交接字段。
 
 **B · 结构取数**（详见 `scripts/structure_fetch.py`）
 ```bash
@@ -223,7 +220,7 @@ python3 scripts/check_provenance.py --answer ./answer.md --workdir ./online_kb
 5. 缺任何一类知识都**不 blocked**——降级为带标注先验继续跑；如实标注即可。
 6. 网络异常 → `[OFFLINE]` + 如实标注 + 正常退出，绝不崩溃中断上层。
 7. 输出统一走 `online_knowledge.json` schema，字段齐全（source_type / evidence_level / verified_online / self_verified / provenance）。
-8. `domain_match` 以脚本给出的客观判定为准（看 `domain_match_basis`）：上层**只能改严（exact→adjacent）不得改松**；`gaps.jsonl` 的 `domain_match_summary` 直接抄脚本输出的同名字段，不得自行点数。
+8. `domain_match` 以脚本给出的客观判定为准（看 `domain_match_basis`）：上层**只能改严（exact→adjacent）不得改松**；交接的 `domain_match_summary` 直接抄脚本输出的同名字段，不得自行点数。
 9. `evidence_level=abstract-only` 的文献**禁止承载任何数值**；缺数值就如实标 `knowledge_gap` 或走带 `⚠` 的先验值，绝不无出处默写。
 10. 交付前逐条自检：这条真值是哪来的？在线的有没有出处？先验的有没有 `⚠` 标注且没赖给文献？
 11. **可机判版铁律 1**：终稿交付前必跑 `scripts/check_provenance.py`——每个具体标识符要么逐字见于本轮工具证据（`lit_result.json`/`structure_result.json`/`param_result.json`/回验 CIF），要么**同一行**标为模型先验；退出码 2 未修而交付即协议错误。自己写的 `online_knowledge.json` 不构成出处（循环论证）。

@@ -25,7 +25,7 @@
 | dataset | `~/.onescience/datasets/<name>/raw/` |
 | model | `~/.onescience/models/<name>/` |
 
-缓存根默认 `~/.onescience`，可用 `ONESCIENCE_RESOURCE_HOME` 整体改写（系统盘小时尤其有用）；附加只读探测目录用 `ONESCIENCE_DATASETS_DIR` / `ONESCIENCE_MODELS_DIR`，与 `onescience-data-standardizer` 用的是同一批变量，所以一边取到的数据另一边不会重复下载。
+缓存根默认 `~/.onescience`，可用 `ONESCIENCE_RESOURCE_HOME` 整体改写（系统盘小时尤其有用）。有任务运行目录时，固定 OneStore 根优先于任务内副本，下载默认发布到 `<任务运行目录>/<name>/`。
 
 - 命中判定 = 目录下**至少一个可见文件**（相对路径每一段都不以 `.` 开头）。SDK 记账残留（`.lock/`、`._____temp/`、`.mdl`/`.msc`）不算命中。
 - 探到统一缓存目录时 `resolution_method=cache_hit`，其余本地命中（工作区、共享库、注册表里的外部路径）记 `local_probe`；两者都不会发网络请求。

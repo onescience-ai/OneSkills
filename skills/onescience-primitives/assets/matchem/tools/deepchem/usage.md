@@ -2,9 +2,9 @@
 
 1. Match the task to `matchem.tools.deepchem` by domain, package, workflow, or artifact type.
 2. Retrieve the summary content first and inspect `knowledge_assets` when detailed guidance is needed.
-3. Bind task-specific inputs, versions, and provenance before choosing an execution route.
+3. Match the DeepChem model to its featurizer and edge features; preserve Dataset.w for missing labels and fitted transformer state.
 4. Hand off computation to a reviewed executor, notebook, or future execution asset.
-5. Return outputs with limitations, validation checks, and source assumptions.
+5. Preserve scaffold/group/time split IDs and evaluate in original label units; report undefined AUC rather than silently replacing it with zero.
 
 # source_usage_signals
 

@@ -13,7 +13,7 @@
 - 运行目标和硬件约束
 - 必需输出和验证标准
 
-非平凡代码生成或仓库编辑应使用 `onescience-coder`。交接包含当前步骤需要的路径、散列、契约、参数默认值和阻塞项；大文本保持为 infer 任务产物，由 coder 在技能执行上下文按需读取并校验，不重复内嵌全文。
+非平凡代码生成或仓库编辑应提出 Coder 实现依赖，由编排器正式派发，并在产物就绪后续接本阶段。交接包含当前步骤需要的路径、散列、契约、参数默认值和阻塞项；大文本保持为 infer 任务产物，由 coder 在技能执行上下文按需读取并校验，不重复内嵌全文。
 
 ## Pipeline 要求
 
@@ -129,7 +129,7 @@ print(f'Best seed: {best[\"seed\"]}, score: {best.get(\"confidence_score\", \"N/
 ```text
 infer_handoff=true
 task_method=inference_codegen
-infer_workdir=<code_save_dir>/.infer_work/<run_id>
+infer_workdir=<resolved_inference_record_dir>
 repro_artifact_dir=<repro_artifact_dir>
 code_save_dir=<用户代码保存目录>
 model_knowledge_path=<infer_workdir>/model_knowledge.md

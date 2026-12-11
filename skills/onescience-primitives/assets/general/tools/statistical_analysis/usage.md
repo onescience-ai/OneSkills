@@ -11,11 +11,11 @@ uv pip install "pymc>=5.0" "arviz>=1.0"
 2. Inspect data quality, missingness, group sizes, and raw distributions.
 3. Choose the test or model that matches the design.
 4. Check assumptions and document remedial choices.
-5. Report estimates, uncertainty, effect sizes, diagnostics, and limitations.
+5. Report estimates, uncertainty, effect sizes, diagnostics and limitations; training comparisons retain independent sample/seed units, metric denominators and comparable evaluation conditions.
 
 # usage_notes
 
-- Label exploratory analyses separately from planned analyses.
+- Label exploratory analyses separately from planned analyses; training loss does not replace held-out evaluation, and thresholds or retry rules must not be changed after inspecting results.
 - Correct for multiple comparisons when running test families.
 - Report non-significant results and sensitivity limits.
 - Keep the runnable analysis script or notebook with the result.

@@ -4,6 +4,8 @@
 
 ## Checkpoint 和 Config
 
+在 `model_loading_plan.md` 按候选记录模型 revision/config、原生 runner、权重格式及分片、键映射、dtype/设备和预处理资产。逐条记录实际 missing/unexpected keys 与契约允许的差异，未约定的失配暂停该路径。转换时保留原权重身份和映射，获准后用固定输入核验转换前后的可比输出。
+
 解析以下内容：
 
 - Checkpoint URI 或本地路径

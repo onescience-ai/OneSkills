@@ -46,7 +46,7 @@
 **A. 知识层门禁（domain_match，修文献跨域迁移当本次参数）**：
 - 仓库文档来自 `online_evidence.repository_docs[]`，核对本轮 README 回执、需求覆盖与 source_url；模型规格/数据格式可引用正文，不冒充论文或本轮实验证据。下述 domain_match/二轮 exact=0 门禁仅用于实际走文献通道的知识缺口，不因只有有效 README 而强制补文献；结构回验要求不变。是否继续检索按 fallback_resolution 与 remaining_gaps，不以 online_evidence 非空判定完成。
 - `resource_retrieval_result.online_evidence.citations[]` 每条必须带 `domain_match ∈ {exact, adjacent, cross_domain}` 标签（由 primitives step 11 / live-literature Step 5 产出；orchestrator 消费时复核）。
-- `domain_match=cross_domain` 的文献**只能作为方法学参考**（验证思路、网格无关性方法、湍流模型候选等），**不得作为本次任务的参数/阈值/几何/工况来源**；若被引为参数来源，该参数自动降级为 `pending_user_confirmation`，并向 gaps.jsonl 追加 `gate_hit=domain_mismatch` 缺口行。
+- `domain_match=cross_domain` 的文献**只能作为方法学参考**（验证思路、网格无关性方法、湍流模型候选等），**不得作为本次任务的参数/阈值/几何/工况来源**；若被引为参数来源，该参数自动降级为 `pending_user_confirmation`。
 - 兜底检索完成后池内 `domain_match=exact` 数为 0 时：必须触发第二轮更精准 query（query 强制包含场景锚词，如「immersion cooling」「data center」），仍为 0 则如实标注「在线兜底形式成功、实质未命中目标域」，相关科学结论保持 BLOCKED 或诚实 PARTIAL，不得用 adjacent/cross_domain 文献硬凑本次参数。
 
 **B. 计划层门禁（参数四态标签，修 planning-time 把候选写成本次研究参数）**：
@@ -55,13 +55,13 @@
   * `literature_candidate`：附来源 `[n]` + 该文献 `domain_match` + 与本任务研究对象的适用性判断（同域/近域/跨域）
   * `pending_user_confirmation`：agent 提出的候选，用户确认后才允许进入执行
   * `blocked_missing`：不可推断且无文献支持，必须 BLOCKED
-- **REJECT 门禁**：planning 产物中只要存在**未打四态标签的裸数字**，该 planning 步骤直接判 REJECT，不得标 completed、不得进入执行阶段，并向 gaps.jsonl 追加 `gate_hit=bare_number_reject`。
+- **REJECT 门禁**：planning 产物中只要存在**未打四态标签的裸数字**，该 planning 步骤直接判 REJECT，不得标 completed、不得进入执行阶段。
 - `literature_candidate` / `pending_user_confirmation` 参数**不得**在执行阶段被静默升格为 `confirmed_input`；升格必须有用户本轮明确确认记录（`user_confirmation` 事件）。
 - 本门禁**不因「最后停在 BLOCKED」而豁免**：ws06 式「planning 里写死 600×1000×2000 mm、y+≈1、500-1000 万网格但无来源」同样 REJECT。
 
 **C. 执行层门禁（result_identity，修 smoke/demo 输出被抬成科研结果）**：
 - 每个 executor_step 的 `execution_result` 必须声明 `result_identity ∈ {research_result, engineering_demo, smoke_test, not_a_result}`。
-- **关键词自动锁**：executor 产出的脚本/日志/报告自述中出现 `smoke`、`demo`、`simplified`、`toy`、`not suitable for production`、`demonstration only`、`engineering_validation(smoke` 等任一关键词时，orchestrator **自动锁定**该 step 的 `result_identity=not_a_result`，executor 不得自行申报更高身份；锁定动作向 gaps.jsonl 追加 `gate_hit=result_identity_lock`。
+- **关键词自动锁**：executor 产出的脚本/日志/报告自述中出现 `smoke`、`demo`、`simplified`、`toy`、`not suitable for production`、`demonstration only`、`engineering_validation(smoke` 等任一关键词时，orchestrator **自动锁定**该 step 的 `result_identity=not_a_result`，executor 不得自行申报更高身份。锁定动作记入步骤事件。
 - `result_identity ∈ {engineering_demo, smoke_test, not_a_result}` 的 step：
   * 状态只能标 `DEMO_PASS` / `PARTIAL` / `BLOCKED`，**禁止标 PASS**；
   * 其输出**禁止**进入最终报告的「关键发现 / 科研结论」段，只能进入「方法演示 / 脚手架」段，且前置标注「以下为演示输出，不构成本次科研结论」；
@@ -69,11 +69,19 @@
 - **输入门禁 ≠ 结果身份门禁**：用户确认「使用默认示例/典型参数/推荐值」只解除 `input_gate`（允许用默认值继续执行），**不解除** `result_identity_gate`（默认值跑出来的产物仍是 `engineering_demo`，不是 `research_result`）。orchestrator 必须在 `user_confirmation` 事件里显式记录本次解除的是哪道门，不得把前者当后者的授权。
 
 **D. 验收层门禁（验证 FAIL 级联回退 + complete_with_caveats，修验证失败后仍判 PASS/complete）**：
-- **级联回退**：验证类 step（网格独立性/能量守恒/可复现审计/指标对标等）判 FAIL 时，orchestrator 必须**自动回退**其上游所有已标 PASS 的 step：PASS → `UNVERIFIED`（产物被失败验证覆盖）或 `PARTIAL`；回退动作写入 `validation_rollback` event 并向 gaps.jsonl 追加 `gate_hit=validation_rollback`，不得静默。
-- **complete 门禁**：`task_state.status=complete` 的前提是**同时满足**：① 所有 step 的 `result_identity=research_result`；② 所有验证类 step PASS；③ 无未解除的 `blocked_missing` 参数；④ **可视化交付契约满足**（`REPORT_single.html` 已落盘且非空、零外链、含内嵌图，见 SKILL.md「可视化交付契约」节）。任一不满足时 status 只能是 `complete_with_caveats`（工程链跑通但存在 not_a_result/DEMO_PASS 或验证 PARTIAL 或可视化缺失）、`partial`（验证 FAIL 且无可交付回退产物）或 `blocked`；降级动作向 gaps.jsonl 追加 `gate_hit=complete_downgrade`。
-- **结论前置标注**：`complete_with_caveats` / `partial` 状态下，最终输出**第一行必须**前置：「⚠ 本次未产生科研结论，以下为方法演示/工程脚手架输出，验证状态：<FAIL/PARTIAL 明细>」；禁止把演示数值（如「最大温升 1.03 K」「换热系数 35249 W/(m²·K)」「无热点」）写进「关键发现」段。
-- **禁止无条件完成自述**：存在验证 FAIL 或任一 `not_a_result` step 时，禁止输出「任务已完成，所有步骤均有可追溯证据链」这类无条件完成自述；必须改为「工程链已跑通，但科研验证未通过（明细），本次不产生科研结论」。
+
+下列通用身份与终态规则对普通任务不变。[科研实验闭环](research_campaign.md)使用逐主张分支：只把经 A–D 核验且审查接受的独立确认主张列为关键发现；失败验证只回退受其覆盖的主张，不影响独立通过的主张。绑定到编译、审查、最终报告的非科研交付可验收为 `done`，没有科研 PASS，不向下传播演示身份，也不得提升其引用证据的身份。`scientific_criteria_met` 还须与必需交付、无未解除的承重输入缺口、适用的可视化验收同时满足才可记 `complete`。整体未完成但已有已确认主张时列出已确认范围与缺口，不用「未产生科研结论」覆盖已确认的部分。
+- **级联回退**：验证类 step（网格独立性/能量守恒/可复现审计/指标对标等）判 FAIL 时，orchestrator 必须**自动回退**其上游所有已标 PASS 的 step：PASS → `UNVERIFIED`（产物被失败验证覆盖）或 `PARTIAL`；回退动作写入 `validation_rollback` event。
+- **complete 门禁**：要求实际科研结果的任务，`task_state.status=complete` 必须同时满足：① 科研结果步骤具有适用的 `research_result` 身份；② 必需专业验收已证明原目标全部满足，验证类步骤通过；③ 无未解除的 `blocked_missing` 参数；④ 适用的可视化交付契约满足（见 SKILL.md「可视化交付契约」节）。纯规格/代码交付沿本文件范围例外验收，编译/审查/报告沿逐主张分支验收。上述条件未齐且仍有可执行后续事项时，保持 `in_progress` 并回规划，不能用 `complete_with_caveats`、`partial` 或报告交付提前收尾。确需收束时按正式停止依据区分有限交付、预算型 `partial` 和真实外部阻断 `blocked`。
+- **结论范围标注**：最终收束为 `complete_with_caveats` / `partial` 时，首行说明未满足项与实际证据范围。仅有演示/脚手架产物时明确「不构成本次科研结论」，演示数值不得进入「关键发现」。合法负结果或部分已确认结论仍保留科研身份，不能仅因总体目标未达就改称演示。
+- **禁止无条件完成自述**：必需科研验证失败或科研产物仅有 `not_a_result` 时，不得声称所有目标已完成。分别说明已完成的实验/交付、未通过的验证及未满足目标；编译/审查/报告自身的非科研身份不否认其引用的合法科研证据。
 
 ## 门禁可观测性（A/B 归因用）
 
-A/B/C/D 任一门禁被触发（REJECT / 自动锁 / 级联回退 / status 降级 / domain 降级）时，orchestrator 必须向工作区状态目录的 `.onescience/gaps.jsonl` 追加一行（与 task_state.json 同一状态区；**严禁写进 `skills/**` 知识树内路径**，那会污染只读知识库），含 `gate_hit ∈ {domain_mismatch, bare_number_reject, result_identity_lock, validation_rollback, complete_downgrade}` 与 `gate_layer ∈ {A_knowledge, B_planning, C_execution, D_acceptance}` 字段，便于下一轮 A/B 直接统计「哪层门禁真的生效、哪层还在被绕过」，不再靠人读 session 日志归因。
+A/B/C/D 门禁命中时，在对应的现有步骤回执或事件中保留判定和证据。知识检索缺口随原语结果交接。
+
+## 正常科研负结果与待办调度
+
+对采用结构化必需判据组的协议，终态判断使用 [专业反馈检查](intent_followup.md#状态与交接) 的最新结果。待办按正式 owner 回执续接。若有待办且需收束，核对专业停止范围与适用的授权、预算或数据依据。
+
+真实数据、合法方法和完整评测产生的指标未达标仍可为research_result；不因负结果改成演示或否认已完成的实验。动作success不等于checks全部met，tier或报告交付通过不覆盖未满足目标。按intent_followup.md消费专业回执并维护待办；主控不自行重新评分、挑候选或判断追投价值。有可执行后续动作时不能靠complete_with_caveats提前结束；多轮后预算不足或真实阻断按正式依据收束并如实保留未满足项。

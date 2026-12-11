@@ -27,6 +27,8 @@ curl -f -C - -o Gromacs-v2024.1_mpi.dtk2604-17Apr2026.tar.gz "$GROMACS_MPI_PACKA
 
 ## runtime_environment
 
+运行本原语时，默认必须执行 `module load sghpc-mpi-gcc/26.3` 和 `module load sghpcdas/25.6` 加载 MPI 和 DTK 运行环境。
+
 默认使用 `module use /work2/share/sghpc_sdk/modulefiles/`、`sghpc-mpi/26.10-gcc` 和 `compiler/dtk/26.04`，随后加载**所选软件包**的 `env.sh`。包内二进制依赖 `libcudart.so.12` 和 `libcufft.so.11` 等 DTK 兼容库，库目录从模块的 `DTKROOT` 推导；不同站点先检查 `module avail`、`ldd`，必要时显式指定 `--modulepath`、`--mpi-module`、`--dtk-module` 或 `--dtk-cuda-lib-dir`。可向维护方核对站点模块配置，但不能直接加载站点编译脚本：它清空模块、设置含凭据的代理并开启命令跟踪。不要记录或传播其凭据。
 
 单进程版调用 `gmx mdrun -s 输入.tpr -deffnm gromacs-verify -nb gpu -ntmpi 1`；MPI 版调用 `gmx_mpi mdrun` 并用 `srun --mpi=pmix` 每 DCU 启动一个进程。本卡运行器根据分区计算 `-ntomp`，多 DCU 绑定每进程一个 DCU。真实包在当前登录节点已通过动态库预检与 `--version` 检查；这不证明目标计算节点的 GPU 加速运行可用。适配器只将 `gromacs-verify` 命名的计算输出及旧 Slurm 日志归档，不移动 `.tpr`、`.zip` 或提交脚本。

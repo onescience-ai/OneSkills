@@ -250,7 +250,7 @@ def determine_install_profile_ref(hardware_kind: str, access_mode: str) -> str:
 1. 接收参数：
    - `--execution-channel`: 执行通道
    - `--run-site-data`: run_site 数据（JSON字符串）
-   - `--cluster-data`: cluster 数据（JSON字符串，可选）
+   - `--cluster-data` 接收候选队列的 JSON 数组
    - `--modules`: 模块列表（可选）
 2. 执行流程：
    - 检测硬件
@@ -314,16 +314,18 @@ def determine_install_profile_ref(hardware_kind: str, access_mode: str) -> str:
         "distributed_mode": "single"
       }
     },
-    "cluster": {
-      "partition": "hpctest01",
-      "nodes": 1,
-      "gpus_per_node": 1,
-      "cpus_per_task": 8,
-      "memory": "64GB",
-      "time_limit": "02:00:00",
-      "gpu_type": "dcu",
-      "ntasks_per_node": 1
-    },
+    "cluster": [
+      {
+        "partition": "hpctest01",
+        "nodes": 1,
+        "gpus_per_node": 1,
+        "cpus_per_task": 8,
+        "memory": "64GB",
+        "time_limit": "02:00:00",
+        "gpu_type": "dcu",
+        "ntasks_per_node": 1
+      }
+    ],
     "modules": [
       "sghpc-mpi-gcc/26.3",
       "sghpcdas/25.6"
@@ -398,16 +400,18 @@ def determine_install_profile_ref(hardware_kind: str, access_mode: str) -> str:
         "distributed_mode": "single"
       }
     },
-    "cluster": {
-      "partition": "hpctest01",
-      "nodes": 1,
-      "gpus_per_node": 1,
-      "cpus_per_task": 8,
-      "memory": "64GB",
-      "time_limit": "02:00:00",
-      "gpu_type": "dcu",
-      "ntasks_per_node": 1
-    },
+    "cluster": [
+      {
+        "partition": "hpctest01",
+        "nodes": 1,
+        "gpus_per_node": 1,
+        "cpus_per_task": 8,
+        "memory": "64GB",
+        "time_limit": "02:00:00",
+        "gpu_type": "dcu",
+        "ntasks_per_node": 1
+      }
+    ],
     "modules": [
       "sghpc-mpi-gcc/26.3",
       "sghpcdas/25.6"

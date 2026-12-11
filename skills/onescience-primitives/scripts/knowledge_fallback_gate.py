@@ -44,34 +44,30 @@ def inside(file, root):
     return target
 
 
-def latest_record(file, session_id, retrieval_id):
-    try:
-        lines = Path(file).read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return None
-    for line in reversed(lines):
-        try:
-            record = json.loads(line)
-        except ValueError:
-            continue
-        if (isinstance(record, dict) and record.get("session_id") == session_id
-                and record.get("retrieval_id") == retrieval_id
-                and isinstance(record.get("knowledge_gap"), bool)):
-            return record
-    return None
+def inline_context(value):
+    record = json.loads(value)
+    require(isinstance(record, dict), "INVALID_CONTEXT", "检索上下文必须是 JSON 对象。")
+    root = Path(record["root"]).resolve(strict=True)
+    require(root.is_dir(), "INVALID_CONTEXT", "检索根目录必须是目录。")
+    require(isinstance(record.get("session_id"), str) and bool(record["session_id"])
+            and isinstance(record.get("retrieval_id"), str)
+            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", record["retrieval_id"]),
+            "RETRIEVAL_ID_REQUIRED", "检索上下文须携带有效的会话和检索 ID。")
+    return {"root": str(root), "record": record, "session_id": record["session_id"],
+            "retrieval_id": record["retrieval_id"]}
 
 
 def context(payload):
     record = payload.get("record")
     require(isinstance(record, dict) and isinstance(record.get("knowledge_gap"), bool),
-            "RETRIEVAL_DECISION_REQUIRED", "先追加本轮 gaps.jsonl 检索结论。")
+            "RETRIEVAL_DECISION_REQUIRED", "请通过检索上下文提交本地原语覆盖结论。")
     require(record.get("session_id") == payload.get("session_id")
             and record.get("retrieval_id") == payload.get("retrieval_id")
-            and bool(record.get("retrieval_id"))
-            and timestamp(record.get("ts")) >= payload.get("started_at", 0),
-            "STALE_RETRIEVAL", "检索结论必须匹配本轮 session_id、retrieval_id 和时间。")
+            and bool(record.get("retrieval_id")),
+            "STALE_RETRIEVAL", "检索结论必须匹配本轮 session_id 和 retrieval_id。")
     if not record["knowledge_gap"]:
-        require(not payload.get("local_gap_seen"), "LOCAL_GAP_IMMUTABLE", "不能将本轮已确认的本地缺口改成 false。")
+        require(not payload.get("requests_fingerprint") and not record.get("remaining_gaps"),
+                "LOCAL_GAP_IMMUTABLE", "不能将本轮已确认的本地缺口改成 false。")
         return record, {}
     entries = record.get("knowledge_requests")
     require(isinstance(entries, list) and entries, "KNOWLEDGE_INTENT_REQUIRED",
@@ -81,25 +77,27 @@ def context(payload):
         require(isinstance(entry, dict) and isinstance(entry.get("id"), str) and bool(entry["id"])
                 and entry.get("kind") in ("model", "dataset", "science")
                 and isinstance(entry.get("entity"), str) and bool(entry["entity"].strip())
+                and len(entry["entity"].strip()) <= 100
                 and isinstance(entry.get("question"), str) and bool(entry["question"].strip())
                 and entry["id"] not in requests,
                 "KNOWLEDGE_INTENT_REQUIRED", "知识请求需有唯一 id、类型、目标实体和具体问题。")
+        aliases = entry.get("aliases", [])
+        require(isinstance(aliases, list)
+                and all(isinstance(alias, str) and 0 < len(alias.strip()) <= 100 for alias in aliases),
+                "KNOWLEDGE_INTENT_REQUIRED", "查询别名须是 1 至 100 字符的名称。")
+        require(entry.get("online_channel", "literature") in ("literature", "structure", "parameter")
+                and (entry.get("online_channel") != "parameter"
+                     or isinstance(entry.get("calculation"), str) and bool(entry["calculation"].strip())),
+                "KNOWLEDGE_INTENT_REQUIRED", "参数查证须提供 calculation。")
         requests[entry["id"]] = entry
-    fingerprint = [[r["id"], r["kind"], r["entity"], r["question"]] for r in entries]
+    fingerprint = [[r["id"], r["kind"], r["entity"], r["question"], r.get("aliases", []), r.get("repo_id")]
+                   for r in entries]
     require(payload.get("requests_fingerprint", fingerprint) == fingerprint,
             "KNOWLEDGE_REQUEST_CHANGED", "本轮知识请求不能移除或改类；新需求请重新召回。")
     require(isinstance(record.get("remaining_gaps"), list)
             and all(isinstance(x, str) and x in requests for x in record["remaining_gaps"])
             and len(set(record["remaining_gaps"])) == len(record["remaining_gaps"]),
             "REMAINING_GAPS_REQUIRED", "remaining_gaps 必须列出未覆盖的 knowledge_requests ID。")
-    repo_required = any(r["kind"] != "science" for r in requests.values())
-    route = record.get("online_fallback")
-    require(route in (("modelscope", "modelscope_then_online_knowledge") if repo_required else ("online_knowledge",)),
-            "INVALID_FALLBACK_ROUTE", "兜底路线须按知识类型选择魔搭优先分支或直接在线查证分支。")
-    previous = payload.get("previous_route")
-    require(previous is None or route == previous or
-            (previous == "modelscope" and route == "modelscope_then_online_knowledge"),
-            "FALLBACK_ROUTE_REGRESSION", "本轮 online_fallback 不得回退或切换分支。")
     return record, requests
 
 
@@ -123,8 +121,12 @@ def normal(value):
     return "".join(c for c in str(value).casefold() if c.isalnum())
 
 
+def repository_types(request):
+    return ("model", "dataset") if request["kind"] == "science" else (request["kind"],)
+
+
 def matches_search(receipt, request):
-    return (receipt.get("operation") == "search" and receipt.get("repo_type") == request["kind"]
+    return (receipt.get("operation") == "search" and receipt.get("repo_type") in repository_types(request)
             and normal(receipt.get("query")) in
             [normal(x) for x in [request["entity"]] + request.get("aliases", [])])
 
@@ -142,7 +144,7 @@ def repository_evidence(record, requests, payload):
                 and receipt.get("status") in ("found", "partial", "not_found", "readme_missing", "auth_required", "unavailable"),
                 "INVALID_REPOSITORY_RECEIPT", "仅接受 OneScience 魔搭检索脚本的有效尝试回执。")
         ids = receipt["knowledge_ids"]
-        require(all(x in requests and requests[x]["kind"] == receipt["repo_type"] for x in ids),
+        require(all(x in requests and receipt["repo_type"] in repository_types(requests[x]) for x in ids),
                 "REPOSITORY_TARGET_MISMATCH", "魔搭回执必须对应本轮知识 ID 与仓库类型。")
         if receipt["operation"] == "search":
             require(all(matches_search(receipt, requests[x]) for x in ids),
@@ -155,7 +157,7 @@ def repository_evidence(record, requests, payload):
                 require(receipt["status"] != "found" and (receipt["status"] != "not_found"
                         or receipt.get("search_complete") is True),
                         "INVALID_REPOSITORY_RECEIPT", "空搜索须如实记录未命中或查询限制。")
-                attempted.update(ids)
+                attempted.update((gap, receipt["repo_type"]) for gap in ids)
             continue
         repo_id = receipt.get("repo_id", "")
         collection = {"model": "models", "dataset": "datasets"}[receipt["repo_type"]]
@@ -167,6 +169,7 @@ def repository_evidence(record, requests, payload):
             req = requests[gap_id]
             names = [normal(x) for x in [req["entity"]] + req.get("aliases", [])]
             selected = any(gap_id in search["knowledge_ids"] and matches_search(search, req)
+                           and search.get("repo_type") == receipt["repo_type"]
                            and any(row.get("id") == repo_id for row in search.get("candidates", []))
                            for _, search in receipts)
             require(normal(repo_id.split("/")[1]) in names or req.get("repo_id") == repo_id or selected,
@@ -182,10 +185,11 @@ def repository_evidence(record, requests, payload):
             require(receipt["status"] in ("not_found", "readme_missing", "auth_required", "unavailable")
                     and receipt.get("verified_online") is False and bool(receipt.get("reason")),
                     "INVALID_REPOSITORY_RECEIPT", "失败回执必须提供真实状态和原因。")
-        attempted.update(ids)
-    required = {key for key, request in requests.items() if request["kind"] != "science"}
+        attempted.update((gap, receipt["repo_type"]) for gap in ids)
+    required = {(key, repo_type) for key, request in requests.items() for repo_type in repository_types(request)}
     require(required <= attempted, "MODELSCOPE_FIRST_REQUIRED",
-            "模型/数据集知识必须先执行魔搭 OneScience 搜索与候选 README 核验；缺少回执：" + ", ".join(sorted(required - attempted)))
+            "本地未覆盖项须先完成魔搭 OneScience 搜索与候选 README 核验；缺少回执："
+            + ", ".join(f"{key}/{kind}" for key, kind in sorted(required - attempted)))
     return texts
 
 
@@ -235,9 +239,6 @@ def online_evidence(record, requests, payload):
 
 def coverage(record, requests, texts):
     remaining = set(record["remaining_gaps"])
-    require(record.get("fallback_resolution") in ("resolved", "partial", "unresolved")
-            and (record["fallback_resolution"] == "resolved") == (not remaining),
-            "INVALID_COVERAGE", "resolved 必须对应 remaining_gaps=[]；其余状态须保留具体缺口。")
     decisions = record.get("coverage", {})
     require(isinstance(decisions, dict), "INVALID_COVERAGE", "coverage 必须按知识 ID 映射证据。")
     for gap_id in set(requests) - remaining:
@@ -252,80 +253,76 @@ def coverage(record, requests, texts):
 
 def check(payload):
     record, requests = context(payload)
-    if not requests:
-        require(payload["phase"] == "execute", "NO_KNOWLEDGE_GAP", "本轮本地已覆盖，无需在线兜底。")
-        return {"ok": True, "local": True}
     phase = payload["phase"]
-    fingerprint = [[r["id"], r["kind"], r["entity"], r["question"]] for r in requests.values()]
-    if phase == "modelscope":
+    if not requests:
+        require(phase in ("recall", "finish"), "NO_KNOWLEDGE_GAP", "本轮本地已覆盖。")
+        return {"ok": True, "covered": [], "remaining_gaps": [], "requests_fingerprint": []}
+    fingerprint = [[r["id"], r["kind"], r["entity"], r["question"], r.get("aliases", []), r.get("repo_id")]
+                   for r in requests.values()]
+    if phase == "recall":
+        require(set(record["remaining_gaps"]) == set(requests), "INVALID_COVERAGE", "首次提交应包含全部本地未覆盖项。")
         return {"ok": True, "requests_fingerprint": fingerprint}
     texts = repository_evidence(record, requests, payload)
-    repo_required = any(r["kind"] != "science" for r in requests.values())
-    route = record.get("online_fallback")
+    extra, attempted = online_evidence(record, requests, payload)
+    texts.update(extra)
+    coverage(record, requests, texts)
+    remaining = set(record["remaining_gaps"])
     if phase == "online":
-        require(record.get("fallback_resolution") in ("partial", "unresolved") and record["remaining_gaps"],
-                "NO_REMAINING_GAPS", "README 已覆盖请求时不得重复进入在线兜底。")
-        # A previous online pass may have covered part of the request.
-        extra, _ = online_evidence(record, requests, payload)
-        coverage(record, requests, dict(texts, **extra))
-    else:
-        extra, attempted = online_evidence(record, requests, payload)
-        texts.update(extra)
-        coverage(record, requests, texts)
-        remaining = set(record["remaining_gaps"])
-        if remaining:
-            require(remaining <= attempted and record.get("degraded_execution") is True
-                    and isinstance(record.get("degradation_note"), str) and bool(record["degradation_note"].strip()),
-                    "KNOWLEDGE_GAP_UNRESOLVED", "知识缺口仍未解决：需真实在线尝试，并明确记录降级范围及限制。")
-        expected_route = ("modelscope_then_online_knowledge" if repo_required and attempted
-                          else ("modelscope" if repo_required else "online_knowledge"))
-        require(route == expected_route, "INVALID_FALLBACK_ROUTE", "online_fallback 必须对应实际使用的通道，不能跳过或回退。")
-    return {"ok": True, "requests_fingerprint": fingerprint, "local_gap_seen": True}
+        require(remaining, "NO_REMAINING_GAPS", "前两层已覆盖请求。")
+    elif phase == "finish":
+        require(remaining <= attempted, "ONLINE_ATTEMPT_REQUIRED", "请在线查找尚未覆盖的知识项。")
+    return {"ok": True, "requests_fingerprint": fingerprint, "covered": sorted(set(requests) - remaining),
+            "remaining_gaps": sorted(remaining)}
 
 
 def command_check(payload):
-    """Parse a single Python retrieval invocation, never execute shell text."""
+    """Validate a managed invocation and return its literal argv for the host."""
     command = payload["command"]
-    require(not re.search(r"[\n\r`$]", command), "UNSAFE_RETRIEVAL_COMMAND", "检索命令需单独调用，不能拼接 shell 操作。")
+    require(not re.search(r"[\n\r]", command), "UNSAFE_RETRIEVAL_COMMAND", "检索命令需单独调用。")
     lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|<>")
     lexer.whitespace_split = True
+    lexer.commenters = ""
     parts = list(lexer)
     require(not any(re.fullmatch(r"[;&|<>]+", part) for part in parts),
             "UNSAFE_RETRIEVAL_COMMAND", "检索命令不能拼接 shell 操作。")
     require(len(parts) >= 2 and re.fullmatch(r"python(?:3(?:\.\d+)?)?", Path(parts[0]).name),
-            "INVALID_RETRIEVAL_COMMAND", "使用 python3 和实际技能脚本的绝对路径。")
-    script = (Path(payload.get("command_cwd", payload["root"])) / parts[1]).resolve()
+            "INVALID_RETRIEVAL_COMMAND", "使用 python3 和实际技能脚本路径。")
+    cwd = Path(payload["command_cwd"])
+    script = (cwd / parts[1]).resolve()
     model = script == MODEL_SCRIPT
     require(model or script in ONLINE_SCRIPTS.values(), "INVALID_RETRIEVAL_COMMAND", "只能使用实际技能目录中的检索脚本。")
     parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
-    for flag in ("request-id", "session-id", "output-dir", "workdir", "gate-context", "repo-type", "repo-id", "query"):
-        parser.add_argument("--" + flag)
+    parser.add_argument("--knowledge-context")
+    parser.add_argument("--workdir")
     parser.add_argument("--gap-id", action="append", default=[])
-    options, _ = parser.parse_known_args(parts[2:])
-    def absolute(value):
-        return str((Path(payload.get("command_cwd", payload["root"])) / value).resolve())
-    require(options.request_id == payload["retrieval_id"] and options.session_id == payload["session_id"],
-            "RETRIEVAL_ID_REQUIRED", "脚本必须携带插件给出的 --request-id 和 --session-id。")
-    record, requests = context(payload)
-    require(options.gap_id and set(options.gap_id) <= set(requests), "KNOWLEDGE_INTENT_REQUIRED", "用 --gap-id 指定本轮知识请求。")
+    options, rest = parser.parse_known_args(parts[2:])
+    require(options.knowledge_context, "KNOWLEDGE_CONTEXT_REQUIRED", "请传入本轮内存检索上下文。")
+    inline = inline_context(options.knowledge_context)
+    require(inline["session_id"] == payload["session_id"] and inline["retrieval_id"] == payload["retrieval_id"],
+            "STALE_RETRIEVAL", "会话和检索 ID 必须与本轮匹配。")
+    inside(inline["root"], payload["root"])
+    if payload.get("active_root"):
+        require(inline["root"] == payload["active_root"], "INVALID_CONTEXT", "检索根目录与本轮不一致。")
+    record = inline["record"]
     if model:
-        require(len(parts) > 2 and parts[2] in ("search", "readme")
-                and all(requests[x]["kind"] == options.repo_type for x in options.gap_id),
-                "REPOSITORY_TARGET_MISMATCH", "魔搭请求类型须匹配 knowledge_requests。")
-        require(options.output_dir, "RECEIPT_OUTPUT_REQUIRED", "魔搭尝试必须指定 --output-dir 保存回执。")
-        inside(absolute(options.output_dir), payload["root"])
-        phase = "modelscope"
+        require(len(rest) == 1 and rest[0] in ("recall", "continue", "finish")
+                and not options.gap_id and not options.workdir,
+                "INVALID_RETRIEVAL_COMMAND", "使用 recall、continue 或 finish 执行受管理检索。")
+        operation = rest[0]
+        phase = "online" if operation == "continue" and record.get("remaining_gaps") else (
+            "finish" if operation == "continue" else operation)
     else:
-        require(options.gate_context and inside(absolute(options.gate_context), payload["root"]) ==
-                Path(payload["root"]).resolve() / ".onescience/gaps.jsonl",
-                "GATE_CONTEXT_REQUIRED", "在线脚本必须携带本任务 --gate-context。")
+        operation, phase = "online", "online"
         require(options.workdir, "RECEIPT_OUTPUT_REQUIRED", "在线检索必须指定 --workdir。")
-        inside(absolute(options.workdir), payload["root"])
-        require(set(options.gap_id) <= set(record["remaining_gaps"]), "GAP_SCOPE_MISMATCH", "在线检索只能消费 remaining_gaps。")
-        phase = "online"
-    result = check(dict(payload, phase=phase))
-    result.update(producer=("onescience-primitives/" if model else "onescience-online-knowledge/") + script.name,
-                  knowledge_ids=options.gap_id)
+        inside(str(cwd / options.workdir), inline["root"])
+        require(options.gap_id and set(options.gap_id) <= set(record.get("remaining_gaps", [])),
+                "GAP_SCOPE_MISMATCH", "在线检索只能消费 remaining_gaps。")
+    require(operation == "recall" or payload.get("recall_complete"),
+            "MODELSCOPE_FIRST_REQUIRED", "请先执行原语 recall，由该入口完成所有未覆盖项的魔搭检查。")
+    result = check({**payload, **inline, "phase": phase})
+    result.update(operation=operation, argv=[parts[0], str(script), *parts[2:]], record=record,
+                  root=inline["root"], knowledge_ids=options.gap_id,
+                  producer=("onescience-primitives/" if model else "onescience-online-knowledge/") + script.name)
     return result
 
 

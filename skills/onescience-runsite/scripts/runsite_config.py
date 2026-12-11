@@ -8,6 +8,9 @@ import json
 import hashlib
 import tempfile
 import os
+import platform
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -78,13 +81,12 @@ EXECUTION_PROFILE_FIELD_SPECS: dict[str, dict[str, str]] = {
 
 TARGET_FIELD_SPECS: dict[str, dict[str, str]] = {
     "runtime.target.platform_type": {"label": "platform_type", "description": "运行平台类型；通常由脚本根据本地/远程与 Slurm 情况生成"},
-    "runtime.target.accelerator_kind": {"label": "accelerator_kind", "description": "加速器类型；必须确认是 dcu 或 gpu"},
+    "runtime.target.accelerator_kind": {"label": "accelerator_kind", "description": "运行设备类型，可为 cpu、dcu 或 gpu"},
     "runtime.environment.cpu.arch": {"label": "cpu_arch", "description": "CPU 架构；通常由脚本检测或写入"},
-    "runtime.modules": {"label": "modules", "description": "运行环境模块列表；应按检测出的硬件 profile 生成，不能自行猜测补全"},
 }
 
 SECTION_REQUIRED_FIELDS: dict[str, list[str]] = {
-    "runtime.ssh": list(SSH_FIELD_SPECS.keys()),
+    "runtime.ssh": [field for field in SSH_FIELD_SPECS if field != "runtime.ssh.identity_file"],
     "runtime.scnet": list(SCNET_FIELD_SPECS.keys()),
     "runtime.cluster": list(CLUSTER_FIELD_SPECS.keys()),
 }
@@ -97,6 +99,7 @@ def default_config_path(config_path: str | None = None) -> Path:
 
 
 _loaded_revisions: dict[str, str | None] = {}
+REMOVED_RUNTIME_FIELDS = frozenset({"modules", "resources", "env_vars"})
 
 
 def load_config(path: Path) -> dict[str, Any]:
@@ -108,26 +111,37 @@ def load_config(path: Path) -> dict[str, Any]:
 def save_config(path: Path, config: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     lock_path = Path(str(path) + ".lock")
-    lock = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    temporary = None
-    try:
+    with lock_path.open("a+b") as lock:
+        # An OS lock is released when its writer exits, including after interruption.
+        if os.name == "nt":
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         raw = path.read_bytes() if path.exists() else None
         current = hashlib.sha256(raw).hexdigest() if raw is not None else None
         expected = _loaded_revisions.get(str(path.resolve()))
         if current != expected:
             raise ValueError("Configuration changed; reload before updating")
+        write_json(path, config)
+        _loaded_revisions[str(path.resolve())] = hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def write_json(path: Path, value: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
             temporary = stream.name
-            json.dump(config, stream, ensure_ascii=False, indent=2)
+            json.dump(value, stream, ensure_ascii=False, indent=2)
             stream.write("\n")
         os.replace(temporary, path)
         temporary = None
-        _loaded_revisions[str(path.resolve())] = hashlib.sha256(path.read_bytes()).hexdigest()
     finally:
         if temporary:
             Path(temporary).unlink(missing_ok=True)
-        os.close(lock)
-        lock_path.unlink()
 
 
 def load_asset_json(filename: str) -> dict[str, Any]:
@@ -142,9 +156,11 @@ def parse_json_payload(
     value: str | None,
     env_var: str | None,
     label: str,
-) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    array: bool = False,
+) -> tuple[dict[str, Any] | list[dict[str, Any]] | None, dict[str, Any] | None]:
     option = f"--{label.replace('_', '-')}"
     env_option = f"{option}-env"
+    expected = "a JSON array of objects" if array else "a JSON object"
 
     if value and env_var:
         return None, {
@@ -171,7 +187,7 @@ def parse_json_payload(
         return None, {
             "error": f"Invalid {label} JSON source",
             "message": (
-                f"{source_label} must contain a JSON object directly. "
+                f"{source_label} must contain {expected} directly. "
                 "Do not create or pass temp_run_site_data.json, temp_cluster_data.json, "
                 "run_site_data.json, cluster_data.json, or any intermediate JSON file."
             ),
@@ -185,10 +201,14 @@ def parse_json_payload(
             "message": str(e),
         }
 
-    if not isinstance(parsed, dict):
+    if array:
+        valid = isinstance(parsed, list) and all(isinstance(row, dict) for row in parsed)
+    else:
+        valid = isinstance(parsed, dict)
+    if not valid:
         return None, {
             "error": f"Invalid {label} JSON",
-            "message": f"{label} must be a JSON object.",
+            "message": f"{label} must be {expected}.",
         }
 
     return parsed, None
@@ -260,6 +280,13 @@ def _hardware_result(
 
 def infer_hardware_from_accelerator_kind(accelerator_kind: str, cpu_arch: str = "x86_64") -> dict[str, Any]:
     normalized = accelerator_kind.strip().lower()
+    if normalized == "cpu":
+        return _hardware_result(
+            accelerator_kind="cpu",
+            accelerator_vendor="none",
+            cpu_arch=cpu_arch,
+            detection_target="user",
+        )
     if normalized == "dcu":
         return _hardware_result(
             accelerator_kind="dcu",
@@ -276,60 +303,53 @@ def infer_hardware_from_accelerator_kind(accelerator_kind: str, cpu_arch: str = 
             detected=True,
             detection_target="user",
         )
-    raise ValueError("accelerator_kind must be dcu or gpu.")
+    raise ValueError("accelerator_kind must be cpu, dcu or gpu.")
+
+
+def count_sysfs_dcus(drm_path: Path = Path("/sys/class/drm")) -> int:
+    pci_slots = set()
+    for uevent in drm_path.glob("renderD*/device/uevent"):
+        try:
+            lines = uevent.read_text(encoding="ascii", errors="replace").splitlines()
+        except OSError:
+            continue
+        properties = dict(line.split("=", 1) for line in lines if "=" in line)
+        if properties.get("DRIVER") == "hycu" and properties.get("PCI_SLOT_NAME"):
+            pci_slots.add(properties["PCI_SLOT_NAME"])
+    return len(pci_slots)
+
+
+_BLANK = " \t"
+HARDWARE_PROBES = (
+    (("rocm-smi", "--showproductname"), "dcu", "amd",
+     rf"^(GPU|DCU|HCU)\[[0-9]+\][{_BLANK}]*:[{_BLANK}]*Card (Series|Model):[{_BLANK}]*[^{_BLANK}]"),
+    (("hy-smi",), "dcu", "amd", rf"^[{_BLANK}]*[0-9]+[{_BLANK}]+-?[0-9.]+C[{_BLANK}]"),
+    (("nvidia-smi", "--query-gpu=uuid", "--format=csv,noheader"), "gpu", "nvidia",
+     r"^GPU-[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$"),
+)
 
 
 def detect_hardware() -> dict[str, Any]:
-    if shutil.which("nvidia-smi"):
+    for command, kind, vendor, pattern in HARDWARE_PROBES:
+        if not shutil.which(command[0]):
+            continue
         try:
-            result = subprocess.run(
-                ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
-            if result.returncode == 0:
-                return _hardware_result(
-                    accelerator_kind="gpu",
-                    accelerator_vendor="nvidia",
-                    detection_target="local",
-                )
-        except (subprocess.TimeoutExpired, FileNotFoundError):
-            pass
+            result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+        except (subprocess.TimeoutExpired, OSError):
+            continue
+        if result.returncode == 0 and re.search(pattern, result.stdout, re.MULTILINE):
+            return {
+                **_hardware_result(accelerator_kind=kind, accelerator_vendor=vendor),
+                "detection_source": command[0],
+            }
 
-    if shutil.which("rocm-smi"):
-        try:
-            result = subprocess.run(
-                ["rocm-smi", "--showproductname"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
-            if result.returncode == 0:
-                return _hardware_result(
-                    accelerator_kind="dcu",
-                    accelerator_vendor="amd",
-                    detection_target="local",
-                )
-        except (subprocess.TimeoutExpired, FileNotFoundError):
-            pass
-
-    if shutil.which("hy-smi"):
-        try:
-            result = subprocess.run(
-                ["hy-smi"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
-            if result.returncode == 0:
-                return _hardware_result(
-                    accelerator_kind="dcu",
-                    accelerator_vendor="amd",
-                    detection_target="local",
-                )
-        except (subprocess.TimeoutExpired, FileNotFoundError):
-            pass
+    physical_device_count = count_sysfs_dcus()
+    if physical_device_count:
+        return {
+            **_hardware_result(accelerator_kind="dcu", accelerator_vendor="amd"),
+            "detection_source": "sysfs",
+            "physical_device_count": physical_device_count,
+        }
 
     return _hardware_result(
         accelerator_kind="unknown",
@@ -339,17 +359,17 @@ def detect_hardware() -> dict[str, Any]:
     )
 
 
+def remote_hardware_probe(labels: dict[str, str]) -> str:
+    branches = []
+    for command, kind, _, pattern in HARDWARE_PROBES:
+        condition = (f"output=$({shlex.join(command)} 2>/dev/null) && "
+                     f"printf '%s\\n' \"$output\" | grep -Eq {shlex.quote(pattern)}")
+        branches.append(f"{condition}; then printf '%s\\n' {shlex.quote(labels[kind])}")
+    return "if " + "; elif ".join(branches) + "; fi"
+
+
 def detect_remote_hardware(ssh_alias: str) -> dict[str, Any]:
-    remote_script = (
-        "if command -v nvidia-smi >/dev/null 2>&1 && "
-        "nvidia-smi --query-gpu=name --format=csv,noheader >/dev/null 2>&1; then "
-        "printf gpu; "
-        "elif command -v rocm-smi >/dev/null 2>&1 && rocm-smi --showproductname >/dev/null 2>&1; then "
-        "printf dcu; "
-        "elif command -v hy-smi >/dev/null 2>&1 && hy-smi >/dev/null 2>&1; then "
-        "printf dcu; "
-        "else printf unknown; fi"
-    )
+    remote_script = remote_hardware_probe({"dcu": "dcu", "gpu": "gpu"})
     try:
         result = subprocess.run(
             ["ssh", ssh_alias, remote_script],
@@ -407,6 +427,14 @@ def match_hardware_profile(hardware_kind: str, use_slurm: bool, node_count: int 
     return profiles[0]
 
 
+def cluster_candidates(cluster):
+    if cluster is None:
+        return []
+    if not isinstance(cluster, list) or any(not isinstance(row, dict) for row in cluster):
+        raise ValueError("runtime.cluster must be an array of Slurm queue objects")
+    return cluster
+
+
 def get_nested(config: dict[str, Any], path: str) -> Any:
     current: Any = config
     for part in path.split("."):
@@ -456,6 +484,12 @@ def collect_missing_required_fields(config: dict[str, Any], required_sections: d
     missing_fields: list[str] = []
     for section, required in required_sections.items():
         if not required:
+            continue
+        if section == "runtime.cluster":
+            candidates = cluster_candidates(config.get("runtime", {}).get("cluster"))
+            missing_fields.extend(field for field in SECTION_REQUIRED_FIELDS[section]
+                                  if not candidates or any(row.get(field.rsplit(".", 1)[-1]) in (None, "", [])
+                                                           for row in candidates))
             continue
         for field in SECTION_REQUIRED_FIELDS[section]:
             if get_nested(config, field) in (None, "", []):
@@ -559,6 +593,13 @@ def build_missing_field_guidance(config: dict[str, Any], missing_fields: list[st
     return guidance
 
 
+def valid_module_list(modules: Any) -> bool:
+    return isinstance(modules, list) and all(
+        isinstance(item, str) and re.fullmatch(r"[A-Za-z0-9_./+:-]+", item)
+        for item in modules
+    )
+
+
 def validate_runtime_config(config: dict[str, Any]) -> tuple[bool, list[str], bool]:
     runtime = config.get("runtime", {})
     exec_profile = runtime.get("execution_profile", {})
@@ -606,12 +647,14 @@ def validate_runtime_config(config: dict[str, Any]) -> tuple[bool, list[str], bo
     for field in [
         "runtime.target.platform_type",
         "runtime.environment.cpu.arch",
-        "runtime.modules",
     ]:
         if get_nested(config, field) in (None, "", []):
             missing_fields.append(field)
 
-    if get_nested(config, "runtime.target.accelerator_kind") not in {"dcu", "gpu"}:
+    if "modules" in runtime and not valid_module_list(runtime["modules"]):
+        missing_fields.append("runtime.modules")
+
+    if get_nested(config, "runtime.target.accelerator_kind") not in {"cpu", "dcu", "gpu"}:
         missing_fields.append("runtime.target.accelerator_kind")
 
     return not missing_fields and not legacy_values_detected, sorted(set(missing_fields)), legacy_values_detected
@@ -650,11 +693,11 @@ def build_onescience_config(
     hardware_type: dict[str, Any],
     ssh_data: dict[str, Any] | None = None,
     scnet_data: dict[str, Any] | None = None,
-    cluster_data: dict[str, Any] | None = None,
-    modules: list[str] | None = None,
+    cluster_data: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     use_slurm = execution_mode == "slurm"
-    node_count = cluster_data.get("nodes", 1) if cluster_data else 1
+    candidates = cluster_candidates(cluster_data)
+    node_count = candidates[0].get("nodes", 1) if candidates else 1
 
     hardware_kind = hardware_type["accelerator_kind"]
     hardware_vendor = hardware_type["accelerator_vendor"]
@@ -698,14 +741,7 @@ def build_onescience_config(
             },
             "target": target,
             "environment": environment,
-            "cluster": cluster_data if use_slurm else None,
-            "modules": modules or (hw_profile.get("software", {}).get("modules", []) if hw_profile else []),
-            "resources": {
-                "gpu_type": hardware_kind,
-                "cpu_memory_ratio": 8,
-                "disk_space": "100GB",
-            },
-            "env_vars": load_asset_json("env_vars/config.json"),
+            "cluster": candidates if use_slurm else None,
         }
     }
 
@@ -717,6 +753,14 @@ def build_onescience_config(
     return config
 
 
+def default_modules(runtime: dict[str, Any]) -> list[str]:
+    candidates = cluster_candidates(runtime.get("cluster"))
+    cluster = candidates[0] if candidates else {}
+    profile = match_hardware_profile(runtime["target"]["accelerator_kind"], bool(cluster),
+                                     int(cluster.get("nodes") or 1))
+    return (profile or {}).get("software", {}).get("modules", [])
+
+
 def resolve_hardware_for_generate(
     *,
     run_site: str,
@@ -725,7 +769,8 @@ def resolve_hardware_for_generate(
     ssh_alias: str | None,
 ) -> dict[str, Any]:
     if accelerator_kind != "auto":
-        return infer_hardware_from_accelerator_kind(accelerator_kind)
+        arch = platform.machine() if run_site == "local" else "x86_64"
+        return infer_hardware_from_accelerator_kind(accelerator_kind, arch)
 
     if run_site == "remote":
         alias = ssh_alias or (ssh_data or {}).get("host")
@@ -747,7 +792,8 @@ def masked_config_summary(config: dict[str, Any]) -> dict[str, Any]:
     target = runtime.get("target", {})
     ssh = runtime.get("ssh", {})
     scnet = runtime.get("scnet", {})
-    cluster = runtime.get("cluster") or {}
+    candidates = cluster_candidates(runtime.get("cluster"))
+    cluster = candidates[0] if candidates else {}
 
     return {
         "execution_profile": {
@@ -766,6 +812,7 @@ def masked_config_summary(config: dict[str, Any]) -> dict[str, Any]:
             "partition": cluster.get("partition"),
             "nodes": cluster.get("nodes"),
             "gpus_per_node": cluster.get("gpus_per_node"),
+            "candidates": [row.get("partition") for row in candidates],
         },
     }
 
@@ -777,7 +824,13 @@ def cmd_check(args: argparse.Namespace) -> None:
         return
 
     config = load_config(path)
-    config_complete, missing_fields, legacy_values_detected = validate_runtime_config(config)
+    try:
+        cluster_candidates(config.get("runtime", {}).get("cluster"))
+        config_complete, missing_fields, legacy_values_detected = validate_runtime_config(config)
+    except ValueError as error:
+        print(json.dumps({"config_path": str(path), "config_exists": True, "config_complete": False,
+                          "error": str(error)}, ensure_ascii=False, indent=2))
+        return
     response = {
         "config_path": str(path),
         "config_exists": True,
@@ -826,6 +879,7 @@ def cmd_detect_hardware(args: argparse.Namespace) -> None:
                 "accelerator_vendor": hardware["accelerator_vendor"],
                 "cpu_arch": hardware["cpu_arch"],
                 "detection_target": hardware["detection_target"],
+                **{key: hardware[key] for key in ("detection_source", "physical_device_count") if key in hardware},
                 "next_action": "continue" if hardware["hardware_detected"] else "ask_user",
                 "question": None
                 if hardware["hardware_detected"]
@@ -897,6 +951,7 @@ def cmd_generate(args: argparse.Namespace) -> None:
         value=args.cluster_data,
         env_var=args.cluster_data_env,
         label="cluster_data",
+        array=True,
     )
     if payload_error:
         print(json.dumps(payload_error, ensure_ascii=False, indent=2))
@@ -994,21 +1049,19 @@ def cmd_generate(args: argparse.Namespace) -> None:
         )
         return
 
-    modules = args.modules.split(",") if args.modules else None
     hardware_type = resolve_hardware_for_generate(
         run_site=run_site,
         ssh_data=ssh_data,
         accelerator_kind=args.accelerator_kind,
         ssh_alias=args.ssh_alias,
     )
-    if not hardware_type.get("hardware_detected") or hardware_type.get("accelerator_kind") not in {"dcu", "gpu"}:
+    if not hardware_type.get("hardware_detected") or hardware_type.get("accelerator_kind") not in {"cpu", "dcu", "gpu"}:
         print(
             json.dumps(
                 {
                     "error": "Undetected accelerator type",
-                    "message": "未能自动检测到运行平台加速器类型；请先确认是 dcu 还是 gpu，然后使用 --accelerator-kind 写入匹配硬件 profile 的 modules。",
-                    "question": "该运行平台的加速器类型是 dcu 还是 gpu？",
-                    "choices": ["dcu", "gpu"],
+                    "message": "未能自动检测到加速器。按任务与站点资料指定 --accelerator-kind cpu、dcu 或 gpu。",
+                    "choices": ["cpu", "dcu", "gpu"],
                     "detection_target": hardware_type.get("detection_target"),
                     "config_created": False,
                 },
@@ -1026,8 +1079,13 @@ def cmd_generate(args: argparse.Namespace) -> None:
         ssh_data=ssh_data,
         scnet_data=scnet_data,
         cluster_data=cluster_data,
-        modules=modules,
     )
+    modules = args.modules.split(",") if args.modules else default_modules(config["runtime"])
+    if not valid_module_list(modules):
+        print(json.dumps({"error": "Invalid module list", "config_created": False}))
+        return
+    if path.exists():
+        load_config(path)
     save_config(path, config)
 
     print(
@@ -1037,6 +1095,7 @@ def cmd_generate(args: argparse.Namespace) -> None:
                 "config_path": str(path),
                 "execution_profile": config["runtime"]["execution_profile"],
                 "hardware_detected": hardware_type,
+                "modules": modules,
             },
             ensure_ascii=False,
             indent=2,
@@ -1063,11 +1122,17 @@ def cmd_modify(args: argparse.Namespace) -> None:
     config = load_config(path)
     target: Any = config
     field_parts = args.field.split(".")
+    if field_parts[0] == "runtime" and len(field_parts) > 1 and field_parts[1] in REMOVED_RUNTIME_FIELDS:
+        print(json.dumps({"error": "Field belongs in the execution handoff", "field": args.field}))
+        return
     for part in field_parts[:-1]:
         if not isinstance(target, dict):
             print(json.dumps({"error": "Invalid field path", "field": args.field}, ensure_ascii=False, indent=2))
             return
         target = target.setdefault(part, {})
+    if not isinstance(target, dict):
+        print(json.dumps({"error": "Supply runtime.cluster as a complete list", "field": args.field}))
+        return
 
     value: Any = args.value
     if args.value.lower() in {"none", "null"}:
@@ -1081,8 +1146,13 @@ def cmd_modify(args: argparse.Namespace) -> None:
             value = args.value
 
     target[field_parts[-1]] = value
+    try:
+        cluster_candidates(config.get("runtime", {}).get("cluster"))
+        config_complete, missing_fields, legacy_values_detected = validate_runtime_config(config)
+    except ValueError as error:
+        print(json.dumps({"error": str(error), "field": args.field}, ensure_ascii=False, indent=2))
+        return
     save_config(path, config)
-    config_complete, missing_fields, legacy_values_detected = validate_runtime_config(config)
 
     print(
         json.dumps(
@@ -1102,10 +1172,13 @@ def cmd_modify(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
+    from auto_runsite import add_command
+
     parser = argparse.ArgumentParser(description="管理 OneScience 运行站点配置。")
     parser.add_argument("--config-path", help="配置文件路径(默认: 项目根目录 onescience.json)")
 
     sub = parser.add_subparsers(dest="command", required=True)
+    add_command(sub)
 
     p_check = sub.add_parser("check", help="检查配置文件是否存在且完整")
     p_check.set_defaults(func=cmd_check)
@@ -1129,21 +1202,21 @@ def main() -> None:
     p_generate.add_argument("--ssh-data-env", help="包含 SSH JSON 字符串的环境变量名")
     p_generate.add_argument("--scnet-data", help="SCnet 配置数据(JSON 字符串)")
     p_generate.add_argument("--scnet-data-env", help="包含 SCnet JSON 字符串的环境变量名")
-    p_generate.add_argument("--cluster-data", help="Slurm 配置数据(JSON 字符串)")
-    p_generate.add_argument("--cluster-data-env", help="包含 Slurm JSON 字符串的环境变量名")
+    p_generate.add_argument("--cluster-data", help="Slurm 候选队列 JSON 数组")
+    p_generate.add_argument("--cluster-data-env", help="包含 Slurm 候选队列 JSON 数组的环境变量名")
     p_generate.add_argument("--modules", help="环境模块列表,逗号分隔")
     p_generate.add_argument(
         "--accelerator-kind",
-        choices=["auto", "dcu", "gpu"],
+        choices=["auto", "cpu", "dcu", "gpu"],
         default="auto",
-        help="运行平台加速器类型；auto 会先检测，检测失败时需由用户确认 dcu 或 gpu",
+        help="运行平台设备类型，CPU 任务可明确指定 cpu",
     )
     p_generate.add_argument("--ssh-alias", help="remote auto 检测时使用的已验证 SSH Host 别名")
     p_generate.add_argument("--force", action="store_true", help="强制覆盖已存在配置；仅用于测试")
     p_generate.set_defaults(func=cmd_generate)
 
     p_modify = sub.add_parser("modify", help="修改配置文件的特定字段")
-    p_modify.add_argument("--field", required=True, help="字段路径,例如 runtime.cluster.partition")
+    p_modify.add_argument("--field", required=True, help="字段路径，例如 runtime.cluster")
     p_modify.add_argument("--value", required=True, help="字段值；none/null 会写为 JSON null")
     p_modify.set_defaults(func=cmd_modify)
 

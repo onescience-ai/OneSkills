@@ -128,7 +128,8 @@ def _read_config_text(path, seen_files):
         return None
     seen_files.add(rp)
     try:
-        return open(rp, encoding="utf-8", errors="replace").read()
+        with open(rp, encoding="utf-8", errors="replace") as stream:
+            return stream.read()
     except OSError:
         return None
 
@@ -244,18 +245,27 @@ def load_connections(path=CONFIG_PATH):
     return conns
 
 
-def build_remote_probe(needs):
+def build_remote_probe(needs, site_only=False):
     parts = ["echo ARCH=$(uname -m)"]
-    safe = [n for n in needs if re.fullmatch(r"[a-z0-9._-]{1,32}", n)]
-    for sw in sorted(set(safe)):
-        for sig in SOFTWARE_SIGNATURES.get(sw, [sw]):
-            parts.append(f"command -v {sig} >/dev/null 2>&1 && echo HIT:{sw}:{sig}")
-    parts.append(f"module avail 2>&1 | grep -oiE '{MODULE_PATTERNS}' | sort -u | head -20 | sed 's/^/MOD:/'")
-    parts.append("nvidia-smi -L 2>/dev/null | head -2 | sed 's/^/GPU:/'")
-    parts.append("hy-smi 2>/dev/null | head -4 | sed 's/^/DCU:/'")
-    parts.append("rocm-smi -i 2>/dev/null | head -4 | sed 's/^/DCU:/'")
+    if site_only:
+        parts.append('printf "WORK_HOME:%s\\n" "$HOME"')
+        parts.append('printf "SHARED_ROOT:ONESCIENCE_DATASETS_DIR=%s\\n" "${ONESCIENCE_DATASETS_DIR:-}"')
+        parts.append('printf "SHARED_ROOT:ONESCIENCE_MODELS_DIR=%s\\n" "${ONESCIENCE_MODELS_DIR:-}"')
+    else:
+        safe = [n for n in needs if re.fullmatch(r"[a-z0-9._-]{1,32}", n)]
+        for sw in sorted(set(safe)):
+            for sig in SOFTWARE_SIGNATURES.get(sw, [sw]):
+                parts.append(f"command -v {sig} >/dev/null 2>&1 && echo HIT:{sw}:{sig}")
+        parts.append(f"module avail 2>&1 | grep -oiE '{MODULE_PATTERNS}' | sort -u | head -20 | sed 's/^/MOD:/'")
+        from runsite_config import remote_hardware_probe
+        parts.append(remote_hardware_probe({"dcu": "DCU:detected", "gpu": "GPU:detected"}))
+        parts.append("command -v conda >/dev/null 2>&1 && echo CONDA:yes")
     parts.append("command -v sbatch >/dev/null 2>&1 && echo SLURM:yes")
-    parts.append("command -v conda >/dev/null 2>&1 && echo CONDA:yes")
+    parts.append("sinfo --noheader --format='%P|%G|%a|%D' 2>/dev/null | sed 's/^/PARTITION:/'")
+    if site_only:
+        parts.append("scontrol -o show partition 2>/dev/null | sed 's/^/PARTITION_DETAILS:/'")
+        parts.append("sed 's/^/PARTITION_MEMORY_POLICY:/' /public/slurm_share/etc/luaconfig/partDefMemPerCpuConf 2>/dev/null")
+        parts.append('sacctmgr -n -P show user "$(id -un)" format=DefaultAccount 2>/dev/null | sed "s/^/SLURM_ACCOUNT:/"')
     inner = "; ".join(parts)
     # HPC 上的 `module` 通常是登录 shell 里才定义的函数；非交互 ssh 直接跑拿不到
     # module，因此在远端用 `bash -lc` 走一次登录 shell 以初始化 Environment Modules。
@@ -285,14 +295,20 @@ def resolve_identity(conn):
     return None
 
 
-def probe_connection(conn, needs, timeout, retries=2):
+def probe_connection(conn, needs, timeout, retries=2, site_only=False):
+    if not conn.get("user") or not conn.get("host"):
+        return {"name": conn.get("name", "unknown"), "reachable": False,
+                "state": "platform_transport_required", "unverified": True,
+                "recommendable": False, "software": {}, "accelerators": [],
+                "modules": [], "evidence": [], "score": 0,
+                "reason": "This connection has no SSH host/user. Use compute_select for account-scoped resources and the selected transport for verification; do not infer it is unreachable."}
     ident = resolve_identity(conn)
     argv = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no",
             "-o", "UserKnownHostsFile=/dev/null", "-o", f"ConnectTimeout={min(15, timeout)}",
             "-p", str(conn.get("port", "22"))]
     if ident:
         argv += ["-i", ident]
-    argv += [f"{conn['user']}@{conn['host']}", build_remote_probe(needs)]
+    argv += [f"{conn['user']}@{conn['host']}", build_remote_probe(needs, site_only)]
     result = {"name": conn["name"], "user": conn["user"], "host": conn["host"],
               "port": conn["port"], "reachable": False, "state": "unknown",
               "unverified": False, "recommendable": False, "software": {},
@@ -344,6 +360,20 @@ def probe_connection(conn, needs, timeout, retries=2):
             accs.append(l)
         elif l.startswith("ARCH="):
             result["arch"] = l.split("=", 1)[1]
+        elif l.startswith("PARTITION:"):
+            result.setdefault("partitions", []).append(l.removeprefix("PARTITION:"))
+        elif l.startswith("PARTITION_DETAILS:"):
+            result.setdefault("partition_details", []).append(l.removeprefix("PARTITION_DETAILS:"))
+        elif l.startswith("PARTITION_MEMORY_POLICY:"):
+            result.setdefault("partition_memory_policy", []).append(l.removeprefix("PARTITION_MEMORY_POLICY:"))
+        elif l.startswith("SLURM_ACCOUNT:"):
+            result["slurm_default_account"] = l.removeprefix("SLURM_ACCOUNT:").strip()
+        elif l.startswith("WORK_HOME:"):
+            result["home_dir"] = l.removeprefix("WORK_HOME:")
+        elif l.startswith("SHARED_ROOT:"):
+            key, _, value = l.removeprefix("SHARED_ROOT:").partition("=")
+            if key in {"ONESCIENCE_DATASETS_DIR", "ONESCIENCE_MODELS_DIR"} and value:
+                result.setdefault("target_env", {})[key] = value
         elif l.startswith(("SLURM:", "CONDA:")):
             accs.append(l)
     # reachable 必须以"远端命令真正执行"为准：probe 首行 echo ARCH=，只有认证通过、

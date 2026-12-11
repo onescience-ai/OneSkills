@@ -8,6 +8,7 @@ for hosts that restrict Python sockets but provide a managed network client.
 from __future__ import annotations
 
 import argparse
+import contextlib
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -274,14 +275,96 @@ def positive_int(value):
     return number
 
 
+def run_recall(payload):
+    import knowledge_fallback_gate as gate
+
+    decision = gate.check(dict(payload, phase="recall"))
+    record, requests = gate.context(payload)
+    receipt_paths = []
+    output_dir = gate.inside(".onescience/modelscope-knowledge", payload["root"])
+    for gap_id, request in requests.items():
+        receipts = []
+        for repo_type in gate.repository_types(request):
+            if repo_type == request["kind"] and request.get("repo_id"):
+                repositories = [request["repo_id"]]
+            else:
+                repositories = []
+                for query in dict.fromkeys([request["entity"], *request.get("aliases", [])]):
+                    args = ["search", "--query", query]
+                    receipt = recall_repository(args, repo_type, gap_id, payload, output_dir)
+                    receipts.append(receipt)
+                    repositories = [item["id"] for item in receipt.get("candidates", [])]
+                    if repositories or receipt["status"] in ("auth_required", "unavailable"):
+                        break
+            for repo_id in repositories:
+                receipts.append(recall_repository(["readme", "--repo-id", repo_id], repo_type,
+                                                  gap_id, payload, output_dir))
+        receipt_paths.extend(receipt["receipt_path"] for receipt in receipts)
+    result = dict(record, repository_receipts=receipt_paths, online_receipts=[], coverage={})
+    if requests:
+        gate.repository_evidence(result, requests, payload)
+    return {**decision, "context": result, "next_action": "review_modelscope" if requests else "return_local"}
+
+
+def run_online(payload):
+    import knowledge_fallback_gate as gate
+
+    record, requests = gate.context(payload)
+    if not record.get("remaining_gaps"):
+        return gate.check(dict(payload, phase="finish"))
+    gate.check(dict(payload, phase="online"))
+    _, attempted = gate.online_evidence(record, requests, payload)
+    updated = dict(record, online_receipts=list(record.get("online_receipts", [])))
+    workdir = gate.inside(".onescience/online-knowledge", payload["root"])
+    for gap_id in record["remaining_gaps"]:
+        if gap_id in attempted:
+            continue
+        request = requests[gap_id]
+        channel = request.get("online_channel", "literature")
+        if channel == "structure":
+            script = "structure_fetch.py"
+            options = ["--formula", request["entity"]]
+        elif channel == "parameter":
+            script = "param_lookup.py"
+            options = ["--software", request["entity"], "--calc", request["calculation"], "--live"]
+        else:
+            script = "lit_search.py"
+            options = [request["question"]]
+        process = subprocess.run(
+            [sys.executable, str(gate.ONLINE_SCRIPTS[script]), *options, "--workdir", str(workdir),
+             "--knowledge-context", json.dumps(record), "--gap-id", gap_id],
+            capture_output=True, text=True,
+        )
+        if process.returncode:
+            raise ValueError(f"Online retrieval failed for {gap_id}: {process.stderr.strip()[-500:]}")
+        marker = json.loads(process.stdout.splitlines()[-1])
+        updated["online_receipts"].append(marker["onescience_receipt"])
+    gate.online_evidence(updated, requests, payload)
+    return {"ok": True, "context": updated, "next_action": "review_online"}
+
+
+def recall_repository(args, repo_type, gap_id, payload, output_dir):
+    with contextlib.redirect_stdout(io.StringIO()) as stdout:
+        status = main([*args, "--repo-type", repo_type, "--gap-id", gap_id,
+                       "--session-id", payload["session_id"], "--request-id", payload["retrieval_id"],
+                       "--output-dir", str(output_dir / hashlib.sha256(gap_id.encode()).hexdigest()[:16])])
+    receipt = json.loads(stdout.getvalue())
+    if status or not receipt.get("receipt_path"):
+        raise ValueError(f"ModelScope {args[0]} failed for {gap_id}: {receipt.get('reason')}")
+    return receipt
+
+
 def main(argv=None):
     global TRANSPORT
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("recall", "continue", "finish"):
+        command = commands.add_parser(name)
+        command.add_argument("--knowledge-context", required=True)
     for name in ("search", "readme"):
         sub = commands.add_parser(name)
         sub.add_argument("--repo-type", choices=COLLECTIONS, required=True)
-        sub.add_argument("--request-id", default=None, help="Unique retrieval_id shared with gaps.jsonl")
+        sub.add_argument("--request-id", default=None, help="Unique retrieval_id shared with the request")
         sub.add_argument("--session-id", default=None, help="OpenCode session identity")
         sub.add_argument("--gap-id", action="append", default=[], help="Knowledge request ID; repeat for shared evidence")
         sub.add_argument("--timeout", type=positive_int, default=15)
@@ -295,6 +378,21 @@ def main(argv=None):
         else:
             sub.add_argument("--repo-id", required=True)
     args = parser.parse_args(argv)
+    if args.command in ("recall", "continue", "finish"):
+        import knowledge_fallback_gate as gate
+
+        try:
+            payload = gate.inline_context(args.knowledge_context)
+            if args.command == "recall":
+                result = run_recall(payload)
+            elif args.command == "continue":
+                result = run_online(payload)
+            else:
+                result = gate.check(dict(payload, phase="finish"))
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            result = {"ok": False, "code": getattr(exc, "code", "RETRIEVAL_FAILED"), "message": str(exc)}
+        print(json.dumps(result, ensure_ascii=False))
+        return 0 if result["ok"] else 2
     TRANSPORT = args.transport
     request_id = args.request_id or uuid.uuid4().hex
     try:

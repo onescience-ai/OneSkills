@@ -23,6 +23,7 @@
 ```
 
 - 将 `onescience311` 替换为实际 `env_name`
+- 复用探测到的 Conda 环境时保存完整的探测结果 `conda` 对象，包括 `env_prefix` 和按绝对路径激活的 `activate_script`。
 
 ## 当前环境或预装包成功
 

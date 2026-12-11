@@ -46,10 +46,9 @@ capabilities:
 本技能支持两种输入方式：
 
 1. **上下文 handoff**（默认）：从调用方传入的 `step_handoff` 获取任务信息。
-2. **文件 handoff**（autonomous_mode）：从 `.onescience/handoff/step_{step_id}.yaml`
-   读取任务信息。执行后，将结果写入 `.onescience/handoff/step_{step_id}_result.yaml`。
+2. **文件 handoff**（autonomous_mode）：读取调用方绑定的请求文件，执行后原子写回对应回执。
 
-启动时优先检查 `.onescience/handoff/` 目录是否存在对应的交接文件；若存在则使用文件模式，否则使用上下文模式。
+有本次绑定的请求文件时使用文件模式，否则使用上下文模式。
 
 文件交接格式参见 `skills/onescience-orchestrator/references/file_handoff_contract.md`。
 

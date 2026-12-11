@@ -42,6 +42,8 @@
 - **敏感数据**：脱敏后记录，保留数据指纹但不保留原始数据
 
 ## 质量检查
+
+可审计科研包需把引用结构检查与语义审查分开。检查证据能否反驳主张、探索数据是否被当成独立确认、失败与负结果是否混淆、结论是否超出指标和分组范围。审查绑定原始包指纹。方法参考：Orchestra Research `773a52944ba4747a18bd4ae9ade53fff041adcbc`（MIT）`22-agent-native-research-artifact/rigor-reviewer/SKILL.md`。
 - 环境信息是否完整（OS、Python版本、关键依赖版本）
 - 数据来源是否可追溯（数据库+版本+访问时间）
 - 代码版本是否锁定（Git commit hash）

@@ -34,4 +34,5 @@ which python
 
 export OMP_NUM_THREADS={cluster.cpus_per_task}
 
+# onescience:training-entry
 python {script.code_path}

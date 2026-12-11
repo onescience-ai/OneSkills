@@ -1,0 +1,11 @@
+{
+  "name": "training-experience",
+  "type": "training",
+  "domain": "bio",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "按测量层错位、标签掩码、供体验证分化、空间配对、批次过校正与续训状态诊断生信训练故障，定义恢复验证。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:training-experience", "单细胞", "基因对齐", "批次过校正", "模态缺失", "训练恢复"]
+}

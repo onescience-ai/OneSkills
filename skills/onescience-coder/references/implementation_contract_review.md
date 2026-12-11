@@ -61,6 +61,8 @@ module 和 acceptance ID；台账仅是实现进度与证据索引，不成为�
 
 ## 公共边界验证
 
+模型改造按契约对照固定输入、固定权重、相同预处理和评估模式下的原入口输出。PyTorch 可用 `torch.testing.assert_close`，按任务指定 dtype、rtol/atol 和可比较字段。配合动态 shape、checkpoint 键和必要的异常路径检查。允许差异的键或字段显式列出；无基线或未获准运行的检查记 `not_run`。 [PyTorch Testing](https://docs.pytorch.org/docs/stable/testing.html)
+
 仅对本次要求涉及的下列项目执行检查，不以自定义 happy-path smoke 代替适用验收；本列表不是每个任务必须全部执行的固定流程：
 
 1. 文件集合：必须文件存在非空，不变文件与基线一致，禁止文件不存在。

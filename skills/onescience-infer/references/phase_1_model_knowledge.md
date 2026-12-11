@@ -15,6 +15,8 @@
 
 ## 抽取内容
 
+确认原生 runner 支持的单样本、batch、rollout 或长序列接口，记录版本/API、窗口/缓存限制、预处理和置信度语义。待物化的数据、配置或权重经正式 `onescience-resource-fetch` 契约获取，固定 revision 和实际解析结果。
+
 将 `model_knowledge.md` 保存到 `infer_workdir`，并把它作为后续 codegen 与 execution 阶段读取的权威知识文件。在 `model_knowledge.md` 中记录以下字段：
 - 模型身份：名称、来源、revision、license、任务族
 - 入口：package、class、pipeline API、CLI 或仓库 runner

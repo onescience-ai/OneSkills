@@ -1,0 +1,11 @@
+{
+  "name": "model-design",
+  "type": "training",
+  "domain": "climate",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "用于气象模型选型：从球面或区域网格、垂直层、有效尺度和预报类型推导架构候选，比较球面神经算子、多尺度图网络、时空 Transformer、U-Net 和条件生成器，并设计结构消融。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:model-design", "球面建模", "地形条件", "神经算子", "天气预报", "降尺度", "集合预报"]
+}

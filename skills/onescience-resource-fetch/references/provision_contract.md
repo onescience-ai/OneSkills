@@ -23,6 +23,9 @@ resource_retrieval_request:
       domain: <可选>
       repo_id: <可选，显式仓库，最高优先级>
       repo_hints: [<含 modelscope.cn 链接或 repo_id 的原文>]
+      local_aliases: [<已核实的下载目录名或相对文件路径>]
+      download_name: <官方文档指定的下载文件或归档名，可选>
+      download_files: [<从仓库获取的相对文件路径或通配式>]
       revision: <可选>
       source_dir: <可选，段1 显式本地目录>
       required_files: [<文件通配式>]
@@ -92,6 +95,14 @@ resource_retrieval_result:
 
 `autonomous_mode=true` 时不额外询问下载确认（本就是缺即下）。文件交接模式下：
 
-- 输入从 `.onescience/handoff/step_{id}.yaml` 的 `task_context.provision_spec`（或 `task_context.resources_needed`）读取；
-- 结果原子写入 `.onescience/handoff/step_{id}_result.yaml`，其中 `execution_result.artifacts.provisioned_resources` 携带本节第 3 段的完整结构；
+- 从调用方绑定的本次请求读取 `task_context.provision_spec` 或 `task_context.resources_needed`。
+- 结果原子写入已绑定的回执，其中 `execution_result.artifacts.provisioned_resources` 携带本节第 3 段的完整结构。
 - 单个资源下载可能耗时数十分钟，调用方需按 orchestrator 的 `references/autonomous_mode_details.md` 中 wallclock 预算规则设置 `step_wallclock_budget_seconds`，超时记 `step_timeout` 而不是重试到无限。
+## 训练任务资源准备
+
+编排器从 Runsite 回执绑定目标环境及任务运行目录，将资源需求和已召回的知识交给资源准备步骤。远端任务在远端执行本技能脚本，本地任务在本地执行。远端使用目标任务运行目录及本技能的三个 Python 脚本。
+
+1. Runtime 逐项调用 `fetch_resource.py provision --task-run-dir <目标任务运行目录>`。用户显式路径用 `--source-dir`。脚本先检查显式路径，再查相应固定根。数据集使用 `/public/share/sugonhpcapp01/onestore/onedatasets`，模型代码包和权重使用 `/public/share/sugonhpcapp01/onestore/onemodels`。共享盘未命中后检查本任务已校验的副本。
+2. 将 README 的下载说明转成资源参数。ModelScope 使用 `--repo-id`，HuggingFace 使用 `--source hf --hf-repo`，官方直链使用 `--source url --source-url`。把有辨识度的下载目录名和相对文件路径用 `--local-alias` 传入，把明确的下载文件或归档名用 `--download-name` 传入。仓库名与非通配的 `--download-file` 名称也用于本地匹配。用 `--required-file` 校验实际输入，固定版本时传 `--revision`，已核实共享副本的版本可传 `--shared-revision`。同一优先级仍有多个可用共享候选时返回候选与歧义。
+3. 仅本地无可用副本时解析在线来源。在线搜索补齐仓库名后，脚本用新名称再次检查共享盘和任务目录，再尝试下载。只读任务传 `--probe-only`。只读探测命中归档时回传成员校验和 `materialization_required=true`，执行准备时从共享归档解包到任务目录。
+4. 下载结果经校验发布到 `<任务运行目录>/<name>/`。数据集、模型代码包和权重各自使用知识中提取的资源名。已验证的旧布局副本继续复用。每项在 `remote_input_manifest` 记录实际路径、获取方式、匹配名称、来源、版本和校验。换站时重新探测并更新清单。

@@ -28,6 +28,8 @@ PW 算例将 `INPUT`、`STRU`、`KPT` 和 `Si_ONCV_PBE-1.0.upf` 分别暂存到�
 
 ## runtime_environment
 
+运行本原语时，默认必须执行 `module load sghpc-mpi-gcc/26.3` 和 `module load sghpcdas/25.6` 加载 MPI 和 DTK 运行环境。
+
 运行时使用 `sghpc-mpi/26.10-gcc`、`compiler/dtk/26.04`、包内 `env.sh` 和 DTK CUDA 12 兼容库；FFTW 和 OpenBLAS 优先由相同运行环境解析，若没有则选择已安装的可信库目录并用 `--fftw-lib-dir`/`--openblas-lib-dir` 显式传入，预检和作业必须加载一致。确实无可用版本时，在加载站点模块后执行准备器 `--build-missing-libs`：它从 FFTW 官方 3.3.10、OpenBLAS 官方 v0.3.21 下载固定源归档，核对 SHA-256 并在包内 `dependencies/` 编译，确认所需 SONAME；适配器仅在环境中解析不到对应库时自动加载包内构建产物。准备器不会尝试替换 MPI、DTK、GPU 驱动或编译器 ABI，构建失败、版本不兼容时报告阻断而非提交作业。包目录需可写，且编译工具和站点运行时须可用。
 
 # cluster_execution

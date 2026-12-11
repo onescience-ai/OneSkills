@@ -1,0 +1,11 @@
+{
+  "name": "training-experience",
+  "type": "training",
+  "domain": "cfd",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "用于流体预测异常、PINN 停滞和闭环或耦合失稳，定位首个异常算例、算子或时段，并用精度、边界、回灌或纯粗求解器对照确认恢复。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:training-experience", "非有限梯度", "PINN", "闭环失稳", "重映射", "续训"]
+}

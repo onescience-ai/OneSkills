@@ -38,3 +38,5 @@ Expected outputs include validated AnnData objects, sliced views or copies, conc
 # provenance
 
 Distilled from `scientific-agent-skills/skills/anndata` version `1.1`. Execution scripts were not copied.
+
+Training guidance: [anndata](https://github.com/K-Dense-AI/scientific-agent-skills/blob/c21d13b3cc2894680229ba9959a53281acb9200e/skills/anndata/SKILL.md) at the pinned upstream revision.

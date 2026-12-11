@@ -26,6 +26,8 @@ Python 使用独立环境：优先核对可复用的独立 Conda/venv，修改�
 
 工作目录内运行与隔离解释器同环境的 `dpgen init_bulk smoke.json`；这一步不启动 ABACUS。
 
+运行本原语时，默认必须执行 `module load sghpc-mpi-gcc/26.3` 和 `module load sghpcdas/25.6` 加载 MPI 和 DTK 运行环境。
+
 # cluster_execution
 
 在隔离 Python 安装包内 DP-GEN wheel，把绝对解释器设为 `APP_PYTHON`。本阶段实际使用 CPU；下面申请的一个 DCU 只是当前本卡运行器的分区约束。

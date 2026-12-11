@@ -1,0 +1,11 @@
+{
+  "name": "training-experience",
+  "type": "training",
+  "domain": "matchem",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "按标签偏移、非有限力梯度、训练验证分化、弛豫失稳、MD 漂移与续训不一致诊断材料训练故障，并以同批和独立样本确认恢复。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:training-experience", "参考能偏移", "应力符号", "力梯度", "弛豫失稳", "能量漂移"]
+}

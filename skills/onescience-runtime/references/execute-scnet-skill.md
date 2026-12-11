@@ -1,48 +1,58 @@
 # Execute SCnet Skill
 
+有业务步骤身份时，先按[作业生命周期](job-lifecycle.md)预留尝试。持久化作业名、关联标记及真实回执。原尝试明确未提交时才可从 SCNet MCP 切换到 SCNet 技能或 SSH。
+
 当 `execution_channel=scnet_mcp` 时读取本文件。该通道涵盖两种 `access_mode`：
 
 - `access_mode=scnet`：走本文件下文的 `scnet-chat`（HTTP API，需用户提供 `runtime.scnet` 密钥）流程。
-- `access_mode=mcp`：**平台优先**，先试 OneCode 注入的 SCNet MCP 工具（凭据由平台托管，无需 `runtime.scnet`），调不通时回退走 SSH——**优先用配置里已写的 `runtime.ssh`**（弹窗选中预置连接时会一并写入），没有再读 `~/.ssh/config`（见下文“MCP 优先与 SSH 回退”）。
+- `access_mode=mcp` 走当前会话的 SCNet MCP 工具。需要换通道时由编排器续接 Runsite。
 
 ## Inputs
 
 - `execution_channel=scnet_mcp`
 - `submission_target`
 - `onescience.json.runtime.conda`
-- `onescience.json.runtime.scnet`
-- `runtime.modules.*`
+- `onescience.json.runtime.scnet`（仅 `access_mode=scnet`）
+- `execution_target.modules`
 - `runtime.script.work_dir`
 - `runtime.script.code_path`
 - `runtime.script.job_name`
 - `runtime.scnet.work_dir`
-- `runtime.cluster.*`
+- `job_cluster`、`resource_requirements`、`remote_input_manifest`
 - `runtime.target.*`
-- `runtime.env_vars.*`
+- `execution_target.env_vars`
 - `evidence.preflight`
 - 用户当前意图：提交新任务 / 观察已有任务 / 平台管理动作
 
 ## Entry Gate
 
-进入本执行分支前必须已有当前轮次 preflight 证据（来自 installer 的 `preflight_result`）：`preflight_passed=true`、`execution_readiness=ready`、`evidence.preflight.status=passed`。任一缺失或失败时，不得委托 `scnet-chat` 提交新任务，必须回到 `preflight` 重新委托 `onescience-installer`（`installer_reason=preflight_validation`）执行环境就绪预检。
+进入本执行分支前必须已有当前轮次 preflight 证据（来自 installer 的 `preflight_result`）：`preflight_passed=true`、`execution_readiness=ready`、`evidence.preflight.status=passed`。任一缺失或失败时，不得通过 MCP 或 `scnet-chat` 提交新任务，必须回到 `preflight` 重新委托 `onescience-installer`（`installer_reason=preflight_validation`）执行环境就绪预检。
 
 ## Routing Boundary
 
-`scnet_skill` 表示 `run_site=remote + access_mode=scnet` 的 SCnet 平台执行上下文；`execution_mode` 可以为空、`none` 或 `slurm`。当 `execution_mode=slurm` 时，runtime2 仍然委托 `scnet-chat` 提交任务，只把队列和资源字段整理为 scnet-chat 参数，不在本地或远端直接执行 `sbatch`。
+`scnet_skill` 表示 `run_site=remote + access_mode=scnet` 的 SCnet 平台执行上下文；`execution_mode` 可以为空、`none` 或 `slurm`。当 `execution_mode=slurm` 时，该 HTTP 分支仍使用平台调度 API，不能声称已执行 `sbatch`。任务明确要求远端 `sbatch` 时，须使用已核实支持远端命令的 MCP 或获准 SSH 通道；能力不具备则返回具体缺口，不以 `bash run_job.slurm` 代替。
 
-## MCP 优先与 SSH 回退（`access_mode=mcp`）
+## Windows 通道顺序
 
-当 `access_mode=mcp` 时，本分支采用 EAFP（先调用、后回退），**不做任何 MCP 存在性前置检测**（SCNet MCP 是 OneCode 侧能力，OneSkills 无法检测其注册与否）：
+Runsite 按 SCNet MCP、`scnet-chat`、SSH 选择兼容的远端 Slurm 目标。Runtime 根据回执执行当前通道，并记录失败证据。
 
-1. **先试 SCNet MCP 工具**：直接调用当前会话可用的 SCNet MCP 工具完成平台动作（提交/上传/下载/查状态/日志），凭据由平台托管，不读 `runtime.scnet`（该块对 mcp 不存在）。
-2. **判定“调不通”**：仅当 SCNet MCP 工具在当前会话根本不可调用（无对应工具）、或调用明确报错/不可用时，视为调不通。**不要把作业本身失败（如 OOM、代码报错）误判为 MCP 调不通。**
-3. **回退 SSH**：调不通时**优先使用 `onescience.json.runtime.ssh`**（经弹窗选中的预置连接会写入该块作兜底）；若无 `runtime.ssh`，再从 `~/.ssh/config` 现取平台连接（可复用 `python skills/onescience-runsite/scripts/probe_remote_env.py list-connections` 枚举），按 `execution_mode` 选择 `null`→转 `./references/execute-ssh-direct.md`、`slurm`→转 `./references/execute-ssh-slurm.md` 继续执行；回退不写回 `onescience.json`（`access_mode` 保持 `mcp`）。
-4. **回退粒度**：首版为无状态（每次先试 MCP，调不通就回退）；不在本地缓存“上次是否可用”。
-5. 若 SCNet MCP 和 `~/.ssh/config` SSH 回退都不可用，归为配置/环境阻断，按本文件下文 Step 11/12 自动委托 `onescience-runsite`/`onescience-installer` 或停止并报告。
+1. 用当前会话实际可用的 MCP 接口上传作业脚本和输入，再交远端 Slurm 调度器执行。
+2. 通道或能力明确不可用时，回传 `access_mode`、`submission_state=not_submitted`、作业关联标记和错误证据，由编排器续接 Runsite。训练的 OOM 或程序错误沿原记录处理。
+3. Runsite 按原任务需求自动选择下一渠道并写回同一任务配置。编排器派发 Installer 对新目标重新预检，随后 Runtime 按新目标准备脚本和输入。
+4. 提交结果未知时先在原 provider 按作业名和关联标记查证，沿用已找到的作业。查证未提交后才允许下一次尝试。
+5. `scnet-chat` 同样按该规则把明确未提交的渠道故障交回 Runsite，下一渠道为 SSH。
 
-以下 `Inputs`/`SCnet Config Handoff`/`Steps` 各节仅适用于 `access_mode=scnet`（走 `scnet-chat`）；`access_mode=mcp` 需回退 SSH 时改读 `execute-ssh-direct.md`/`execute-ssh-slurm.md`。
+MCP 训练按以下顺序处理：
 
-命中以下平台动作时，继续直接委托 `scnet-chat`：
+1. 使用 Runsite 已确认的区域、分区、设备与工作目录，按 [作业资源解析](job-resource-resolution.md) 合并本次参数并完成 Installer 预检。
+2. 生成与该参数一致的 `run_job.slurm`，按 [资源解析](job-resource-resolution.md) 挂接必要的容量守卫，将脚本及 sidecar 上传到目标目录并创建 `logs/`；按 `remote_input_manifest` 验证数据、完整 checkpoint、变换及配置在目标环境可读。
+3. 工具确有远端命令能力时，在该目录通过生命周期预留的唯一作业名执行一次 `sbatch --parsable --job-name=<预留job_name> --comment=<marker> run_job.slurm`，按生命周期契约用 `identity.job_id` 保存原始 Slurm 回执及真实数字 ID，`sbatch --parsable` 返回集群时附 `cluster`；只有实际提供平台 ID 时才同时记录。提交结果未知先核查，不能立即换通道。
+4. 平台调度 API 可提交脚本时，按实际 schema 提交生成的脚本并显式传入作业资源。若 API 只能发起普通远端命令，或任务明确要求 `sbatch` 但缺少相应能力，按未提交渠道失败处理。
+5. 沿原 ID 查询状态和真实 stdout/stderr，终态后回收 checkpoint、配置、指标和日志。平台 ID 与 Slurm ID 分别记录；状态查询成功、提交成功不等于训练完成。代码故障交回业务 owner，连接故障保持原运行身份恢复。
+
+以下配置交接仅适用于 `access_mode=scnet`。按 Runsite 回执设置 `ONESCIENCE_CONFIG_PATH` 后调用 `scnet-chat`。
+
+命中以下平台动作时，向编排器返回 scnet-chat 依赖建议及结构化输入，由编排器正式派发；Runtime 不直接调用该技能：
 
 - 作业提交、查询、删除、观察已有 `task_id`
 - 文件列表、上传、下载、创建、删除、复制、移动、重命名
@@ -71,12 +81,14 @@ runtime 在本通道中只负责：
 可选资源字段：
 
 - `scnet.nodes` / `scnet.nnode`
-- `scnet.ppn` / `scnet.cpus_per_task`
+- `scnet.ppn`、`scnet.cpus_per_task`（按实际 provider 语义分别映射）
 - `scnet.gpus_per_node`
 - `scnet.dcus_per_node`
 - `scnet.memory` / `scnet.job_mem`
 - `scnet.time_limit` / `scnet.wall_time`
 - `scnet.job_name`
+
+资源先按 [作业资源解析](job-resource-resolution.md#scnet-归一) 合并本次需求与明确参数，目标仍取 `runtime.scnet`。同一结果用于 API 申请与脚本，不写回配置。
 
 归一规则：
 
@@ -95,7 +107,7 @@ runtime 在本通道中只负责：
   "region": "华东一区【昆山】",
   "queue": "comp",
   "work_dir": "~/oneskills-test/run01",
-  "command": "bash run_job.slurm",
+  "script_path": "~/oneskills-test/run01/run_job.slurm",
   "job_name": "run01",
   "resources": {
     "nnode": 1,
@@ -109,16 +121,16 @@ runtime 在本通道中只负责：
 
 1. 读取 `onescience.json.runtime.scnet`，归一 `region`、`partition`/`queue`、`remote_work_dir`/`work_dir` 和资源参数。
 2. 先确定本地测试目录 `work_dir`，优先取 `runtime.script.work_dir`。
-3. 远端根目录取 `scnet.remote_work_dir` 或 `scnet.work_dir`，例如 `~/oneskills-test`。
-4. 取本地测试目录最后一个子目录名作为上传根名；例如 `tests/run01` 的最后子目录名是 `run01`。
-5. 在远端创建 `scnet.remote_work_dir/<最后子目录名>/` 及其 `logs/` 子目录，并按相对路径上传本地测试目录中的所有文件；若后续使用 SLURM，`logs/` 必须在提交前存在。
-6. 先优先询问 `scnet-chat` 是否可自动生成 `run_job.slurm`；如果可以，直接让 `scnet-chat` 在远端生成并提交。
-7. 如果 `scnet-chat` 未自动生成 `run_job.slurm`，runtime2 必须参考 `./assets/templates/slurm_cpu.sh`、`./assets/templates/slurm_dcu.sh`、`./assets/templates/slurm_gpu.sh`、`./assets/templates/slurm_gpu_multinode_torchrun.sh` 或 `./assets/tpl.slurm`，再根据 `runtime.cluster.*`、`runtime.target.*`、`runtime.modules`、`runtime.script.*`、`runtime.env_vars.*` 和 `runtime.conda.enabled` 在本地生成同名脚本，并上传到同一远端目录。
+3. 用绑定的 Runsite 回执解析最终远端任务目录。`runtime.scnet.remote_work_dir` 保存同一目录。单独使用旧配置时沿用原目录语义。
+4. 按任务输入清单同步相对路径。
+5. 在远端任务目录中创建 `logs/` 并上传输入及脚本。
+6. 按合并后的作业资源生成 `run_job.slurm`。准备与上传结束后统一提交。
+7. 核验远端输入清单和脚本，确认所选队列可通过平台调度 API 执行已上传的脚本。
 8. 如果 `runtime.conda.enabled=true`，远端脚本中保留 `runtime.conda.activate_script`；如果 `runtime.conda.enabled=false`，远端脚本中跳过激活步骤。
-9. 通过 `scnet-chat` 触发远端提交、状态查询和日志下载；提交命令必须包含来自 `onescience.json.runtime.scnet` 的区域、队列和工作目录，例如 `在{region}提交作业 bash run_job.slurm --queue {partition} --work-dir {scnet.remote_work_dir} --ppn {ppn} --wall-time {wall_time} --job-name {job_name}`。
-10. 任务完成后，把远端测试目录或平台侧任务的 stdout/stderr 日志下载到本地测试目录的 `logs/`，即 `<work_dir>/logs/`；`local_log_dir` 必须输出该路径。不要下载到 `.onescience/logs/<job_name>/`。
-11. 若发现是 `scnet.region`、`scnet.partition`、`scnet.remote_work_dir` 错误，上传根目录错误、入口路径不对、任务清单不完整、cluster/resource 字段错误等配置问题，暂停当前执行尝试并立即调用 `skills/onescience-runsite/SKILL.md`；无需向用户二次确认。runsite 成功后回到 `discover` 并继续原测试任务。
-12. 若平台侧证据指向环境问题，例如解释器不存在、缺包、OneScience/torch 不可用或分布式运行时未就绪，暂停当前执行尝试并立即调用 `skills/onescience-installer/SKILL.md`；无需向用户二次确认。installer verify 成功后回到 `preflight` 并继续原测试任务。
+9. 托管作业使用生命周期工具预留。取得 `backend_action_permitted=true` 后，经平台 Slurm 调度 API 提交脚本和合并后的资源参数，保存回执。平台接受脚本命令形式时，资源始终由调度 API 显式申请，调度器分配后才执行脚本。状态和产物使用同一作业 ID。
+10. 将远端作业日志下载到已绑定的本地日志目录，回执用 `local_log_dir` 返回实际路径。
+11. 若发现是 `scnet.region`、`scnet.partition`、`scnet.remote_work_dir` 错误，上传根目录错误、入口路径不对、任务清单不完整、cluster/resource 字段错误等配置问题，暂停当前执行尝试并向编排器返回 Runsite 依赖建议、原作业引用与恢复位置；已有授权不因交接再次确认。runsite 成功后回到 `discover` 并继续原测试任务。
+12. 若平台侧证据指向环境问题，例如解释器不存在、缺包、OneScience/torch 不可用或分布式运行时未就绪，暂停当前执行尝试并向编排器返回 Installer 依赖建议、原作业引用与恢复位置；已有授权不因交接再次确认。installer verify 成功后回到 `preflight` 并继续原测试任务。
 
 ## Upload Example
 

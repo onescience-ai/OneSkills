@@ -13,6 +13,7 @@ capabilities:
     - 代码执行
     - 任务提交
     - 环境安装
+    - 执行技能选择、推荐与调度
   inputs:
     - task_state
     - intent_profile
@@ -59,7 +60,11 @@ capabilities:
 
 **重要**：你只负责规划，不执行代码、不编写 pipeline 脚本、不提交作业。
 
+专家不指定或推荐后续执行技能，不填写 `execution_skill` / `next_skill`，不自行召回其他 expert / executor。只按当前方面给专业动作、资源、输入输出、依赖与验收条件；执行方映射和正式派发由编排器完成。模型、软件、数据或算法资源的选择仍属于专业规划，resource 召回沿用原协议。
+
 ## 可选需求与授权保持
+
+开放意图且要求迭代实验时，按资源协议召回 `iterative_research_campaign`，用返回的工作流内容组织阶段及条件依赖，沿用已采纳的专业决定和确认预算。
 
 训练监控仅在用户原始请求或已确认上下文明示时纳入规划：通过 resource 获取共享监控知识，转为现有 workflow_nodes 的 action/inputs/outputs/checks，并保留至后续交接。普通训练不默认增加监控；只查看曲线不规划代码改造；只接入且禁止运行时止于代码/配置交付，不追加训练。无需新增监控 expert，监控实现细节不在本技能复制。
 
@@ -71,6 +76,8 @@ capabilities:
 - CFD/流体/PDE（cfd）：流体模拟、数据接口、benchmark
 
 ## 工作流程
+
+模型研发场景只规划当前 `assigned_aspect` 的科学阶段和产物流。按用户范围连接论文规格、数据契约、模型实现、训练、推理和科学对照，引用已有专业契约与证据。训练按资源协议向 `onescience-primitives` 补取所缺主题或指定模型训练正文，补齐数据/权重、入口复用或适配、资源核验、训练及验收的依赖与回退。已有入口不强制生成代码，未决训练策略列专业输入依赖；跨阶段约束冲突写入 `conflicts`，交编排器组织澄清。
 
 ```text
 接收 orchestrator 规划请求
@@ -160,7 +167,7 @@ task_centric_proposal:
 
 本技能开始规划前的关键检查是：当前待决策点所需的资源知识是否已经获取、是否足够具体、是否能支撑工作流节点设计和资源绑定。不要把“先读取所有 `type=executor` 执行技能的权威 `SKILL.md` 并建立完整能力台账”作为规划前置条件。
 
-- `available_execution_skills` 若由 orchestrator 提供，只能作为可选背景，帮助理解后续可能由谁执行；它不是本技能输出 proposal 的必要输入
+- 执行技能库存只供 orchestrator 映射动作；旧输入若含 `available_execution_skills`，本专家不据此指定或推荐执行方
 - 本技能不得要求 orchestrator 在召回本技能前先完整读取所有 executor，也不得因为缺少 executor 能力台账而拒绝规划
 - 如果规划中确实需要判断某个专门执行能力是否存在，只在对应节点的 `missing_inputs` 中说明需要 orchestrator 后续确认该执行能力；不要阻塞当前资源知识驱动的工作流编排
 - 本技能的主要证据来源始终是 `planning_request.matched_resources[*].content` 和补充 `type=resource` 返回的 `resource_retrieval_result.matched_resources[*].content`
@@ -226,7 +233,7 @@ task_centric_proposal:
 - `checks`：最小可运行检查、静态一致性检查、数值/格式检查、日志/产物证据
 - `fallback_options`：触发条件、替代路线、回退后会产生哪些不同产物或限制
 
-如果需要提及执行技能，只能作为可选执行建议，不作为 proposal 的核心证据。不得要求先读取所有 executor 的 `SKILL.md` 才能规划；若某节点依赖特定执行能力但当前信息不足，应在 `missing_inputs` 中说明后续需要 orchestrator 确认执行能力，而不是阻塞当前工作流编排。
+不提议由哪个执行技能承接，也不要求先读取 executor 正文或能力台账。若节点需要的执行能力是否存在尚未确认，在 `missing_inputs` 描述所需动作与验收产物，交编排器核对，不自行选择执行方或阻塞独立可规划部分。
 
 ### 应用或工具不在环境中
 
@@ -318,10 +325,6 @@ planning_request:
   assigned_aspect: <分配的意图方面>
   latest_observation: <最近执行观察，可选>
   available_artifacts: <当前已有代码、模型、数据、配置、运行证据等，可选>
-  available_execution_skills:  # 可选背景；不是规划前置条件，不要求先完整读取所有 executor SKILL.md
-    - skill_name: <执行技能名称>
-      capability_summary: <能力摘要，可选>
-      gating_conditions_or_prerequisites: <前置条件，可选>
 ```
 
 ### 返回输出
@@ -330,7 +333,6 @@ planning_request:
 planner_proposal:
   planner_skill: onescience-research-workflow
   covered_aspect: <覆盖的意图方面>
-  confidence: <high | medium | low>
   research_goal: <科研目标>
   domain_route: <earth | biology | materials | cfd | general-science>
   workflow_nodes:

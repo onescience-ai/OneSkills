@@ -1,6 +1,6 @@
 ---
 name: onescience-runtime
-description: 【统一运行与基础诊断技能】按 discover、preflight、execute、diagnose 固定闭环执行测试任务，依据 onescience.json 的 execution_profile 三元组路由执行通道。preflight 阶段完整委托 onescience-installer 执行环境就绪预检（installer_reason=preflight_validation），runtime 只消费 readiness 结果；SCnet 提交任务时必须读取根级 onescience.json.runtime.scnet 并把 region、partition/queue、work_dir 和资源参数交给 scnet-chat；配置问题自动委托 onescience-runsite 补齐；环境问题由 onescience-installer 安装或修复并 verify 成功后回到 runtime 继续原测试任务；当 execution_mode 为 slurm 且提交或运行反馈表明 partition、gpus_per_node、memory 等资源不可用时，探测可用 SLURM 资源并受控调整后重试。
+description: OneScience 统一运行与基础诊断技能。按 discover、preflight、execute、diagnose 执行获准任务，依据运行站点和实际能力管理本地、SSH、SLURM、SCNet 通道，保存作业与日志证据。站点、环境和平台技能依赖交编排器派发并续接；不自行调度其他专家或执行技能。
 type: executor
 capabilities:
   owns:
@@ -9,47 +9,73 @@ capabilities:
     - 运行通道判定
     - preflight预检
     - 任务提交
+    - 作业资源合并与 Slurm 参数校验
+    - 持久化作业观察、取消、重附着和产物回收
     - 日志回收
     - 执行诊断
     - SLURM/SSH/SCnet运行治理
+    - 科研试验预算原子预留、去重、结算与续研快照
   not_owns:
     - 代码生成
     - 环境安装
     - 训练策略
     - 推理逻辑
+    - 专家及执行技能的正式调度
+    - 优化目标、科学追投和预算分配策略决定
   inputs:
     - runnable_entry
     - config
     - execution_target
+    - resource_requirements
+    - job_resources
+    - training_contract
+    - site_policy
+    - target_identity
+    - site_facts
+    - user_limits
+    - remote_input_manifest
     - onescience.json
+    - job_control 或已有作业记录引用
+    - ledger_action 与 candidate_or_selector
   outputs:
     - run_evidence
     - failure_classification
     - logs
+    - 在途作业引用和持久化运行证据
+    - campaign_admission 与 experiment_ledger_snapshot
   downstream:
     - onescience-installer
     - onescience-runsite
     - scnet-chat
   prereq:
-    - 可运行入口已存在
-    - onescience.json已配置
+    - 运行模式需要可运行入口及适用站点证据，账本模式需要批准协议和项目 Task State
   intent_aspects:
     - runtime_verification
     - job_submission
+    - job_lifecycle
     - execution_diagnosis
   operation_types:
     - run
     - diagnose
     - inspect
+    - reserve_experiment_trial
+    - settle_experiment_trial
+    - snapshot_experiment_ledger
+    - open_experiment_round
+    - record_evidence_access
   artifact_types:
     - log
     - report
+    - experiment_admission
+    - experiment_ledger_snapshot
   domains:
     - general
   trigger_keywords:
     - 运行
     - 提交作业
     - 查看日志
+    - 恢复作业
+    - 取消作业
     - 诊断
     - SLURM
     - SCnet
@@ -64,14 +90,21 @@ capabilities:
 本技能支持两种输入方式：
 
 1. **上下文 handoff**（默认）：从调用方传入的 `step_handoff` 获取任务信息。
-2. **文件 handoff**（autonomous_mode）：从 `.onescience/handoff/step_{step_id}.yaml`
-   读取任务信息。执行后，将结果写入 `.onescience/handoff/step_{step_id}_result.yaml`。
+2. **文件 handoff**（autonomous_mode）：读取调用方绑定的本次交接文件，完成后原子写回对应回执。
 
-启动时优先检查 `.onescience/handoff/` 目录是否存在对应的交接文件；若存在则使用文件模式，否则使用上下文模式。
+已有任务沿已绑定的交接路径恢复。未指定文件交接时使用上下文 handoff。
 
 文件交接格式参见 `skills/onescience-orchestrator/references/file_handoff_contract.md`。
 
 # OneScience Runtime
+
+## 调度边界
+
+编排器派发的业务执行统一进入 Runtime，覆盖数据处理、数据集构建、训练、推理、评估等本地和远端入口。接收已准备的入口、参数、任务输入、预期产物及站点和环境回执，按当前通道执行并返回运行证据。领域技能接收运行证据并验收业务结果。 [业务入口执行交接](../onescience-orchestrator/references/execution_handoff_contract.md#业务入口执行交接)
+
+Runtime 决定当前运行职责内的命令、通道操作和基础诊断；需要 Runsite、Installer、scnet-chat 或其他技能时，在正式结果返回缺项、所需输入输出、建议承接者与恢复位置，由编排器派发。正文和 references 的技能“交接/委托”均指这一依赖流，不授权 Runtime 自行调用 expert / executor。资源召回和 Runtime 自有工具/脚本执行沿原协议。
+
+已有合格站点、预检或平台回执时核对后复用；未取得时通常以 `partial` 请求补依赖，真实授权/能力缺失按契约阻断。恢复保持原入口、试验身份、预算和作业引用，不把一次依赖交接变为重复提交或新试验。
 
 ## 明确要求的训练监控验证、查看与诊断
 
@@ -79,17 +112,25 @@ capabilities:
 
 ## 执行流程
 
-每次任务固定按 `discover -> preflight -> execute -> diagnose` 顺序处理。`execute` 是硬门禁阶段：只有 `preflight` 明确产出 `preflight_passed=true`、`execution_readiness=ready` 且 `evidence.preflight.status=passed` 后，才能读取和执行任何 execute 分支。缺少这些证据时，必须回到 `preflight`，不得直接提交本地、SSH、SLURM 或 SCnet 任务。
+先按当前动作分流：`inputs.ledger_action=reserve|settle|snapshot|open_round|record_access` 读取[预算账本](references/experiment-ledger.md)，只执行 Runtime 内部记账动作，不进入 discover/preflight、不启动训练或提交作业。其它运行、观察和监控动作继续下文。账本不再作为独立技能派发。
+
+有业务步骤身份的新作业按 [作业生命周期](references/job-lifecycle.md) 使用持久化工具。`submit_and_wait` 为默认动作，同步等待跨观察窗口保持同一尝试。`observe`、`cancel` 使用已有工作区、步骤和运行记录，进入原通道观察分支，无需重新安装或预检。
+
+新作业按 `discover -> preflight -> execute -> diagnose` 处理。`execute` 的提交门禁要求 `preflight_passed=true`、`execution_readiness=ready` 且 `evidence.preflight.status=passed`。缺少这些证据时回到 `preflight`。已绑定作业的等待、查询、取消和回收沿原运行记录执行。
+
+训练和 Slurm 作业先读 [作业资源解析](references/job-resource-resolution.md)。本地或 SSH Slurm 的新提交按该流程运行 `prepare_slurm_job.py`，读取任务配置并选择当前队列。缺配置或 Conda 时按结果交编排器补齐，兼容队列都忙时由编排器弹出队列选择。以选定的 `job_cluster` 完成预检、渲染和提交。
+
+训练输入准备使用已选站点。在本端通过 Runsite 的 `auto --verify` 核验配置和回执，再将该回执与 `resource_retrieval_request` 的内层对象交给目标通道执行 `python3 scripts/prepare_training_resources.py --runsite <站点回执JSON> --input <资源需求JSON>`。Runtime 使用站点回执中的目标任务运行目录。resource-fetch 自行查固定 OneStore 根，缺项下载到 `<任务运行目录>/<资源名称>/`。远端准备同时提供该脚本与 resource-fetch 的三个脚本。工具安装布局不同时用 `--fetch-script` 指向目标机的资源入口。准备结果为 `success` 后，把 `remote_input_manifest` 合并到训练输入清单，提交前核验计算节点可读。平台只支持作业执行时，在同一站点派发独立准备作业，取得成功回执后再提交训练。 [训练任务资源准备](../onescience-resource-fetch/references/provision_contract.md#训练任务资源准备)
 
 ### 1. discover
 
-先读取项目根目录 `onescience.json`，并立即调用 `skills/onescience-runsite/SKILL.md` 对当前运行站点配置做校验、复用或补齐；不要直接信任已有 `onescience.json`。只有 `onescience-runsite` 完成已有配置检查、远程连接验证或缺失字段补齐并写回后，runtime 才重新读取 `onescience.json`，再优先消费：
+按 Runsite 回执中的 `config_path` 读取 `<任务目录>/.onescience/onescience.json`。缺少适用回执时向编排器请求 Runsite，并保存 discover 恢复点。取得新回执后重读配置，再消费：
 
 - `runtime.execution_profile.run_site`
 - `runtime.execution_profile.execution_mode`
 - `runtime.execution_profile.access_mode`
 
-`execution_channel` 由这三个字段派生；当前约定是 `run_site=local` 时 `access_mode` 允许为空，`execution_mode` 为空/`none` 视为非调度直接执行。`run_site=remote` 且 `access_mode` 为 `scnet` 或 `mcp` 时均派生 `scnet_mcp` 通道；`mcp` 为平台优先，execute 阶段先试 SCNet MCP 工具、调不通再回退读 `~/.ssh/config` 走 SSH（见 `references/execute-scnet-skill.md`）。若配置中已有 `execution_channel`，只作为对照证据，不作为唯一 routing 来源。
+`execution_channel` 由配置三元组派生。`local / null / ""` 走 `local_direct`，`local / slurm / ""` 走 `local_slurm`。远端 `mcp` 或 `scnet` 走 `scnet_mcp`，由 `access_mode` 区分平台接入方式。远端 SSH 配置派生 SSH 通道。需要换站或换通道时，携带当前尝试证据交编排器续接 Runsite。
 
 需要进入 discover 细节时，读取：
 
@@ -97,15 +138,19 @@ capabilities:
 
 ### 2. preflight
 
-discover 得到通道后，runtime 不再自行执行环境检测。preflight 阶段改为**完整委托** `onescience-installer` 执行环境就绪预检：
+新任务的文件权限以 Task State 绑定为准。启动脚本、任务命令和子进程使用同一隔离边界。预检核对目标能执行该策略，再进入提交。 [任务文件系统隔离](references/task_filesystem.md)
+
+Slurm 作业先按 [作业资源契约](references/contract.md#slurm-作业资源) 合并本次申请参数，再交给 installer 预检；估算只补未指定参数，不改站点配置。
+
+discover 得到通道后不自行执行环境检测。preflight 的环境预检由编排器派发 Installer；已有同一入口、环境与资源条件下的适用回执可核对后复用：
 
 1. 组装 preflight 上下文：`execution_channel`、`runtime.conda`、入口脚本路径、业务依赖列表等
-2. 以 `installer_reason=preflight_validation` 委托 `skills/onescience-installer/SKILL.md` 执行完整的环境就绪检查
-3. installer 返回 `preflight_result`：
+2. 以 `installer_reason=preflight_validation` 准备依赖请求，返回编排器正式派发，不直接调用技能
+3. 编排器以正式 `preflight_result` 续接 Runtime：
    - `status=passed`：设置 `preflight_passed=true`、`execution_readiness=ready`，进入 execute
-   - `status=partial`：记录警告和建议，若可继续执行则进入 execute
+   - `status=partial`：记录未完成的预检项和建议，保留在预检阶段。纯告警且必检项通过时由 installer 返回 `passed` 加告警。
    - `status=failed`：installer 已进入修复流程；修复成功后重新读取 `onescience.json`，从 preflight 重新开始
-   - `status=blocked`：记录阻断原因，停止并向 orchestrator 报告
+   - `status=blocked`：本地推理容量失败时按预检回退处理。其余阻断向编排器报告具体原因。 [预检回退](references/preflight.md#本地推理资源不足时重新选站)
 
 **职责说明**：环境就绪检测（conda 校验、Python 解释器、onescience/torch 导入、CUDA 扩展、入口脚本语法、环境依赖一致性、GPU 可访问性、GPU 显存预算、共享库检查等）全部由 installer 的 `preflight-validation.md` 统一执行。runtime 只消费 installer 返回的 readiness 结果，不自行做环境探测。
 
@@ -115,12 +160,14 @@ preflight 确认可执行后，根据 `execution_channel` 只读取一个执行�
 
 进入 execute 前必须重新核对（证据来自 installer 的 `preflight_result`）：
 
-- `preflight_passed=true`（installer 返回 `status=passed` 或可继续执行的 `partial`）
+- `preflight_passed=true`（installer 返回 `status=passed`）
 - `execution_readiness=ready`
 - `blocking_reason` 为空或 `none`
 - `evidence.preflight.status=passed`（来自 installer 的 preflight_result.status）
 
-任一缺失或为 false 时，禁止读取 execute 分支，必须回到 `preflight` 重新委托 installer 做环境就绪检查。若阻断原因是 installer 返回 `failed` 且 installer 已在修复流程中，等待 installer 修复完成后重新读取 `onescience.json` 并从 `preflight` 恢复。
+任一缺失或为 false 时，禁止读取 execute 分支，回到 preflight 向编排器报告缺失或失效的预检依赖。环境修复由编排器派发；收到正式修复/预检回执后重新读取配置并恢复，不重复发起已在途的修复。
+
+各执行通道共用[确认数据首次访问检查](references/job-lifecycle.md#确认数据首次访问)。仅在当前动作将首次读取科研闭环中绑定的确认数据时触发，核对后再启动、提交或恢复可能发生读取的命令。
 
 execute 分支映射：
 
@@ -128,7 +175,11 @@ execute 分支映射：
 - `local_slurm` -> `./references/execute-local-slurm.md`
 - `ssh_direct` -> `./references/execute-ssh-direct.md`
 - `ssh_slurm` -> `./references/execute-ssh-slurm.md`
-- `scnet_mcp` -> `./references/execute-scnet-skill.md`（`access_mode=scnet` 与 `access_mode=mcp` 均走此分支；mcp 先试 SCNet MCP、调不通回退 SSH）
+- `scnet_mcp` -> `./references/execute-scnet-skill.md`（`access_mode=mcp` 走 MCP，`access_mode=scnet` 走 `scnet-chat`）
+
+### 按需工具执行
+
+仅当当前动作明确要求局部激活分析，且已有冻结层和配对输入时，按资源协议取得 `local-activation-patch` 的白名单资产并经适用运行通道执行。回传局部受控响应的证据，交专业规划判断其含义。
 
 ### 进度监控与超时策略
 
@@ -144,20 +195,20 @@ execute 分支映射：
    - 超时恢复时，通过中间状态文件判断已完成进度，仅处理剩余任务，避免全部重来
    - 参考案例：大批量序列推理被超时中断，若有进度文件则可在超时后从断点续跑
 
-3. **默认并行化引导**：
-   - 当任务涉及 N > 100 个独立数据项且按任务目标可并行处理时，runtime 应在 execute 前检查可用 GPU 数量并输出并行化建议
+3. **并行化证据**
+   - 可并行批处理从 Runsite 和 Installer 回执读取可用设备数，按已验证资源给出分片建议。
    - 建议格式：`本任务涉及 {N} 个独立数据项，当前可用 {G} 个 GPU，建议拆分为 {S} 个分片并行执行`
 
 ### 日志落盘策略
 
-进入 execute 阶段后，先解析当前测试目录 `work_dir`：优先取 `runtime.script.work_dir`，缺失时回退到 `runtime.script.code_path` 所在目录。所有执行通道的本地日志目录统一为 `<work_dir>/logs/`，`local_log_dir` 必须输出该路径；不要再把远程任务日志下载到项目根目录 `.onescience/logs/<job_name>/`。
+进入 execute 阶段后，从交接取得任务根、执行工作目录和日志绑定。适用默认布局时，本地日志在任务根的 `logs/` 下按任务、步骤、尝试和适用轮次保存。结果的 `local_log_dir` 返回实际路径，已有作业沿原记录恢复。
 
 - `local_direct` / `local_slurm`：在测试目录内创建 `logs/`，stdout/stderr、`*.out`、`*.err` 均写入或复制到该目录。
-- `ssh_direct` / `ssh_slurm`：远端上传目录为 `<runtime.ssh.work_dir>/<测试目录名>/`，远端日志目录为该目录下的 `logs/`；任务结束后用 `rsync/scp` 同步到本地 `<work_dir>/logs/`。
-- `scnet_mcp`：交接给 `scnet-chat` 时显式要求平台日志下载到当前测试目录的 `logs/`，并在 runtime 输出中记录 `local_log_dir=<work_dir>/logs/`。
+- `ssh_direct` / `ssh_slurm` 使用 Runsite 绑定的最终远端任务目录，远端日志写入该目录的 `logs/`。任务结束后用 `rsync/scp` 同步到已绑定的本地日志目录。
+- `scnet_mcp`：交接给平台执行方时显式传入本次绑定的本地日志目录。
 - `job_name` 只用于作业名、日志文件名前缀或远端任务识别；不再作为本地日志目录的额外子目录。
 
-> `<work_dir>/logs/` 下的日志与 runtime 声明的输出文件，只有在 preflight 通过并进入真实 `execute` 阶段后，才可作为权威训练 / 推理 / 评测运行证据。runtime 不得为了满足 expected outputs 而创建占位或合成的 `trainer.log`、`train.log`、`metrics.json`、`predictions.json`、`targets.json` 等证据文件；若在 `execute` 前被阻断，应输出结构化状态、阻断原因和缺失产物信息，而不是补造运行结果。
+> 已绑定日志目录下的日志与 runtime 声明的输出文件，只有在 preflight 通过并进入真实 `execute` 阶段后，才可作为权威训练 / 推理 / 评测运行证据。runtime 不得为了满足 expected outputs 而创建占位或合成的 `trainer.log`、`train.log`、`metrics.json`、`predictions.json`、`targets.json` 等证据文件；若在 `execute` 前被阻断，应输出结构化状态、阻断原因和缺失产物信息，而不是补造运行结果。
 
 若 `execution_mode=slurm` 且 `sbatch`、`squeue`、`sacct` 或作业日志反馈 partition / GRES / GPU 数 / memory / CPU / node 资源不可用，继续读取：
 
@@ -190,22 +241,21 @@ execute 分支映射：
 
 `onescience-runsite` 和 `onescience-installer` 是 runtime 的中途修复步骤，不是最终任务终点。
 
-- runtime 允许自动委托的下游技能仅限 `onescience-runsite`、`onescience-installer`，以及文档中已明确的平台动作执行方 `scnet-chat`；这些委托只用于恢复当前 runtime 步骤，不决定新的业务 executor。
-- 调用 `onescience-runsite` 解决配置问题后，重新读取 `onescience.json`，从 `discover` 恢复，并继续原测试任务直到进入 `execute/diagnose` 或遇到新的真实阻断。
-- 调用 `onescience-installer` 解决环境问题且 verify 成功后，重新读取 `onescience.json` 与 `runtime.conda`，从 `preflight` 恢复，并继续原测试任务直到进入 `execute/diagnose` 或遇到新的真实阻断。
-- `next_action=onescience-runsite` 或 `next_action=onescience-installer` 只是一次性内部交接；只有对方阻断、需要用户补充信息、verify 失败，或恢复后出现新的阻断时，才停止并向用户报告。
+- Runsite、Installer 和 scnet-chat 是可建议的依赖承接者，实际派发归编排器；Runtime 不以 `downstream` 自行调用。
+- 编排器补齐站点回执后重新读取 `onescience.json`，从 discover 恢复；环境修复且 verify 成功后读取配置与 conda，从 preflight 恢复原任务。
+- `next_action` 中的旧技能名称只解释为建议，不是已 dispatch 的凭据。返回正式结果与恢复条件后由编排继续；已有授权不因交接重新确认。
 - 恢复时沿用原始用户意图、测试入口、运行通道候选和已确认的远程边界；不要因修复完成而替换成新的本地最小验证。
 - 若 diagnose 或执行证据表明后续问题已超出 runtime 的运行治理边界（例如需要新的业务代码实现、训练/推理策略重定义、后续评估阶段选择等），runtime 只返回 `execution_result` 中的 observation / recommendation，由 `onescience-orchestrator` 决定下一技能；runtime 不自行切换到 `onescience-coder`、`onescience-trainer`、`onescience-infer` 等业务 executor。
 
 ## Hard Gates
 
-- runtime 自身不要直接改写用户的 `onescience.json`；discover 每次进入时都必须立即加载并执行 `skills/onescience-runsite/SKILL.md` 做运行站点校验。已有配置时先让 runsite 走检查/复用/远程连接验证分支，缺失或冲突时再由 runsite 按其边界写回或补问。
+- Runtime 不直接改写用户的 `onescience.json`；discover 核对正式站点回执，缺失或冲突时由编排派发 Runsite 检查、复用、验证或补齐，Runtime 不自行加载其正文执行。
 - `onescience-runsite` 完成校验、确认可复用或补齐配置后，runtime 必须重新读取 `onescience.json` 并从 `discover` 继续；不要直接使用 runsite 调用前缓存的三元组或历史 `execution_channel`。
-- `onescience.json` 缺失、三元组无法归一或关键字段冲突时，设置 `next_action=onescience-runsite` 作为内部交接标记，并直接调用 `onescience-runsite` 补齐配置；无需向用户二次确认，也不要自行猜测后继续执行。`onescience-runsite` 完成后，重新读取 `onescience.json` 并从 `discover` 恢复，继续原测试任务。
+- 配置缺失、三元组无法归一或关键字段冲突时，记录站点依赖并可建议 Runsite，交回编排器；不自行猜测或调用。依赖完成后重新读取配置，从 discover 续接原任务，不仅因技能交接向用户二次确认。
 - 远程执行意图优先于任何本地最小验证建议。只要用户明确要求远程执行、提交到 SLURM 或提交到 SCnet，就不要在本地执行业务脚本替代远程验证。
-- 未完成 preflight 或 preflight 未通过时，禁止进入 execute。不得因为已有 `execution_channel`、已有脚本路径、用户说"跑一下"或存在历史 `onescience.json` 就跳过环境就绪检查。preflight 已完整委托 `onescience-installer` 执行，runtime 只消费 installer 返回的 `preflight_result.status`。
+- 未完成 preflight 或 preflight 未通过时，禁止进入 execute。不得因为已有 `execution_channel`、已有脚本路径、用户说"跑一下"或存在历史 `onescience.json` 就跳过环境就绪检查。preflight 已由编排器派发 Installer 执行，runtime 只消费 installer 返回的 `preflight_result.status`。
 - 若 installer 返回 `preflight_result.status=failed` 且 installer 已在修复流程中，等待 installer 修复完成后重新读取 `onescience.json` 并从 `preflight` 恢复；不自行判断环境是否可用。
-- 命中 SCnet 作业、文件、账户、区域、队列、集群、日志下载等平台动作时，继续委托 `scnet-chat` 技能执行；runtime 只负责交接输入、消费结果与基础诊断。
+- 命中需 scnet-chat 承接的平台动作时，向编排器返回具体动作、配置、原作业引用和所需回执；Runtime 消费正式结果做基础诊断与续接，不直接调用该技能。实际 MCP 工具操作仍按已选通道契约执行。
 - 通过 `scnet-chat` 提交任务前，必须先读取 `onescience.json.runtime.scnet` 中的 `region`、`partition`/`queue`、`remote_work_dir`/`work_dir`、资源参数和作业名等信息；`partition` 归一为 scnet-chat 的 `--queue` 参数。不要依赖 scnet-chat 的缓存默认区域或默认队列，也不要用用户自然语言里的 region/partition 直接覆盖该配置。
 - 不要在代码入口、探针脚本或远端提交目标缺失时继续提交空作业。
 
@@ -213,7 +263,7 @@ execute 分支映射：
 
 当上游 `step_handoff.execution_flags.autonomous_mode` 为 `true` 时：
 
-1. 若 preflight 返回 `preflight_passed=false`，自动委托 `onescience-installer`（传入 `installer_reason=preflight_validation` 和 `execution_flags.autonomous_mode: true`）进行环境修复。
+1. 若 preflight 返回 `preflight_passed=false`，将 Installer 修复建议及 `installer_reason=preflight_validation`、继承授权交回编排器派发。
 2. 修复完成后重新读取 `onescience.json`，从 `preflight` 恢复。
 3. 最多自动重试 2 次；2 次后仍失败则返回 `status: blocked` 并输出具体原因。
 4. 若执行的业务代码运行失败（execute 阶段返回非零），自动进入 diagnose 流程获取诊断信息，并尝试基础修复；修复后自动重跑，最多 2 次重试。
@@ -257,7 +307,7 @@ execute 分支映射：
 
 本节仅适用于 OneCode 中用户明确要求监控，或已有训练任务配置要求监控的训练。普通代码生成、未要求监控的训练和其他宿主继续使用各自原有流程，无需为本节额外登记 OneCode 平台任务。
 
-在上述场景中，通过原有提交工具为本次执行携带 onecode_execution={task_type:"training",monitoring:{enabled:true}}，不提前登记训练脚本。MCP 同时在 monitoring.work_dir 提供本次实际绝对工作目录，沿用真实提交连接和区域；SSH/本地复用实际执行连接及其允许目录。生成代码优先使用注入的 ONECODE_TENSORBOARD_DIR 写本次事件，并通过 ONECODE_RUNTIME_MANIFEST 上报真实目录；不把项目默认目录当作采集授权范围。只生成代码时交付这些接入逻辑与说明，不登记运行、不提交作业。跨会话执行依据当前请求或明确继承的 handoff 判断监控需求，不扫描脚本或创建入口清单。
+在上述场景中，通过原有提交工具为本次执行携带 onecode_execution={task_type:"training",monitoring:{enabled:true}}，不提前登记训练脚本。MCP 同时在 monitoring.work_dir 提供本次实际绝对工作目录，沿用真实提交连接和区域；SSH/本地复用实际执行连接及其允许目录。生成代码使用注入的 ONECODE_TENSORBOARD_DIR 写本次事件，平台直接绑定该目录，默认采集不要求生成或等待 runtime.json；仅自定义目录发现或 SCNet 实际子作业身份交接复用标准报告辅助，不自行拼装 JSON。不把项目默认目录当作采集授权范围。只生成代码时交付这些接入逻辑与说明，不登记运行、不提交作业。跨会话执行依据当前请求或明确继承的 handoff 判断监控需求，不扫描脚本或创建入口清单。
 
 ## 训练与监控就绪状态
 

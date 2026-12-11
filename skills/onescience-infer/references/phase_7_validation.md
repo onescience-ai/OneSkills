@@ -67,6 +67,8 @@ requested_outputs: <html/png/pml/pse>
 
 ## Baseline 对比
 
+按任务比较单条与 batch 的样本输出、权重转换后的固定输入、rollout 时间轴、反归一化和分时距误差。使用同一输入/掩码、随机性约定与 dtype，记录容差来源。核查 OOM 分批恢复后的覆盖与去重。置信度采用模型声明的含义、适用条件和校准证据。
+
 使用最合适的可用 baseline：
 
 - 官方示例输出、期望 checksum 或文档中的数值范围

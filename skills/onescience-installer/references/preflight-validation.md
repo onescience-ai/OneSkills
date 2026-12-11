@@ -11,17 +11,19 @@ installer 收到以下任一来源的 `installer_reason=preflight_validation` �
 
 ## 2. 预检上下文读取
 
-1. 读取根目录 `onescience.json`，获取：
+模型任务的版本与设备证据以真实入口使用的解释器、模块、环境和执行站点为准。区分启用 conda 与当前环境，不把登录节点或本机的探测当成计算节点结果。保留 Python/框架版本与构建后端、驱动、CUDA/ROCm/DTK、所需 MPI/编译器、包锁和入口证据。CPU 任务跳过未经要求的加速检查。
+
+1. 读取Runsite 回执 `config_path` 绑定的任务配置，获取：
    - `runtime.execution_profile`（`run_site`、`execution_mode`、`access_mode`）
    - `runtime.conda`（`enabled`、`env_name`、`activate_script`）
    - `runtime.target`（硬件类型）
    - `runtime.script.work_dir` / `runtime.script.code_path`
-   - `runtime.ssh.*`（远程通道需要）
+   - `runtime.ssh.*`（所有远程环境检查需要）
    - `runtime.cluster.*`（SLURM 通道需要）
 2. 从上游 handoff 中获取：
    - `execution_channel`（`local_direct` / `local_slurm` / `ssh_direct` / `ssh_slurm` / `scnet_mcp`）
    - 入口脚本路径
-   - 业务依赖列表（如有）
+   - 业务依赖列表（如有），以及本次 `job_cluster`、需求、`target_identity`、目标事实和输入清单；不以配置默认值覆盖作业参数
 
 ## 3. 预检项目清单
 
@@ -40,6 +42,8 @@ installer 收到以下任一来源的 `installer_reason=preflight_validation` �
 
 按当前通道在目标环境执行：
 
+已绑定的环境使用记录的 `activate_script`。若用 `conda run` 且记录了 `env_prefix`，下面的 `-n <env_name>` 使用 `--prefix <env_prefix>`。
+
 ```bash
 # 本地 / conda 环境
 python --version
@@ -49,7 +53,7 @@ which python
 conda run -n <env_name> python --version
 ```
 
-**远程通道**：必须通过 SSH 在远端执行探测，不得用本地结果替代。
+**远程环境检查**统一使用 [Installer SSH 入口](install_flow.md)。连接缺失或失败时按 [Runsite 交接](runsite-handoff.md) 处理。
 
 ### 3.3 核心依赖导入检查
 
@@ -108,15 +112,19 @@ conda run -n <env_name> pip list | grep <关键包名>
 
 ### 3.7 GPU 可访问性检查
 
-**适用场景**：任务需要 GPU。
+**适用场景**：任务需要 NVIDIA GPU 或 DCU。用实际入口的解释器、环境初始化和设备可见范围执行。若当前探测进程运行在沙箱或登录节点，由 Runtime 在实际计算节点上补验，再填写现有的 `checks.gpu_accessible` 和 `environment_evidence`。
 
 ```bash
-# GPU 基本信息
-python -c "import torch; print(f'CUDA: {torch.cuda.is_available()}, Device: {torch.cuda.get_device_name(0) if torch.cuda.is_available() else \"N/A\"}')"
+python - <<'PY'
+import torch
 
-# GPU 数量
-python -c "import torch; print(f'GPU count: {torch.cuda.device_count()}')"
+assert torch.cuda.is_available()
+assert torch.ones(1, device="cuda").add_(1).item() == 2
+print(torch.version.hip or torch.version.cuda, torch.cuda.device_count(), torch.cuda.get_device_name(0))
+PY
 ```
+
+按已选卡型核对构建后端。DCU 使用 `torch.version.hip`，NVIDIA GPU 使用 `torch.version.cuda`。其它框架使用等效的设备枚举和最小实际运算。
 
 ### 3.8 必要数据文件存在性检查
 
@@ -130,6 +138,12 @@ test -f <文件路径> && echo "EXISTS" || echo "MISSING"
 ### 3.9 GPU 显存预算估算
 
 **适用场景**：任务涉及 GPU 推理或训练，且模型/输入规模较大（如蛋白质结构预测、大语言模型推理、长序列处理）。
+
+Slurm 作业优先消费上游 `resource_requirements`，按本次 `job_cluster` 核验目标分区/计算节点；提交机或登录节点的卡数和显存不能作为容量结论。缺少目标侧证据则按 4.3/4.4 延后核验，保留待验项。主机内存 `--mem` 与每卡显存分开检查。
+
+训练任务消费 `training_contract` 和上游资源估算，核对梯度、optimizer、激活、分片及实际后端；不足时返回证据，由编排调整方案。缺估算时交回补齐，不套用下列推理启发式，不用独立多 seed 解决单次训练 OOM。`pending_checks` 优先在目标侧补证；仅每卡容量可在确认目标 Python 已有 CUDA/HIP PyTorch 探测接口后延后，标记 `deferred_device_check=true`。Runtime 必须按作业资源解析流程实际挂接并验证启动守卫；站点身份/限制待验不可由该守卫豁免。其它框架无法提供同等证据时保持 partial，不为守卫额外安装 PyTorch。
+
+以下 1–7 仅用于推理场景，不能替代训练峰值估算：
 
 1. **估算模型权重显存**：
    - 参数量 × bytes_per_element（float32=4, float16=2）
@@ -166,7 +180,7 @@ test -f <文件路径> && echo "EXISTS" || echo "MISSING"
    - 确认任务是否支持多 seed 并行（检查推理入口是否有 `--seed` 参数）
    - 若支持：计算最低配置下每张卡是否可容纳单任务
      - `task_memory_low = model + base_activation × 1.3 + materialization × 0.5`
-   - 筛选可行 GPU：
+   - 根据本次 Runsite 选定的后端筛选可用设备。以下是 NVIDIA 的查询示例：
      ```bash
      nvidia-smi --query-gpu=index,memory.free --format=csv,noheader | \
        awk -F', ' -v t=<threshold> '{if($2>t) print "GPU "$1" feasible"}'
@@ -180,6 +194,8 @@ test -f <文件路径> && echo "EXISTS" || echo "MISSING"
    - 若任务不支持多 seed：按原单卡超限处理，阻断并建议降低输入规模
 
 估算结果写入预检报告中的 `gpu_memory_budget` 字段。
+
+本地加速直跑在实际解释器和可见设备范围内按选站传入的 `resource_requirements` 检查每卡显存、卡数、CPU 与主机内存。选择满足容量的设备，在 `evidence.gpu_info` 中记录实际入口需使用的设备及绑定方式，并核验该绑定。设备不可见返回 `local_accelerator_unavailable`，卡数、CPU 或主机内存不足返回 `insufficient_local_resources`，每卡显存不足沿用 `gpu_oom_all_gpus_insufficient`。Runtime 据此处理本地推理回退。缺包、后端不兼容或 ABI 错误沿环境诊断返回。 [Runtime 预检回退](../../onescience-runtime/references/preflight.md#本地推理资源不足时重新选站)
 
 **参考案例**：
 - AlphaFold 3 7PNM (5337 tokens, 10 recycles)：推理 35 GiB + 物化 69 GiB，单卡需求 104 GiB > 可用 83 GiB → 单卡超限。多卡聚合：最低配置 ~74 GiB/卡 < 83 GiB，8 张卡均可行 → 建议 8 seed 多卡并行。
@@ -232,34 +248,36 @@ test -f <文件路径> && echo "EXISTS" || echo "MISSING"
 - 当前解释器可执行
 - conda 环境可激活（若 `enabled=true`）
 - `torch`（或业务框架）及实际业务依赖可导入；模型、数据处理或损失函数依赖 OneScience 时，其导入仍为必检项
-- `runtime.modules` 为空或可加载
+- Runsite 回执中的 `execution_target.modules` 为空或可加载
 
 ### 5.2 `local_slurm`
 
 - 除入口与环境检查外，确认当前环境可直接调用 `sbatch`、`squeue`、`sacct`
-- `runtime.cluster.partition`、`nodes`、`cpus_per_task`、`time_limit` 等提交字段齐备
+- 本次 `job_cluster`（未提供时取 `runtime.cluster`）的 partition、nodes、cpus_per_task、time_limit 等提交字段齐备
 - 测试目录可写
 
 ### 5.3 `ssh_direct`
 
-- `runtime.ssh.work_dir` 与 SSH 连接信息齐备
+- `runtime.ssh.remote_work_dir` 与 SSH 连接信息齐备
 - 本地测试目录、入口脚本、远端工作目录和远端写入权限齐备
-- readiness 检查必须通过 SSH / 远端通道确认，不得用本地 import 结果替代远端环境结论
+- readiness 检查必须通过 SSH 确认，不得用本地 import 结果替代远端环境结论
 - 不要求 SLURM 字段或 `sbatch` / `squeue` / `sacct` 可用
 
 ### 5.4 `ssh_slurm`
 
-- `runtime.ssh.work_dir` 与 SSH 连接信息齐备
+- `runtime.ssh.remote_work_dir` 与 SSH 连接信息齐备
 - 远端工作目录、入口脚本、SLURM 提交所需字段齐备
-- readiness 检查必须通过 SSH / 远端通道确认，不得用本地 import 结果替代远端环境结论
+- readiness 检查必须通过 SSH 确认，不得用本地 import 结果替代远端环境结论
 
-### 5.5 `scnet_mcp`
+### 5.5 平台作业的环境检查
 
-- `runtime.scnet.*` 中的必要平台接入和提交信息齐备
-- 本地测试目录、运行命令和提交清单存在
-- `scnet.region`、`scnet.partition`/`scnet.queue`、`scnet.remote_work_dir`/`scnet.work_dir` 可用
+- 通过任务级 SSH 连接核验与业务站点对应的登录环境、远端目录和输入文件。
+- 平台提交参数交 Runtime 核验。GPU 可见性等计算节点专属检查交 Runtime 在作业侧核验。
+- 本地测试目录、运行命令和提交清单存在；远端输入清单中的数据、权重及变换在目标环境可读
 
 ## 6. 预检失败处理流程
+
+针对已要求的后端检查目标进程设备可见性、扩展 import/最小算子或 ABI、入口可读与依赖一致性。多节点另核对该框架支持的通信后端、launcher 和共享挂载，必要时将验证交既有受控 compute-node 分支。区分资源未分配、设备不可见、后端不匹配、依赖/ABI 失败和需延后到计算节点验证，并附真实命令结果。
 
 ### 6.1 失败分类
 
@@ -293,6 +311,8 @@ test -f <文件路径> && echo "EXISTS" || echo "MISSING"
 
 ## 7. 输出契约
 
+在现有结果中按需附 `environment_evidence`，记录目标/节点类型、实际解释器、框架构建、设备结果、依赖锁引用、扩展/通信/挂载证据及未测项。监控后端就绪证据沿现有分支单列。
+
 预检完成后返回结构化结果：
 
 ```yaml
@@ -316,9 +336,11 @@ preflight_result:
       risk_level: low | medium | high | exceeded
       recommendation: <建议文本>
   warnings: []
+  environment_evidence: {}  # 加速作业记录 config_sha256、target_identity、accelerator_kind 与真实环境证据
   missing_libs_on_login_node: []
   deferred_lib_checks: false
-  blocking_reason: <仅 status=blocked 时>
+  deferred_device_check: false  # 仅已确认可挂接目标 CUDA/HIP 守卫时为 true
+  blocking_reason: <未解除的阻断或缺口；partial/blocked 时填写>
   next_action: <修复建议或 continue>
   resume_target: <委托来源，如 onescience-runtime 或 onescience-orchestrator>
   resume_phase: <恢复阶段>
@@ -326,9 +348,11 @@ preflight_result:
 
 ## 8. 硬门禁
 
+文件系统策略由 Task State 绑定。对新业务执行，在实际目标、环境和作业分配核验隔离启动器，以受控文件验证工作区可读写、授权外部输入只读和其他路径拒绝。把验证结果交 Runtime。 [任务文件系统隔离](../../onescience-runtime/references/task_filesystem.md)
+
 - 预检验证阶段：可直接执行所有检测命令，不需要用户确认。
 - 检测完成后只报告结果；若需进入安装/修复分支，仍需获得用户明确同意（遵循 installer 主流程的硬门禁规则）。
-- `run_site=remote` 时，所有远端检测必须通过 SSH 执行，不得在本端 shell 执行远端环境的检测命令。
+- `run_site=remote` 时，所有 Installer 检测通过任务级 SSH 连接执行。
 - 不得在预检阶段创建 conda 环境或安装任何包；如需修复，应切换到对应的安装分支。
 - 检测失败不等于任务失败；installer 按 6.1 分类表决定是自行修复、返回 `failed` 还是 `blocked`。
 

@@ -30,6 +30,8 @@ curl -f -C - -o AMBER-v24.dtk2604-13Nov2026.tar.gz "$PACKAGE_URL"
 
 作业调用 `pmemd.hip_SPFP -O -i benchmark.in -p benchmark.top -c benchmark.rst -o amber-verify.mdout -r amber-verify.rst -x amber-verify.mdcrd`。这里的 `-O` 允许覆盖指定输出，必须使用专用目录。
 
+运行本原语时，默认必须执行 `module load sghpc-mpi-gcc/26.3` 和 `module load sghpcdas/25.6` 加载 MPI 和 DTK 运行环境。
+
 # cluster_execution
 
 单节点单 DCU，使用包内真实 `bin/pmemd.hip_SPFP`。默认 PMEMD 不用 Python；仅需额外核对 AmberTools 时按本页 Python 隔离说明提供独立解释器和 `--python`。

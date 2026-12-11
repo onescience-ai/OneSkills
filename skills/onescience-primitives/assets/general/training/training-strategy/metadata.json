@@ -1,0 +1,25 @@
+{
+  "name": "training-strategy",
+  "type": "training",
+  "domain": "general",
+  "version": "1.2.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-03",
+  "description": "用于设计从头训练、权重初始化、冻结、微调和续训的阶段与入口，明确损失、有效更新、混合精度、资源、检查点和训练验收。",
+  "tags": [
+    "model-training",
+    "train:scope:common",
+    "train:topic:training-strategy",
+    "从头训练",
+    "微调",
+    "损失函数",
+    "有效 batch",
+    "混合精度",
+    "断点续训",
+    "资源估算",
+    "批内负例",
+    "视觉微调",
+    "强化学习"
+  ]
+}

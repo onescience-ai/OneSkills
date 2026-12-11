@@ -1,0 +1,11 @@
+{
+  "name": "model-design",
+  "type": "training",
+  "domain": "bio",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "按输入、供体覆盖和模态配对选择单细胞统计基线、概率编码器、预训练表征或空间图，设计多模态融合、拒识及输出。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:model-design", "单细胞注释", "空间转录组", "多模态融合", "概率自编码器", "参考映射"]
+}

@@ -10,6 +10,8 @@ Use this primitive for scientific manuscripts, methods/results sections, researc
 
 # planning_steps
 
+报告围绕问题、可区别的路线、对照结果、归因边界和局限写；每条重要主张指向原始结果及协议，并如实报告失败和负结果。论文结构不替代独立确认。方法参考：Orchestra Research `773a52944ba4747a18bd4ae9ade53fff041adcbc`（MIT）`20-ml-paper-writing/ml-paper-writing/SKILL.md`。
+
 1. Define document type, study design, venue, and accountable authors.
 2. Establish evidence, claim, numeric, and consistency records.
 3. Draft with explicit evidence bindings and unresolved states.

@@ -71,8 +71,11 @@ User Research Goal
 
 - `onescience-research-workflow`: Research workflow planning expert, covering task families such as meteorology/climate, bioinformatics/proteins, materials/chemistry, and CFD/fluids
 - `onescience-data-profile`: Data processing planning expert, producing data processing plans, data contracts, processing steps, and risk notes
+- `onescience-experiment-optimization`: Research hypotheses, feedback-driven objectives, experiment evaluation protocols, controls, and follow-up or stopping decisions
+- `onescience-model-design`: Architecture design from the current research intent, covering initial and feedback-driven design, interfaces, and weight compatibility
+- `onescience-compute-planner`: Compute requirements, duration, and cost estimates
 
-Experts are responsible only for planning. They do not write code directly, submit jobs, or modify environments.
+Experts describe professional actions, dependencies, artifacts, and acceptance criteria without selecting or recommending execution skills. The orchestrator dispatches all expert and executor skills.
 
 ### Layer 4: Executor
 
@@ -93,16 +96,25 @@ The current execution skills are grouped into five categories:
 - `onescience-cli`: Dispatching `onescience` commands in remote SSH / SLURM environments
 
 **Model & Inference**
+- `onescience-trainer`: Implements the adopted training plan, checks the training process, and delivers training artifacts
+- [`onescience-experiment-evaluation`](skills/onescience-experiment-evaluation/SKILL.md): Evaluates one training experiment against its frozen architecture, training strategy, quality, scientific, efficiency, and stability requirements
 - `onescience-infer`: Scientific model inference workflow execution, covering HuggingFace / local checkpoints / project-native runners; supporting meteorology, bioinformatics, materials, fluids, and general research models
 - `onescience-parallel`: Pipeline Parallel (PP) / Tensor Parallel (TP) adaptation of PyTorch models
 
 **Platform & Analysis**
 - `scnet-chat`: Natural language management of SCNet supercomputing platform jobs, files, accounts, regions, and queues
-- `onescience-data-analyzer`: Data analysis, visualization, and report output; automatically matches visualization specifications by domain
+- `onescience-data-analyzer`: Analyze raw data distributions, missing values, anomalies, and group differences; produce data visualizations and analysis notes
+- `onescience-experiment-analyzer`: Analyze existing experiment evaluations through statistical comparisons across runs, error patterns, visualization, and analysis notes; does not score individual experiments, formulate research hypotheses, or make optimization decisions
+- [`onescience-report-generator`](skills/onescience-report-generator/SKILL.md): General reports, tables, and attachments; optional evidence compilation and reviewed scientific report rendering, without repeating scoring or statistics
+- `onescience-research-review`: Optional independent claim-and-evidence review; does not repeat evaluation, statistics, or optimization planning
+
+The budget ledger is an internal Runtime mode. Evaluation protocol planning belongs to Experiment Optimization. Local activation patching remains an explicit Primitives tool, with no separate interpretation skill or default training stage. See the [architecture and migration notes](docs/diagnosis-driven-training-redesign-analysis.md).
 
 ## Runtime Model
 
 `onescience-runtime` is the sole public runtime entry point. It accepts a script path or command, identifies the execution mode, completes pre-run checks, job submission, log synchronization, and basic diagnostics.
+
+Its `reserve`, `settle`, and `snapshot` ledger actions only manage admission, deduplication, accounting, and recovery. They preserve existing storage and locks and do not run preflight or submit jobs.
 
 The runtime phases are fixed as:
 

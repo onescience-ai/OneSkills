@@ -1,0 +1,11 @@
+{
+  "name": "task-data",
+  "type": "training",
+  "domain": "bio",
+  "version": "1.1.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "为单细胞注释、多组学与空间转录组选择监督、模态配对与隔离单位，审计供体、切片和预训练重叠，并保留序列、微生物组和 EHR 的数据契约。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:task-data", "单细胞", "AnnData", "供体", "切片", "预训练重叠", "序列", "微生物组", "EHR"]
+}

@@ -1,5 +1,7 @@
 # Execute SSH Direct
 
+有持久化业务身份时，按现有流程上传脚本后，将实际远端目录和连接绑定到 [作业生命周期](job-lifecycle.md)，由它启动。
+
 当 `execution_channel=ssh_direct` 时读取本文件。
 
 ## Inputs
@@ -7,13 +9,13 @@
 - `execution_channel=ssh_direct`
 - `submission_target`
 - `runtime.conda`
-- `runtime.modules.*`
+- `execution_target.modules`
 - `runtime.script.work_dir`
 - `runtime.script.code_path`
 - `runtime.script.job_name`
 - `runtime.ssh.work_dir`
 - `runtime.ssh.*`
-- `runtime.env_vars.*`
+- `execution_target.env_vars`
 - `evidence.preflight`
 
 ## Entry Gate
@@ -24,16 +26,16 @@
 
 1. 先确定本地测试目录 `work_dir`，优先取 `runtime.script.work_dir`，缺失时回退到 `runtime.script.code_path` 所在目录。
 2. 在本地测试目录生成 `run_job.sh`；`ssh_direct` 固定匹配 `./assets/templates/local_direct.sh` 模板，并按 `runtime.conda.enabled` 分支渲染。
-3. 远端根目录取 `runtime.ssh.work_dir`，例如 `~/oneskills-test`。
-4. 取本地测试目录的最后一个子目录名作为上传根名；例如 `tests/run01` 的最后子目录名是 `run01`。
-5. 在远端创建 `runtime.ssh.work_dir/<最后子目录名>/`，并把本地目录中的文件按相对路径完整上传到这个目录下。
+3. 使用 Runsite 绑定的 `execution_target.remote_work_dir` 或 `runtime.ssh.remote_work_dir` 作为最终任务目录。单独使用旧配置时按原目录约定解析 `runtime.ssh.work_dir`。
+4. 旧配置以本地测试目录的最后一级名称作为远端任务子目录名。
+5. 创建最终远端任务目录，并按原相对路径上传本地文件。
 6. 如果 `runtime.conda.enabled=true`，远端脚本中保留 `runtime.conda.activate_script`；如果 `runtime.conda.enabled=false`，远端脚本中跳过激活步骤。
-7. 如果 `runtime.modules` 非空，把每个 `module load <module>` 也按顺序写进远端脚本。
-8. 通过 SSH 在远端进入上传目录并执行 `bash run_job.sh`。
+7. 如果 `execution_target.modules` 非空，把每个 `module load <module>` 也按顺序写进远端脚本。
+8. 托管作业把已上传脚本和远端目录交生命周期工具。旧版同步路径通过 SSH 进入上传目录执行 `bash run_job.sh`。
 9. 记录远端 stdout/stderr、退出码、产物文件和日志目录。
-10. 执行完成后，把远端测试目录的 `logs/` 下载到本地测试目录的 `logs/`，即 `<work_dir>/logs/`；`local_log_dir` 必须输出该路径。`job_name` 优先取 `runtime.script.job_name`，否则用测试目录最后一级目录名，但不再作为本地日志目录的额外子目录。
-11. 若发现是 SSH 连接字段缺失、`runtime.ssh.work_dir` 错误、远端工作目录不可写、入口路径不对、module 名称写错等配置问题，暂停当前执行尝试并立即调用 `skills/onescience-runsite/SKILL.md`；无需向用户二次确认。runsite 成功后回到 `discover` 并继续原测试任务。
-12. 若远端执行阶段暴露出 conda 不可用、解释器缺失、缺包、OneScience/torch 不可导入或分布式运行时未就绪，暂停当前执行尝试并立即调用 `skills/onescience-installer/SKILL.md`；无需向用户二次确认。installer verify 成功后回到 `preflight` 并继续原测试任务。
+10. 将远端作业日志下载到已绑定的本地日志目录，回执用 `local_log_dir` 返回实际路径。
+11. 若发现是 SSH 连接字段缺失、`runtime.ssh.work_dir` 错误、远端工作目录不可写、入口路径不对、module 名称写错等配置问题，暂停当前执行尝试并向编排器返回 Runsite 依赖建议、原作业引用与恢复位置；已有授权不因交接再次确认。runsite 成功后回到 `discover` 并继续原测试任务。
+12. 若远端执行阶段暴露出 conda 不可用、解释器缺失、缺包、OneScience/torch 不可导入或分布式运行时未就绪，暂停当前执行尝试并向编排器返回 Installer 依赖建议、原作业引用与恢复位置；已有授权不因交接再次确认。installer verify 成功后回到 `preflight` 并继续原测试任务。
 
 ## Run Example
 

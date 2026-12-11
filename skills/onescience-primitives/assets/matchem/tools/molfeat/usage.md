@@ -2,9 +2,9 @@
 
 1. Match the task to `matchem.tools.molfeat` by domain, package, workflow, or artifact type.
 2. Retrieve the summary content first and inspect `knowledge_assets` when detailed guidance is needed.
-3. Bind task-specific inputs, versions, and provenance before choosing an execution route.
+3. Bind the featurizer, fingerprint/embedding configuration and version to the ordered input molecules and failure mask.
 4. Hand off computation to a reviewed executor, notebook, or future execution asset.
-5. Return outputs with limitations, validation checks, and source assumptions.
+5. Reuse the same feature definition across training and inference; pretrained embeddings alone do not establish that the target model was fine-tuned.
 
 # source_usage_signals
 

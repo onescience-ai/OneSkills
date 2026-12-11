@@ -26,6 +26,8 @@ curl -f -C - -o RELION-v5.0.dtk2604-17Apr2026.tar.gz "$PACKAGE_URL"
 
 ## runtime_environment
 
+运行本原语时，默认必须执行 `module load sghpc-mpi-gcc/26.3` 和 `module load sghpcdas/25.6` 加载 MPI 和 DTK 运行环境。
+
 默认 `module use /work2/share/sghpc_sdk/modulefiles/`、`module load sghpc-mpi/26.10-gcc`，随后 source 包内 `env.sh`；不符时 `module avail` 并明确选择模块。`--check` 只检查模块与库。
 
 # cluster_execution

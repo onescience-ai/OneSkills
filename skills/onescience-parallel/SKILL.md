@@ -60,16 +60,17 @@ capabilities:
 本技能支持两种输入方式：
 
 1. **上下文 handoff**（默认）：从调用方传入的 `step_handoff` 获取任务信息。
-2. **文件 handoff**（autonomous_mode）：从 `.onescience/handoff/step_{step_id}.yaml`
-   读取任务信息。执行后，将结果写入 `.onescience/handoff/step_{step_id}_result.yaml`。
+2. **文件 handoff**（autonomous_mode）：读取调用方绑定的请求文件，执行后原子写回对应回执。
 
-启动时优先检查 `.onescience/handoff/` 目录是否存在对应的交接文件；若存在则使用文件模式，否则使用上下文模式。
+有本次绑定的请求文件时使用文件模式，否则使用上下文模式。
 
 文件交接格式参见 `skills/onescience-orchestrator/references/file_handoff_contract.md`。
 
 # Pipeline Parallel 改造 Skill
 
 ## 重要原则（必读）
+
+仅在明确需要 PP/TP 改造时执行；原生 runner 已满足分布式策略时优先复用。沿用训练契约的有效 batch、loss 归约和恢复语义，TP/PP rank 不重复计为数据副本。
 
 1. **复用 OneScience 模块**：所有基础模块必须使用 `onescience` 已有实现，禁止重复实现
 2. **先读后写**：开始前必须阅读 `context.md` 和 `architecture.md`
@@ -979,6 +980,8 @@ grep -l "_REGISTRY" src/onescience/modules/**/one*.py
 ---
 
 ## 改造检查清单
+
+PP/TP 改造验收时核对公开入口、签名、跨 stage 张量和分片权重键。按任务授权使用同一固定输入与权重对照改造前后的可比较输出，记录 dtype、容差和实际检查结果。
 
 **Stage 拆分**
 - [ ] 每个  Stage 包含  `pre_process=None`、 `share_embeddings_and_output_weights=None`、 `config`、 `input_tensor`

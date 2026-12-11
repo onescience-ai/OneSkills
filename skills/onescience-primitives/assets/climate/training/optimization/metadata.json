@@ -1,0 +1,11 @@
+{
+  "name": "optimization",
+  "type": "training",
+  "domain": "climate",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "用于根据气象模型逐时效、逐变量、阈值和空间尺度误差选择下一轮干预，受控比较滚动长度、变量权重、原生网格与地形条件，并用平均、极端和物理护栏决定晋级。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:optimization", "自回归误差累积", "频谱", "局地极端", "损失重权", "跨区域迁移"]
+}

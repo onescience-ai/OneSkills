@@ -2,9 +2,9 @@
 
 1. Match the task to `general.tools.torch_geometric` by domain, package, workflow, or artifact type.
 2. Retrieve the summary content first and inspect `knowledge_assets` when detailed guidance is needed.
-3. Bind task-specific inputs, versions, and provenance before choosing an execution route.
+3. Bind graph-, node- or edge-level targets to Data/Batch, edge attributes, neighbor sampling and batch indices.
 4. Hand off computation to a reviewed executor, notebook, or future execution asset.
-5. Return outputs with limitations, validation checks, and source assumptions.
+5. Preserve graph, label and split identities and verify that training-time sampling respects the evaluation boundary.
 
 # source_usage_signals
 

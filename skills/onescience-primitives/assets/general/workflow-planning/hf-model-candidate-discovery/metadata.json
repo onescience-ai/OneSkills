@@ -1,0 +1,11 @@
+{
+  "name": "hf-model-candidate-discovery",
+  "type": "workflow-planning",
+  "domain": "general",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "按任务匹配官方 Hub benchmark，核对权重和模型卡，形成可独立验证的训练底模候选清单。",
+  "tags": ["Hugging Face Hub", "底模发现", "训练选型", "模型候选", "benchmark", "leaderboard", "resource-only"]
+}

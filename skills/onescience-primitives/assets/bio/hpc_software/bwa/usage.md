@@ -26,6 +26,8 @@ curl -f -C - -o bwa-v0.1.dtk2604-09Apr2026.tar.gz "$PACKAGE_URL"
 
 ## runtime_environment
 
+运行本原语时，默认必须执行 `module load sghpc-mpi-gcc/26.3` 和 `module load sghpcdas/25.6` 加载 MPI 和 DTK 运行环境。
+
 默认加载 `module use /work2/share/sghpc_sdk/modulefiles/`、`sghpc-mpi/26.10-gcc`、`compiler/dtk/26.04` 和包内 `env.sh`。此包需要 DTK 的 `libcudart.so.12` 兼容库，默认从 `DTKROOT/cuda/cuda-12/targets/x86_64-linux/lib` 加载；其他站点经核实后使用 `--dtk-cuda-lib-dir`。模块缺失先 `module avail`，再指定对应模块/路径。不要直接加载其他项目含凭据的构建脚本。
 
 # cluster_execution

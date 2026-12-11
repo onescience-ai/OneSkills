@@ -2,9 +2,9 @@
 
 1. Match the task to `matchem.tools.pymatgen` by domain, package, workflow, or artifact type.
 2. Retrieve the summary content first and inspect `knowledge_assets` when detailed guidance is needed.
-3. Bind task-specific inputs, versions, and provenance before choosing an execution route.
+3. Preserve structures, elements, atom order, cells, periodic boundaries and units when converting material-training inputs.
 4. Hand off computation to a reviewed executor, notebook, or future execution asset.
-5. Return outputs with limitations, validation checks, and source assumptions.
+5. Check the target model neighbor/graph interface after conversion; structure processing does not supply MACE/DeePMD losses, training or full resume protocols.
 
 # source_usage_signals
 

@@ -28,6 +28,8 @@ curl -f -C - -o deepmdkit-v3.2.0.dtk2604-17Nov2026.tar.gz "$PACKAGE_URL"
 
 ## runtime_environment
 
+运行本原语时，默认必须执行 `module load sghpc-mpi-gcc/26.3` 和 `module load sghpcdas/25.6` 加载 MPI 和 DTK 运行环境。
+
 本卡 [DAS 配置](spec.md#das_profile)仅摘录 `das-frameworks` 的 PyTorch/Triton DTK2604 明确配对、`dcc/gcvm/lib` 动态库路径和站点模块。选择实际 DTK 与 Python ABI 后用 Python 包元数据完整版本校验 Torch/Triton 配对，再测试 `torch.version.hip` 和 Triton runtime；`torch.__version__` 有时不包含 DAS 后缀。现有资料是候选匹配而非任意版本兼容保证。来源规则见站点 `das-frameworks` 的 `pytorch.md`、`triton.md` 和 `selection.md`，不要直接照搬其他 DTK 的规则或未验证下载链接。
 
 # cluster_execution

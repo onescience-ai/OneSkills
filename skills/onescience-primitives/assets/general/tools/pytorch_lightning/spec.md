@@ -47,6 +47,8 @@ No source scripts were promoted in this batch. Source-side file counts were: ref
 
 # implementation_risks
 
+迁移 Lightning runner 时核对目标版本的 `precision`、`strategy`、callback 监控目标及跨 rank 归约分母。恢复依赖完整训练状态；仅 `state_dict` 视为初始化不是 resume。保留项目原生 trainer 与运行通道，不因使用 Lightning 自动启用特定加速器。方法参考：Orchestra Research `773a52944ba4747a18bd4ae9ade53fff041adcbc`（MIT）`08-distributed-training/pytorch-lightning/SKILL.md`。
+
 - Do not treat source documentation snapshots as live upstream guarantees.
 - Do not run copied or source-side scripts unless a primitive declares them in `# execution_assets`.
 - Validate scientific assumptions, units, identifiers, versions, and provenance before interpreting results.
@@ -54,3 +56,5 @@ No source scripts were promoted in this batch. Source-side file counts were: ref
 # provenance
 
 Distilled from `scientific-agent-skills/skills/pytorch-lightning`.
+
+Training guidance: [pytorch-lightning](https://github.com/K-Dense-AI/scientific-agent-skills/blob/c21d13b3cc2894680229ba9959a53281acb9200e/skills/pytorch-lightning/SKILL.md) at the pinned upstream revision.

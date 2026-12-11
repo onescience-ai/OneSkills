@@ -9,6 +9,7 @@ capabilities:
     - 全文获取
     - 分层深度推理
     - 引用列表
+    - 指定引文核验
     - 在线兜底检索
   not_owns:
     - 写卡片库
@@ -17,13 +18,14 @@ capabilities:
   inputs:
     - research_question
     - domain
+    - citations
   outputs:
     - layered_reasoning_answer
     - references
     - harvest_seed
   downstream: []
   prereq:
-    - 研究问题已明确
+    - 研究问题已明确或已提供待核验引文
   intent_aspects:
     - literature_search
     - online_retrieval
@@ -42,13 +44,14 @@ capabilities:
     - 跨论文推理
     - OpenAlex
     - 在线检索
+    - 引文核验
 ---
 
 # OneScience 实时文献两级检索推理
 
 ## 通用性声明（本协议领域无关）
 
-- 本技能是**通用流程**，不是针对某一物种/某一主题的专用机制：任何需要跨论文实时综合推理的自然科学问题都走同一套六步协议。
+- 跨论文实时综合走六步协议。用户只要求核验给定引文时，直接进入[定向引文核验](#定向引文核验)。
 - 协议中**没有任何领域硬编码**：检索词由 Step 1 按问题领域分解产生（物种学名、基因/酶/通路名、方法名、材料名）；全文抽取关键词由 `--keys` 参数传入。
 - 换题即换参数，流程与纪律条款不变。
 
@@ -59,9 +62,19 @@ capabilities:
 
 ## 本地缺口兜底的前置条件
 
-由 primitives/orchestrator 调用填补本地知识缺口时，遵循 [共同兜底门禁协议](../onescience-primitives/references/knowledge_fallback_protocol.md)：模型/数据集说明先有本轮魔搭尝试回执，且 `remaining_gaps` 非空。检索使用 online-knowledge 的 `scripts/lit_search.py` 并传 `--gate-context/--request-id/--session-id/--gap-id`，保存真实检索回执；不以加载本技能或临时仿写检索脚本解除 Gate B。下列分解与综合步骤继续适用；独立文献研究不受模型 README 前置要求。
+原语知识兜底使用[当前检索交接](../onescience-primitives/references/knowledge_fallback_protocol.md)，对应知识项先具备魔搭 OneScience 实际回执。在线文献检索通过现有 `lit_search.py` 交付真实回执。独立文献研究沿用本技能入口。
 
-## 协议（六步，严格按序）
+## 定向引文核验
+
+适用于用户给定的引文，也用于综合回答依赖的承重引文。
+
+1. **核对身份。** 按 DOI 或 arXiv ID 查登记机构、官方记录或出版方，对照题名、作者及版本。标识符指向另一作品时标「不匹配」。没有标识符时按题名与作者等定位，找不到唯一记录或服务不可达时标「未核实」。预印本与刊本有差异时，核对实际阅读和引用的版本。
+2. **核对发表状态。** 用出版方通知或登记记录检查撤稿、撤回、勘误和关注声明，分别记录身份、发表状态、来源和核验日期。已撤稿或撤回的文献不得支撑研究结论，勘误使用可定位的修订内容并说明影响。注明关注声明、状态冲突及未能检查的内容。
+3. **按需核对主张。** 对承重结论核对章节、页码、表行或图号及对应的研究对象、实验组、基线、工况、切分、指标、单位和方向。只有摘要时仅使用摘要直接支持的结论。表格或公式无法回查时，限缩或撤掉受影响的主张。分别记录证据层级与主张支持性。
+
+只核验给定引文时按输入顺序返回结果，未指定关联主张时仅核对身份和发表状态。综合回答仅核验承重引文，结果沿用引用池和 References。独立核验直接交付结果，综合流程的检索配额及种子交接只适用于综合请求。
+
+## 跨论文综合协议（六步）
 
 ### Step 1 查询分解
 
@@ -123,6 +136,8 @@ python lit_search.py "<query>" <max_papers> <year_from> <pool_json路径>
 10. **普遍化词反例审计**：写"主要/所有/通常/唯一/大多数"之前，先自查池内是否存在并列或反例机制——有则必须并列写出，不得无统计依据地把其中之一定为"主因"（实测：写"非辣主要由 OCR 缺失造成"，而 Pun1/pAMT/CaKR1 反例就在自己池内）。
 11. 输出前深度自检：逐小节问"能否再补 2 条有数值的事实？"——能补而没补的，回到 Step 4 的 dump 文件继续读或增抓全文；确实没有的，如实保持 abstract-only 深度。同时逐条过第 7~10 条审计（环节/身份/极性/普遍化词）。
 
+综合回答的承重引文按[定向引文核验](#定向引文核验)核对后再引用。
+
 **References 格式：**
 
 - 文末 `References` = 正文实际引用的论文（连续编号），每条含：编号、标题、venue、year、作者前 3 位 et al、doi、证据层级（**full-text** / abstract-only）、**domain_match**（**exact** / adjacent / cross_domain）。所有字段必须取自 pool.json 对应条目；缺失字段写 `(池内无)`，**禁止 doi:10.xxxx 之类占位符**。
@@ -140,7 +155,7 @@ python lit_search.py "<query>" <max_papers> <year_from> <pool_json路径>
 {"topic": "...", "captured_at": "ISO日期", "seeds": [{"title": "...", "doi": "...", "oa_url": "..."}]}
 ```
 
-供 pkp 流水线的种子论文通道（scenario related_papers）离线全文蒸馏成卡。答案末尾声明"已登记 N 篇种子论文"。**本技能不直接写任何卡片库。**
+供 pkp 流水线的种子论文通道（scenario related_papers）离线全文蒸馏成卡。已查明身份不匹配、撤稿或撤回的条目不作为种子；种子只是检索线索，不是已核验的入库证据。答案末尾声明"已登记 N 篇种子论文"。**本技能不直接写任何卡片库。**
 
 ## 命令块 A 模板（lit_search.py）
 

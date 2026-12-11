@@ -26,6 +26,8 @@ curl -f -C - -o vaspkit-v1.5.1.dtk2604-24Nov2026.tar.gz "$PACKAGE_URL"
 
 ## runtime_environment
 
+运行本原语时，默认必须执行 `module load sghpc-mpi-gcc/26.3` 和 `module load sghpcdas/25.6` 加载 MPI 和 DTK 运行环境。
+
 在 `--case-dir` 指定目录时必须使用专用算例工作目录，不得带已有 INCAR/POTCAR 或结果（除非已有 Slurm 作业日志可识别旧结果）。其 `POSCAR` 是输入，`KPATH.in`、`PRIMCELL.vasp`、`HIGH_SYMMETRY_POINTS`、`SYMMETRY`、`INCAR`、`POTCAR` 为此任务输出，会在重跑时按本卡的重跑规则归档。
 
 # cluster_execution

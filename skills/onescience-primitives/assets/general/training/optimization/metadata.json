@@ -1,0 +1,22 @@
+{
+  "name": "optimization",
+  "type": "training",
+  "domain": "general",
+  "version": "1.1.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-03",
+  "description": "用于根据学习曲线、误差切片和资源日志定位瓶颈，筛选数据、结构、损失与超参候选，并用有限预算的固定基线对照决定晋级、复核或停止。",
+  "tags": [
+    "model-training",
+    "train:scope:common",
+    "train:topic:optimization",
+    "学习曲线",
+    "误差归因",
+    "超参数搜索",
+    "剪枝",
+    "晋级与停止",
+    "联合目标",
+    "总体护栏"
+  ]
+}

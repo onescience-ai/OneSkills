@@ -6,7 +6,7 @@ uv pip install matplotlib seaborn plotly pillow pypdf
 
 # typical_workflow
 
-1. Record audience, medium, variable semantics, units, and provenance.
+1. Record audience, medium, variable semantics, units and provenance; training plots also identify metric direction, scale, sample support, budget and evaluation protocol.
 2. Choose an encoding that preserves the evidence.
 3. Add redundant accessibility cues and explicit missing-data handling.
 4. Export with explicit dimensions and formats.
@@ -14,7 +14,7 @@ uv pip install matplotlib seaborn plotly pillow pypdf
 
 # usage_notes
 
-- Do not alter data to make a figure look cleaner.
+- Do not alter data to make a figure look cleaner; retain missing/failed runs and uncertainty, and do not treat a rendered curve as proof of training or scientific acceptance.
 - State uncertainty definitions and sample units.
 - Keep static and interactive outputs distinct.
 - Verify publisher requirements from live official sources when needed.

@@ -8,7 +8,13 @@
 
 未拿到完整身份时可以独立采集，但不能伪造平台身份、默认写共享 runtime.json 或称已关联。sbatch 脚本保留环境导出，不用 --export=NONE 丢弃身份；Slurm spool 中的 BASH_SOURCE 不能用来推断项目路径，使用已配置的实际工作目录。
 
-## 初始化后报告运行清单
+## 默认事件目录直接采集
+
+训练代码使用注入的 ONECODE_TENSORBOARD_DIR 初始化实际 writer。平台已绑定本次独立目录；本地/SSH/MCP 的默认目录采集均不要求训练代码写 runtime.json，也不需要调用报告函数。OneScience 的 MonitorConfig.output_dir 和原生 TensorBoard 的 log_dir 都使用该事件根目录，真实事件可以位于其后端子目录中。task/run/attempt 来自 ONECODE_*，不用报告文件来获取身份。
+
+## 特殊场景的标准运行报告
+
+仅自定义目录发现或 SCNet 实际子作业身份交接使用以下函数。自定义目录发现需在原提交参数中显式配置 monitoring.runtime_manifest_path；普通默认目录不能因为环境里仍有兼容用的 ONECODE_RUNTIME_MANIFEST 就额外生成报告。不要自行拼装另一种 JSON 格式，也不要把 loss/设备等业务结果写进平台报告。
 
 以下是知识片段，不是独立启动器。与通用工具卡 open/close 边界配合使用；rank 用业务实际全局 rank。该函数不负责指标写入，也不属于 OneScience 公共接口。
 
@@ -17,7 +23,7 @@ def onecode_runtime_context(output_root):
     import os
     from pathlib import Path
     keys = ("ONECODE_TASK_ID", "ONECODE_RUN_ID", "ONECODE_ATTEMPT_ID",
-            "ONECODE_EXECUTION_TARGET", "ONECODE_RUNTIME_MANIFEST")
+            "ONECODE_EXECUTION_TARGET")
     if not all(os.environ.get(key, "").strip() for key in keys):
         return None  # Independent execution must not forge a platform association.
     injected = os.environ.get("ONECODE_TENSORBOARD_DIR")
@@ -32,7 +38,7 @@ def publish_onecode_runtime(context, *, title, rank, training_exit_code=None):
     import os
     import tempfile
     from pathlib import Path
-    if rank != 0 or context is None:
+    if rank != 0 or context is None or not os.environ.get("ONECODE_RUNTIME_MANIFEST", "").strip():
         return False
     temporary = None
     try:
@@ -69,7 +75,7 @@ def publish_onecode_runtime(context, *, title, rank, training_exit_code=None):
 
 沿用已有 `context=onecode_runtime_context(项目监控根目录)`，不为后端回退新增上报动作。两个后端共用该上下文；仅 OneScience factory 内用 MonitorConfig(output_dir=context["eventRoot"],run_id=context["runId"],attempt_id=context["attemptId"],profile="base",record_every_updates=1,shutdown_timeout_seconds=120) 创建当前配置；其它选项依据通用卡和实际版本选择。不要只等 ONESC_MONITOR_CONFIG：平台注入的是 ONECODE_*，不会自动生成该变量指向的文件。
 
-初始化后 `publish_onecode_runtime(context,title=实际标题,rank=rank)`，训练体用 try/except/finally 保留原异常；正常训练结束设置 training_exit_code=0，真实训练异常设置非零并重新抛出。finally 中先用通用窄边界关闭监控，再用 `publish_onecode_runtime(context,title=实际标题,rank=rank,training_exit_code=实际训练退出码)` 报告结束；即使监控初始化失败，context 仍可上报真实训练结果。监控 verify/writer/关闭失败不能把该训练退出码改成失败。MONITOR_EVENT_DIR 文本不是替代上报。
+只有上述特殊场景，初始化后才调用 `publish_onecode_runtime(context,title=实际标题,rank=rank)`。训练体用 try/except/finally 保留原异常；正常训练结束设置 training_exit_code=0，真实训练异常设置非零并重新抛出。finally 中先用通用窄边界关闭监控，特殊场景再用 `publish_onecode_runtime(context,title=实际标题,rank=rank,training_exit_code=实际训练退出码)` 报告结束；即使监控初始化失败，context 仍可上报真实训练结果。监控 verify/writer/关闭失败不能把该训练退出码改成失败。默认受管训练沿用原任务状态和退出码，不为监控增加报告动作；特殊场景的 MONITOR_EVENT_DIR 文本不是替代上报。
 
 当 context 存在时不能自行生成 run/attempt；当 context 不存在时才按明确的独立运行配置执行，不伪造平台绑定。可选 region/jobRef 没有值时省略，不填空字符串。写入失败只记录监控警告。
 

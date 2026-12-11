@@ -49,10 +49,9 @@ capabilities:
 本技能支持两种输入方式：
 
 1. **上下文 handoff**（默认）：从调用方传入的 `step_handoff` 获取任务信息。
-2. **文件 handoff**（autonomous_mode）：从 `.onescience/handoff/step_{step_id}.yaml`
-   读取任务信息。执行后，将结果写入 `.onescience/handoff/step_{step_id}_result.yaml`。
+2. **文件 handoff**（autonomous_mode）：读取调用方绑定的请求文件，执行后原子写回对应回执。
 
-启动时优先检查 `.onescience/handoff/` 目录是否存在对应的交接文件；若存在则使用文件模式，否则使用上下文模式。
+有本次绑定的请求文件时使用文件模式，否则使用上下文模式。
 
 文件交接格式参见 `skills/onescience-orchestrator/references/file_handoff_contract.md`。
 
@@ -178,7 +177,7 @@ execution_result:
 
 ### 阶段 1：输入解析与 domain 归一化
 
-1. 从 `step_handoff.task_context` 或 `.onescience/handoff/step_*.yaml` 读入。
+1. 从 `step_handoff.task_context` 或 已绑定的请求文件 读入。
 2. 校验 `dataset_name` 存在且非空；缺失 → `status=failed, blocked_reason=missing_dataset_name`。
 3. `domain` 归一化：`earth` → `climate`；其他值直接透传。
 4. `domain` 缺失时，通过 `resource_retrieval_request` 向 `onescience-primitives` 命名直查：
@@ -269,7 +268,7 @@ else:
 
 ### 阶段 6：返回 execution_result
 
-组装标准 `execution_result` 返回。若处于文件 handoff 模式，同时写入 `.onescience/handoff/step_{step_id}_result.yaml`。
+组装标准 `execution_result` 返回。若处于文件 handoff 模式，同时写入 已绑定的回执文件。
 
 ## AI-Ready 通用输出契约
 

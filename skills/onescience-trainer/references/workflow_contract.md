@@ -53,12 +53,20 @@ step_handoff:
       precision: <可选>
       distributed_mode: <single | ddp | deepspeed | fsdp | megatron | unknown>
       extra: <模型或领域参数，可选>
+    training_contract: <模式、入口路线及数据/训练/权重/验证契约引用，可选>
+    resource_requirements: <上游算力估算，可选；原样交给 runtime>
+    job_resources: <用户明确的本次 Slurm 参数及固定并行规模，可选>
+    user_limits: <本次资源预算上限，可选>
+    site_policy: <已授权的站点策略，可选；由 Runsite 落实>
+    target_identity: <Runsite 已确认的主机或平台区域/集群身份，可选>
+    site_facts: <含相同目标身份的事实与来源，可选>
+    remote_input_manifest: <远端代码/数据/权重/变换路径与可用性清单，可选>
     runtime:
       execution_intent: <plan_only | generate_code | run_local | run_remote | validate_only | unknown>
       execution_mode: <local | local_slurm | remote_slurm | remote_direct | unknown>
       code_save_dir: <用户指定的代码保存目录，可选>
       trainer_workdir: <trainer 工作目录，可选；推荐显式提供>
-      workdir: <trainer 工作目录兼容字段；当提供 code_save_dir 时优先使用 <code_save_dir>/.trainer_work/<run_id>>
+      workdir: <历史工作目录兼容字段，恢复时沿原路径>
       package_requirements: <需要安装或确认的包，可选>
       environment_requirements: <Python/加速后端/内存/模块/镜像等运行需求，可选>
   required_outputs: <要求输出>
@@ -76,7 +84,7 @@ step_handoff:
 3. 阶段 0 到阶段 3 每个阶段开始前，必须对已召回资源做阶段级评估：判断资源是否足以支撑当前阶段目标、哪些资源使用、哪些暂不使用、哪些缺失。
 4. 若当前阶段资源不足，必须按当前阶段目标再次调用 `type=resource` 技能补充资源，不得用直接读取资源 `path` 的方式替代召回。
 5. 资源 `path` 只用于标识、追踪和最终报告；训练依据只能来自用户明确提供的内容、上游已展开的 `resource_bindings[*].content`、`reference_resources[*].content` 或 `resource_retrieval_result.matched_resources[*].content`。
-6. 在 `source_capture.md`、`training_knowledge.md`、`data_preparation_plan.md`、`training_plan.md` 和 `trainer_run_manifest.json` 中记录资源名称、用途、限制、缺口和补召回结果。
+6. 在 `source_capture.md`、`training_knowledge.md`、`data_preparation_plan.md`、`training_plan.md` 和 `trainer_run_manifest.json` 中记录资源名称、用途、限制、缺口和补召回结果。以召回产物引用把实际采用的正文绑定到受影响的训练决策，例如指标归约、损失权重或选点规则。无正文命中的目录发现记录只作为运行证据，工程设定及待验证值保留其真实来源和状态。
 
 资源召回请求格式：
 
@@ -111,7 +119,7 @@ resource_retrieval_result:
 ```json
 {
   "schema_version": "onescience-trainer-request-v1",
-  "source_handoff_path": "step_handoff.json",
+  "source_handoff_path": "<已绑定的正式请求路径，仅文件模式>",
   "step": {
     "step_id": "",
     "step_goal": "",
@@ -180,7 +188,7 @@ resource_retrieval_result:
 }
 ```
 
-`runtime.code_save_dir` 用于保存最终训练脚本、配置和用户要求的结果输出；训练脚本内容本身由 trainer 定义。`runtime.trainer_workdir` / `runtime.workdir` 用于保存 trainer 中间知识产物。若提供 `code_save_dir`，则应将 `trainer_workdir` 规范化为 `<code_save_dir>/.trainer_work/<run_id>`，并将 `workdir` 视为该 trainer 工作目录的兼容字段，而不是最终代码输出目录。仅当需要将 trainer 已定义内容写入 `code_save_dir` 或项目原生路径时，才交给 `onescience-coder` 落盘。
+按[任务约束与产物目录](../../onescience-orchestrator/references/task_output_layout.md)采用本任务明确绑定的实现和结果路径。`runtime.code_save_dir` 保存最终代码入口，`runtime.trainer_workdir` 保存阶段记录，未绑定时使用 `artifact_layout.training/<run_id>/`。历史 `runtime.workdir` 在恢复时继续指向原工作目录。
 
 `domain_metadata` 承载领域特有信息，不把任何领域字段作为通用必填项：
 
@@ -191,6 +199,8 @@ resource_retrieval_result:
 - 通用科研模型：`input_schema`、`coordinate_system`、`units`、`indexing`、`preprocessing`
 
 ## 运行 Manifest
+
+把训练模式、配置/数据指纹、初始权重或续训来源、checkpoint/分片清单及可恢复范围、指标与验证证据关联至现有 `artifacts`、`handoffs` 和来源字段。旧记录可缺省新增细节。
 
 将 `trainer_run_manifest.json` 维护为结构化状态：
 
@@ -222,13 +232,25 @@ resource_retrieval_result:
 
 允许的阶段状态：`pending`、`running`、`success`、`partial`、`blocked`、`failed`、`skipped`。
 
-`code_save_dir` 用于标识最终代码或输出保存位置；训练脚本内容与可执行训练行为的定义由 trainer 持有。`trainer_workdir` 用于标识 `<code_save_dir>/.trainer_work/<run_id>` 下的中间知识产物目录；`workdir` 保留为兼容字段，并指向同一 trainer 工作目录。
+Manifest 记录实际代码目录和 `trainer_workdir`，续接时读取已记录的路径。
+
+### 实验跟踪记录
+
+明确要求跟踪且有实际运行时，可在现有 `trainer_run_manifest.json` 中记录可选的 `experiment_tracking` 对象，沿用 manifest 的 `run_id`。已有 manifest 缺少该对象时仍可读取。具体指标值继续由原监控后端或业务产物保存。
+
+| 字段 | 内容 |
+|---|---|
+| `config_fingerprint`、`dataset_fingerprint` | 实际生效配置与数据划分/预处理的指纹及来源引用。没有可核实的指纹时省略，并保留对应的来源证据。 |
+| `metrics[]` | 各指标的 `metric_id`、名称、阶段、单位、聚合规则及统计范围，以及真实日志或事件源、后端 tag/字段映射。续训有多个事件源时，按可核实的 `attempt_id` 区分。训练曲线用实际 optimizer 更新步对齐。 |
+| `best_checkpoint` | 仅在训练协议已选出最佳权重时记录，引用 `metrics[]` 的 `metric_id`，保留比较方向、实际指标值、全局更新步、checkpoint 产物引用和可核实的尝试身份。 |
+
+trainer 根据实际日志、选优记录和产物填写 manifest。资源采样沿原来源记录采样间隔和单位。该对象由 experiment-analyzer 在用户要求比较时消费，OneCode 的事件目录与采集协议继续沿现有交接。
 
 ## 产物命名
 
 使用稳定的产物名称：
 
-- `step_handoff.json`
+
 - `training_request.json`
 - `source_capture.md`
 - `training_knowledge.md`
@@ -239,9 +261,9 @@ resource_retrieval_result:
 - `runtime_request.json`
 - `runtime_result.json`
 - `validation_report.md`
-- `execution_result.json`
 
-如果项目已经有原生目录结构，则在 manifest 中引用原生路径，不要重复复制代码。本技能不要求、也不读取技能内 `scripts/` 目录。`training_plan.md` 必须作为 trainer 拥有的权威训练契约，覆盖可执行训练行为所需的核心决策；`coder_task_description.md` 仅在需要 repo 落盘时才是必需的可选产物。除最终代码入口、配置、日志或用户要求的结果输出外，`step_handoff.json`、`training_request.json`、`source_capture.md`、`training_knowledge.md`、`data_preparation_plan.md`、`data_manifest.json`、`training_plan.md`、`coder_task_description.md`、`runtime_request.json`、`runtime_result.json`、`validation_report.md` 和 `execution_result.json` 等 trainer 中间知识产物都应落在 `trainer_workdir` 中。
+
+如果项目已经有原生目录结构，则在 manifest 中引用原生路径，不要重复复制代码。本技能不要求、也不读取技能内 `scripts/` 目录。`training_plan.md` 必须作为 trainer 拥有的权威训练契约，覆盖可执行训练行为所需的核心决策；`coder_task_description.md` 仅在需要 repo 落盘时才是必需的可选产物。该阶段内部文件写入 `trainer_workdir`，正式步骤请求和回执由已绑定的 handoff 路径保存。
 
 ## 返回结果：execution_result
 
@@ -255,7 +277,7 @@ execution_result:
     code_save_dir: <最终代码或输出目录>
     trainer_workdir: <trainer 中间知识产物目录>
     workdir: <兼容字段，指向 trainer_workdir>
-    handoff: <step_handoff.json>
+
     request: <training_request.json>
     source_capture: <source_capture.md>
     manifest: <trainer_run_manifest.json>

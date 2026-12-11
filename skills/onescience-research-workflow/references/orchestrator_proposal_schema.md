@@ -2,13 +2,14 @@
 
 本文档定义返回给 `onescience-orchestrator` 的 `planner_proposal` 格式。规划输出必须能被 orchestrator 融合为 executor handoff，不能只停留在“使用哪个技能/资源”的表层说明。
 
+本专家只输出动作需求、资源、依赖、产物和验收条件，不指定或推荐执行技能，不写 `execution_skill` / `next_skill`。此处的 `workflow_nodes` 是本技能已有专业提案形态，编排器按动作与产物归一到全局阶段，再自行完成执行方映射；节点 ID 和来源保持可追溯。
+
 ## 标准格式
 
 ```yaml
 planner_proposal:
   planner_skill: onescience-research-workflow
   covered_aspect: <覆盖的意图方面>
-  confidence: <high | medium | low>
   
   # 科研目标
   research_goal: <科研目标描述>
@@ -76,6 +77,8 @@ planner_proposal:
   risks:
     - risk: <风险>
       mitigation: <缓解措施>
+
+  conflicts: []  # 跨方案约束冲突，记录影响的节点、来源及待决定项
   
   # 备选方案
   fallback_options:
@@ -88,7 +91,6 @@ planner_proposal:
 - key_info：控制在 1-2 句话
 - why_selected：必须说明选择理由
 - missing_inputs：不确定信息写入此处，不要编造
-- confidence：根据资源完整性和领域匹配度评估
 - action：用自然语言描述节点要执行的操作，不使用固定类型名称
 - 保持输出简洁，完整资源内容用于内部规划依据
 - 不得只写“使用 XX 应用/模型/技能/方法”；必须在 `workflow_nodes[].action`、`inputs`、`outputs`、`checks`、`risks` 和 `fallback_options` 中写清输入、输出、参数、环境、实现或运行要求、验证证据和 fallback
@@ -96,6 +98,8 @@ planner_proposal:
 - **参数四态标签（B 层门禁，强制）**：`workflow_nodes[].inputs/outputs/checks/action`、`assumptions` 及随 proposal 产出的 research_plan 类文档中，每个具体数字/参数/阈值/几何/工况/验收判据必须在 `parameter_labels` 中有对应条目并带四态标签（`confirmed_input` / `literature_candidate`+[n]+domain_match+适用性 / `pending_user_confirmation` / `blocked_missing`）；存在未打标裸数字时该 proposal 判 REJECT，orchestrator 不得将其融合进 Global Plan、对应 planning 步骤不得标 completed。默认值/示例值/推荐值一律不是 `confirmed_input`；用户选择「使用默认示例」只解除输入门禁，不改变参数的候选/假设身份。`literature_candidate` 的来源文献 `domain_match=cross_domain` 时自动降级为 `pending_user_confirmation`（跨域文献只能作方法学参考，不得作本次参数来源）。
 
 ## 节点字段说明
+
+模型研发节点在 `inputs` 引用规格、数据划分和单位、模型接口、权重和目标环境证据。`outputs` 指向下游实际消费的产物，`checks` 标明指标口径、对照和来源。已有入口满足要求时只保留使用该入口的阶段。由编排按能力台账为每个动作分配唯一 owner。
 
 ### action 字段
 

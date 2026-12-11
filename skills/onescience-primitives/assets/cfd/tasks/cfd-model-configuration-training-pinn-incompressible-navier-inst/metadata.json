@@ -10,6 +10,7 @@
   "tags": [
     "edge:skeleton:cfd-model-configuration-training-task",
     "edge:scenario:cfd-pinn-incompressible-navier-stokes-forward-solver-scenario",
+    "edge:resource:tools/deepxde",
     "slot:MODEL_NAME:模型名称",
     "slot:TRAIN_CONFIG:训练配置",
     "slot:INIT_CHECKPOINT:初始权重"

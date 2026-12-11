@@ -1,0 +1,11 @@
+{
+  "name": "evaluation",
+  "type": "training",
+  "domain": "cfd",
+  "version": "1.1.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "用于稳态流体代理、神经算子滚动预测与耦合求解器，按网格、边界和物理时长对齐基线，联合验收场误差、升阻力、近壁或界面切片、守恒与长期统计。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:evaluation", "The Well", "Walrus", "FNO", "rollout", "神经算子", "物理时长", "边界条件", "升阻力", "守恒", "域外评估"]
+}

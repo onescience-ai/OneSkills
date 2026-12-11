@@ -21,10 +21,17 @@ split/选择规则时，不自动设“全部训练”“best val”或“final 
 - 从已召回资源中筛选能说明 loss、optimizer、scheduler、batch 语义、precision、分布式方式、checkpoint cadence、resume/finetune 行为、日志指标和验证标准的资源。
 - 若资源不足以证明训练策略与阶段 1/2 的模型、数据契约一致，应按“训练策略规划”目标再次调用 `type=resource` 技能补充资源。
 - 补充召回时应带上已确认的模型身份、数据契约、checkpoint 语义和当前缺口，要求返回可执行训练策略与限制。
+- 对检索训练、视觉微调或 TRL 后训练，按实际任务请求对应专业内容及训练内选择与独立评测规则。若批内负例、标注几何或实际监督掩码不符合契约，停止进入训练；选择 best 时必须能把实际指标键与对应落盘 checkpoint 绑定。只做知识、计划或禁止训练时不得派发试跑。
 - 不得沿资源 `path` 直接读取资源文件来补洞；只能使用资源技能返回的 `content`、用户明确提供内容或上游已展开内容。
 - 在 `training_plan.md` 中记录本阶段使用资源、补召回资源、资源限制、冲突、`MISSING:` 和 `ASSUMPTION:`。
 
 ## 训练策略内容
+
+正式训练计划引用已采纳的实验优化训练规格及算力估算。记录有效更新步数、样本数或 epoch、评测与 checkpoint 点位，以及 Runtime 实施的作业上限。模型、输入规模、精度、有效 batch、并行方式或后端变化导致成本依据失效时，将差异交回编排器重新估算。分层缩放和 smoke 产物只在其明确授权的验证范围内使用；只有达到本次正式规格的有效进度并经评测后才进入正式候选。
+
+优先复用原生 trainer。需要新 runner 时比较原生 PyTorch、Lightning 或 Accelerate 与项目约束。按训练协议在 `training_plan.md` 写各项损失的公式、目标量、单位/变换、权重及出处、梯度路径、mask/reduction 和有效元素为空的处理。算子相对 L2 定义分母、范数、聚合和 rollout 时距，原子能量/力明确力与能量梯度约定及原子/结构约简。PDE 残差按需求写坐标导数、初边值及高阶导数精度。
+
+明确设备后端、敏感算子的计算/累积精度、按数据并行副本计算的有效 batch、梯度累积和末批、clip 与 scheduler 的更新步、分布式采样、指标统计量归并及 checkpoint 写入 rank。依据峰值显存和吞吐选择激活重算、DDP、FSDP 或 ZeRO，记录代价、条件和回退。需要 PP/TP 结构改造时，把模型张量和算力拓扑交 orchestrator 路由到 `onescience-parallel`。 [Accelerate](https://huggingface.co/docs/accelerate/en/usage_guides/gradient_accumulation) · [Lightning](https://lightning.ai/docs/pytorch/stable/reference/common/checkpointing_basic)
 
 将 `training_plan.md` 保存到 `trainer_workdir`，并在其中定义训练 runner 契约；该文件是后续 codegen 与 execution 阶段读取的训练计划：
 
@@ -52,7 +59,11 @@ run_evaluation(model_or_checkpoint, eval_loader, parameters) -> metrics_and_repo
 - checkpoint cadence、best model 规则、resume 行为、日志路径和评估 cadence
 - 成功标准：至少包括脚本存在性、配置可解析、运行证据、checkpoint 或关键指标要求
 
+专业方案要求联合开发选模时，落实固定对照、允许的配置差异、开发指标和筛选顺序。先使用协议规定的适用条件筛选候选 checkpoint，再按已采纳的排序及并列规则选择。若协议使用单一过程指标并在下游复评，则分别保留这两阶段的身份。无合格 checkpoint 时回传实际结果与已保存权重，交由编排续接专业判断。
+
 ## Resume / Finetune 语义
+
+`train_from_scratch` 使用约定初始化，`init_from_checkpoint` 或 `finetune` 导入权重并设置新训练状态，`resume_training` 恢复所承诺的状态。核对 checkpoint 模型、optimizer、scheduler、global step、精度 scaler/EMA（适用时）、数据 sampler 和 RNG（有等价续训要求时），检查后端、world size 和分片兼容。若不兼容，按原契约选择受支持的重分片或提出权重初始化方案，训练语义变化交编排决定。
 
 必须明确：
 
@@ -74,58 +85,21 @@ run_evaluation(model_or_checkpoint, eval_loader, parameters) -> metrics_and_repo
 
 如果缺失 package、环境或加速后端，把来源和触发证据记录下来，并在阶段 5 的 `runtime_request.json.package_requirements` 中交给 `onescience-runtime`；如果因缺少配置、checkpoint 或数据契约失败，返回阻塞状态。
 
-## 分层训练缩放（Tiered Training Scale）
+## 按任务规格确定训练规模
 
-若上游 `step_handoff.tier_config` 存在，trainer 按以下预设尺度生成训练计划。若 `tier_config` 缺失，回退到本节以上的默认逻辑。
+以已核验的发布配置、论文或可比运行记录确定参照。训练计划列出数据覆盖、模型容量、有效 batch、更新量、调度、验证频率和 checkpoint 选择。按已采纳的专业规格实施增减，记录原参照、变更依据、检验目标和固定项。目标设备承载不足时，交编排器组织显存和吞吐测量，并评估等有效 batch 的梯度累积、并行或保留训练状态的分段续训。
 
-下表是用户已授权缩放实验时的工程预设，不是论文事实。它不能填充论文未决项，也不能更改用户
-明确范围；缺少变体授权时保留论文协议/未决状态。用户禁止训练时不激活训练 tier。
+上游采纳分层验证时，按 `tier_config` 中该阶段的规格设置训练量、预算和验证范围。
 
-### 预设尺度定义
+| 阶段 | 用途 |
+|---|---|
+| `tier_0_smoke` | 核验入口和数据流，按授权执行最小检查。 |
+| `tier_1_quick_repro` | 执行已采纳的小规模验证或初筛，登记可支持的结论。 |
+| `tier_2_full_repro` | 完成当前正式训练规格并交付相应的模型与评测。 |
 
-Tier 的语义是跨领域通用的（smoke → quick → full），但具体参数值需根据论文领域和 `tier_config.data_scale` 动态填充。
+### Early Stopping
 
-| 参数 | tier_0 (smoke) | tier_1 (quick) | tier_2 (full) |
-|---|---|---|---|
-| 对应 tier_id | tier_0_smoke | tier_1_quick_repro | tier_2_full_repro |
-| n_samples | 取 tier_config 中预设值或论文全量 1/50 | 取 tier_config 中预设值或论文全量 1/10~1/5 | 论文全量 |
-| n_epochs | 3 | 30 | 论文默认 |
-| batch_size | 1 | 1 | 论文配置 |
-| early_stopping | 否 | patience=5 | patience=20 |
-| 产物保存 | 不保存权重 | 保存所有权重 | 保存权重 + 全量 checkpoint |
-| 预期 wallclock | < 5 min | < 60 min | < 48 hours（可增减） |
-| 是否可交付 | 否 | **是**（默认最终产物） | 是 |
-
-**跨领域参数映射**（trainer 根据 `tier_config.data_scale` 中的 key 自动适配）：
-
-| 领域 | data_scale key 示例 | n_samples 含义 |
-|---|---|---|
-| CFD | `{n_foils: 10}` | 翼型数量 |
-| 生信/蛋白质 | `{n_sequences: 50}` | 序列/结构数量 |
-| 材料 | `{n_frames: 100}` | MD 帧数 |
-| 气象 | `{n_samples: 200}` | 样本数 |
-| 通用 | `{n_train: 100}` | 训练样本数 |
-
-若 `tier_config.data_scale` 存在，优先使用其值；若不存在，使用上述默认推导值。
-
-### 选择逻辑
-
-```
-tier_config.active_tier == "tier_0_smoke"         → 生成 smoke 训练计划（仅验证 pipeline，不保存权重）
-tier_config.active_tier == "tier_1_quick_repro"   → 生成 quick 训练计划（小数据全流程，保存权重）
-tier_config.active_tier == "tier_2_full_repro"    → 生成 full 训练计划（论文级完整训练）
-无 tier_config                                     → 回退到当前 phase_3 默认逻辑
-```
-
-### Early Stopping（仅在目标协议允许时启用）
-
-论文或用户已规定停止/选模规则时遵守该规则，不能用 early stopping 替换。仅对已授权的工程
-变体且具有明确 validation split 时，才可采用以下候选策略，记录来源和偏离：
-
-- 监控指标：validation loss
-- 阈值：val_loss 在 patience 个 epoch 内无改善（min_delta=1e-4）时停止
-- 停止时保存 best checkpoint（非 last checkpoint），在日志中标注 `"Early stopping at epoch X, best val_loss: Y"`
-- Tier 1 推荐 patience=5，Tier 2 推荐 patience=20
+按已采纳的协议实施早停。阈值、预热、观察频率、耐心和最低训练进度由专业方案依据开发观测和目标指标确定。记录实际触发条件、更新量和对应 checkpoint。
 
 ### Tier 结果回传
 
@@ -148,4 +122,4 @@ tier_result:
     PointNet: 0.757
 ```
 
-当 `tier_result.status == "pass"` 时，tier 的所有 training 相关 checks 视为满足。orchestrator 侧据此更新 `tiered_completion_contract` 中对应 check 状态。
+根据本层的实际检查填写 `tier_result`。编排器更新该层的证据，并核对父任务的正式训练和评测待办。

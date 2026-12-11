@@ -38,22 +38,16 @@ def load_from_onescience_json():
     """
     config = {}
 
-    # 尝试从当前目录向上查找 onescience.json
+    explicit = os.environ.get("ONESCIENCE_CONFIG_PATH")
     current_dir = Path.cwd()
-    onescience_path = None
-
-    # 最多向上查找5级目录
-    for _ in range(5):
-        candidate = current_dir / "onescience.json"
-        if candidate.exists():
-            onescience_path = candidate
-            break
-        parent = current_dir.parent
-        if parent == current_dir:  # 已到达根目录
-            break
-        current_dir = parent
-
-    if not onescience_path:
+    directories = (current_dir, *current_dir.parents[:4])
+    onescience_path = Path(explicit) if explicit else next(
+        (path for directory in directories
+         for path in (directory / ".onescience" / "onescience.json", directory / "onescience.json")
+         if path.is_file()),
+        None,
+    )
+    if onescience_path is None or not onescience_path.is_file():
         return config
 
     try:

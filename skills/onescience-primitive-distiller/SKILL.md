@@ -45,7 +45,7 @@ capabilities:
 
 你是 OneScience 的原语蒸馏执行技能（`type=executor`）。你的职责是把外部科研 agent skill 或第三方科研能力材料，标准化为 `onescience-primitives` 可以检索、绑定、规划和交接的 primitive 资产包。
 
-本技能解决的是体系整合，不是目录合并。默认产物是 resource 级 primitive；只有当执行边界、输入输出、环境和验证方式都足够稳定时，才建议提升为 executor；只有当需要复杂取舍、领域决策和 fallback 时，才建议提升为 expert。
+默认将知识合并到现有 primitive；独立知识集合可建议新增 resource。当前任务规划先适配现有专家，剥离后仍有独立职责才建议新增 expert；具体功能优先复用 executor，确有执行缺口才建议新增。
 
 ## 触发场景
 
@@ -68,7 +68,7 @@ primitive_distillation_request:
     name: <source capability name>
   target:
     domain: <bio | cfd | climate | matchem | general>
-    category: <tools | hpc_software | databases | datasets | services | output-format | workflow-planning | application | models | components | datapipes | contracts | visualization>
+    category: <tools | hpc_software | databases | datasets | services | output-format | workflow-planning | application | models | components | datapipes | contracts | visualization | training>
     primitive_name: <lower_snake_case or existing primitive directory name>
   options:
     distillation_status: resource_only | resource_with_execution_assets | propose_expert | propose_executor | split
@@ -80,6 +80,8 @@ primitive_distillation_request:
 缺少 `target` 时，先根据来源内容给出保守分类建议；能稳定判断时直接创建 resource 级 primitive 草案，不能稳定判断时返回需要用户确认的候选分类。
 
 ## 工作流程
+
+目标 category 和 `metadata.type` 沿用 [Primitives 类别词表](../onescience-primitives/SKILL.md#primitive-unification-scope)，资产形态按下文及对应类别的模板选择。
 
 1. **Inventory**
    - 读取来源 `SKILL.md`、frontmatter、`When to use`、workflow、examples、references manifest、scripts manifest 和 assets manifest。
@@ -97,13 +99,13 @@ primitive_distillation_request:
    - 输入输出 schema、handoff、验证规则 -> `contracts`。
 
 3. **Distill**
-   - frontmatter `description` -> `metadata.description`、`tags`、`capabilities`。
-   - `When to use` 和 workflow -> `workflow_planning.md`。
+   - frontmatter `description` -> `metadata.description` 与检索 tags；沿用目标卡元数据契约，不从来源擅增字段。
+   - 按目标形态将内容融入 `knowledge.md` 的现有模块，或按下列职责分配到四文件；`When to use` 和 workflow -> `workflow_planning.md`。
    - API、依赖、输入输出、环境要求和限制 -> `spec.md`。
    - 安装、命令、常见失败和操作边界 -> `usage.md`。
    - `hpc_software` 使用专用四文件模板，不直接套用通用物化脚本的草稿。`spec.md` 说明科研问题、方法选择、输入输出与结果适用边界；`usage.md` 保留 `prepare_inputs`、`launch`、`cluster_execution`、`result_inspection`、`troubleshooting`。在 `result_inspection` 下写明 `result_location`、`artifacts_to_inspect`、`completion_checks`，区分作业状态与产物是否正常。
    - HPC 软件的包版本与布局、依赖与环境、输入暂存、集群执行、结果证据和重跑限制必须在本卡四文件正文自足，不得只放在 `references/` 或依赖其他卡片。参考资料可留作来源和补充。获准迁入的运行脚本及其 Python 依赖放在本卡 `scripts/`，通过本卡 `spec.md` 的白名单声明。不把 Slurm 提交辅助代码单独当作 HPC 软件建卡。
-   - `references/` -> 选择性写入 primitive 的 `references/`，并在 `metadata.json.knowledge_assets` 中登记来源、用途、媒体类型和 SHA-256。
+   - 允许扩展元数据的卡可选择性写入 `references/`，用既有 `knowledge_assets` 登记来源、用途、媒体类型和 SHA-256。固定九字段的单文档卡将必要知识与来源融入正文，附件沿用目标卡的既有契约。
    - scripts/assets -> 只有在 `copy_execution_assets: true` 且用户确认后，才进入 `execution_assets` 白名单；其余脚本只记录为迁移候选。
 
 4. **Normalize**
@@ -111,16 +113,16 @@ primitive_distillation_request:
    - 目录固定为 `skills/onescience-primitives/assets/<domain>/<category>/<primitive_name>/`。
    - `primitive_name` 必须能看出这张原语讲什么（工具名/模型名/服务名等）：禁止哈希 id（`it-01684b6f`、`tk-bio-9a8b7c6d`）、裸占位词（`card`、`tool`、`component`）、纯编号（`s001`、`20260910`）；上游技能名本身无语义时，补上对象或能力词（如 `mesh-graph-solver-fusible` 而不是 `component3`）。
    - 写盘前自检：`python validate_knowledge.py --names-only --quiet` 必须 `RESULT: PASS`（不限领域、不限 category）。
-   - 第三方来源写入 `provider_kind`、`provider_name` 和 `source.distilled_from`，不要创建长期 bridge。
-   - `metadata.domain` 优先使用目录 domain；需要兼容旧值时写 `legacy_domain`。
+   - 来源按目标卡形态记录：已有扩展元数据沿用 provider/provenance；九字段卡用 `src:` tags 与正文来源模块，不新增元数据字段或长期 bridge。
+   - 新卡 `metadata.domain` 使用目录 domain；旧值兼容沿用已有字段或语义 tags，不为本次更新擅增元数据字段。
 
 5. **Write Primitive**
-   - 最小资产包必须包含 `metadata.json`、`spec.md`、`usage.md`、`workflow_planning.md`。
+   - 沿用原语支持的两种形态：`metadata.json` + `knowledge.md`，或 metadata + spec/usage/workflow_planning 四文件；更新时保持既有形态与一级、二级标题，新增知识融入对应模块，不追加独立“适配”章节。
    - JSON 必须是 UTF-8、可解析、无注释、无绝对本地路径、无密钥。
    - markdown 文件只写可操作事实、边界和契约；不要复制大段上游文档。
 
 6. **Connect Consumers**
-   - 当已有 application/workflow primitive 明确消费该能力时，可在消费者 `metadata.json` 增加 `primitive_dependencies`。
+   - 消费关系沿用目标契约：九字段卡使用 `tags` 中可解析的资源边；已有扩展形态可沿用 `primitive_dependencies`，不新增未约定字段。
    - 在消费者 `spec.md` 或 `workflow_planning.md` 中引用 `primitive_id`，说明角色和边界。
    - 消费者仍应通过 `resource_retrieval_result.matched_resources[*].content` 使用内容，不得直接读取另一个 primitive 的资产文件。
 
@@ -129,7 +131,9 @@ primitive_distillation_request:
 
 ## 原语不是只有四件套
 
-四件套是最小可交付核心包，不是上限：`metadata.json`、`spec.md`、`usage.md`、`workflow_planning.md`。
+训练知识按 [训练知识原语方案](../../docs/model-training-knowledge-plan.md) 手工归档。跨领域与领域主题使用固定九字段的 `metadata.json` 和模板化 `knowledge.md`。单模型沿用原有模型身份，按实际证据补 `training.md` 或 `optimization.md`。具体版本、许可及证据位置沿用 [Primitives 资产细则](../onescience-primitives/references/asset_materialization.md)。
+
+单文档与四文件形态二选一；四文件形态包含 `metadata.json`、`spec.md`、`usage.md`、`workflow_planning.md`，不是文件数量上限。
 
 完整 primitive 还可以再带三层扩展：
 
@@ -166,6 +170,8 @@ python skills/onescience-primitive-distiller/scripts/distill_skill_batch.py \
 只需要物化已盘点的候选时，可直接使用 `materialize_skill_primitives.py`；默认使用脚本内置迁移计划，也可以通过 `--plan-file` 指向 JSON plan。plan 模板见 `assets/materialize_plan.example.json`。
 
 盘点器只读取源文件，不导入包、不执行脚本、不复制代码。它输出以下证据：
+
+分层 Git 仓库使用 `--source-layout git-tree`，现有平铺仓库使用默认的 `flat`。特定来源的盘点见[迁移参考](references/primitive_bundle_and_flow.md#orchestra-固定提交盘点)。
 
 - `explicit_provenance`：目标原语通过 `source.distilled_from` 明确指向源技能。
 - `heuristic_name_match` / `heuristic_alias_match`：仅作为人工复核候选，不能视为完成整合。
@@ -240,8 +246,9 @@ skills/onescience-primitives/assets/<domain>/<category>/<primitive_name>/
 
 - **resource_only**：默认选择。适合第三方工具说明、数据库说明、数据集说明、输出格式、工作流经验和操作约束。
 - **resource_with_execution_assets**：仅当脚本/模板是必要交付物、来源可信、路径可控、hash 已登记且用户明确要求复制时使用。
-- **propose_expert**：当能力核心是取舍、规划、路线比较、fallback、领域判断，而不是固定命令或固定资源时使用。
-- **propose_executor**：当输入输出契约稳定、运行环境明确、失败模式可诊断、测试或验收证据可重复时使用。
+- **独立知识集合**：知识具有独立主题与检索范围时建立资源技能，包括任务规划知识；可由现有原语承载的内容仍优先合并。
+- **propose_expert**：先把重合规划职责适配到现有专家；剥离后仍有独立的当前任务规划职责时才新增，不能仅因知识含取舍或判断就提升为专家。
+- **propose_executor**：具体功能先复用已有 executor；只有职责确实缺失且输入输出、运行环境与验收明确时才新增。用户限定训练时只适配直接影响训练闭环的知识与功能。
 - **split**：当一个来源 skill 同时包含工具、数据库、工作流和脚本模板时，拆成多个 primitives；不要塞进一个过宽的对象。
 
 ## 硬约束

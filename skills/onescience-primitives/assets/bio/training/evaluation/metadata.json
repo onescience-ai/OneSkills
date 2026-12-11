@@ -1,0 +1,11 @@
+{
+  "name": "evaluation",
+  "type": "training",
+  "domain": "bio",
+  "version": "1.1.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "按供体与切片验证单细胞注释、空间域、组学对齐和表达预测，核对拒识、少数类、批次混合、生物信号和既有删失边界。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:evaluation", "单细胞", "macro-F1", "供体", "空间域", "拒识", "删失", "批次混合"]
+}

@@ -27,12 +27,12 @@
 可使用安装目录内的脚本做确定性投影，不必把完整状态读入模型：
 
 ```bash
-python "<orchestrator_dir>/scripts/prepare_step_context.py" --task-state ".onescience/task_state.json" --handoff ".onescience/handoff/step_3.yaml" --output ".onescience/handoff/step_3_context.json"
+python "<orchestrator_dir>/scripts/prepare_step_context.py" --task-state ".onescience/task_state.json" --handoff "<bound_handoff_request>" --output "<prepared_handoff_path>"
 ```
 
 原子写出完整 JSON 交接；stdout 只返回文件引用、SHA-256 和大小，目标技能读取该 JSON。
 输出位置必须在当前任务允许写入范围内；用户限制交付文件集合时，中间交接使用已授权工作目录。
-脚本不读资源资产、源码或日志，不创建需求，不执行验证，也不修改宿主消息历史。
+脚本在[站点与环境交接](execution_handoff_contract.md#执行站点与环境交接)要求时回读任务运行配置和对应回执。其他输入按已登记引用投影。宿主消息历史由宿主管理。
 
 可选 `context_selection` 用于从状态选取条目：
 
@@ -44,8 +44,11 @@ context_selection:
 ```
 
 状态中的 `requirement_ledger` 每项有唯一 `id`，原样保留 `requirement / implementation_target / verification / status`；`scope: global` 条目总是继承。`artifacts` 按 `artifact_id` 选择。
+跨运行分析在 `artifact_ids` 选择本次评测、适用参照和回答当前问题所需的历史证据，投影到 `task_context.relevant_artifacts`。科学顺序取自运行关系及比较协议，产物登记顺序只用于投影。用 `latest_observation` 传递触发本次工作的最新观察，历史沿正式产物引用取得。
 可复用的 `resource_results` 按 `resource_result_id` 选择，保存正式 result 的完整内容及 task/version/scope 来源；这些条目需要调用方先核对适用性。
 handoff 中的 `inputs` 和已选步骤字段完整保留；全局约束合并，禁止训练不可被子步骤解除。不存在的选择 ID、冲突条目和任务不匹配均返回具体错误，先修正交接，不丢项继续执行。
+
+主张对照的实际分析或复评阶段必须先通过该脚本投影。`active_step.claim_validation_stage_id` 记录所选 Global Plan 阶段；`context_selection.claim_validation_detail_id` 引用当前 `active_step.detail_bundle_id`。脚本核对步骤、尝试、阶段、依赖状态及 owner（Experiment Analyzer 或 Experiment Evaluation），再将 `plan_detail_store` 对应 `validation_spec` 的 `payload` 写入 `inputs.validation_spec`。缺少选择器、过期引用或规格冲突均拒绝。这个选择只用于已授权、无参数更新的分析或复评；脚本拒绝纯规格/代码交付范围，并强制本步 `training_allowed=false`。产物必须从已登记索引通过 `artifact_ids` 选取，不内联 `relevant_artifacts`；调用方须先核对评测身份及正式回执，脚本不自行批准评测、不核验科学结论。
 
 ## 完成与实际释放
 

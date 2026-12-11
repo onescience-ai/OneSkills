@@ -11,6 +11,7 @@
     "edge:skeleton:cfd-data-ingestion-contract-validation-task",
     "edge:scenario:cfd-fno-regular-grid-parameterized-pde-operator-learning-scenario",
     "edge:resource:models/fno",
+    "edge:resource:datapipes/hdf5_pde_data_loading",
     "slot:DATASET_PATH:数据集路径",
     "slot:DATASET_NAME:数据集名称",
     "slot:DATA_CONTRACT:数据契约"

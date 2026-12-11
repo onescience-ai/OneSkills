@@ -14,6 +14,8 @@
 
 ## 步骤
 
+远端命令使用 [Installer SSH 入口](install_flow.md) 和同一个任务配置。
+
 ### 1. 探测 workspace 根路径
 
 从上下文推断 workspace 根路径，优先级：
@@ -29,7 +31,7 @@
 
 ```bash
 # 远程
-ssh {ssh_options} -p {ssh_port} -i {ssh_identity} {ssh_user}@{ssh_server} 'bash -lc "for dir in {workspace_root} {workspace_root}/onescience /public/home/onesci/bioscience /public/home/onesci/bioscience/onescience; do if [ -f \$dir/env.sh ]; then echo ENV_SH_FOUND=\$dir/env.sh && source \$dir/env.sh 2>/dev/null && echo ONESCIENCE_MODELS_DIR=\${ONESCIENCE_MODELS_DIR:-NOT_SET} && echo ONESCIENCE_DATASETS_DIR=\${ONESCIENCE_DATASETS_DIR:-NOT_SET}; break; fi; done"'
+python3 "{installer_scripts}/task_environment.py" run-remote --task-dir "{task_dir}" -- 'bash -lc "for dir in {workspace_root} {workspace_root}/onescience /public/home/onesci/bioscience /public/home/onesci/bioscience/onescience; do if [ -f \$dir/env.sh ]; then echo ENV_SH_FOUND=\$dir/env.sh && source \$dir/env.sh 2>/dev/null && echo ONESCIENCE_MODELS_DIR=\${ONESCIENCE_MODELS_DIR:-NOT_SET} && echo ONESCIENCE_DATASETS_DIR=\${ONESCIENCE_DATASETS_DIR:-NOT_SET}; break; fi; done"'
 
 # 本地
 bash -lc "for dir in {workspace_root} {workspace_root}/onescience /public/home/onesci/bioscience /public/home/onesci/bioscience/onescience; do if [ -f \$dir/env.sh ]; then echo ENV_SH_FOUND=\$dir/env.sh && source \$dir/env.sh 2>/dev/null && echo ONESCIENCE_MODELS_DIR=\${ONESCIENCE_MODELS_DIR:-NOT_SET} && echo ONESCIENCE_DATASETS_DIR=\${ONESCIENCE_DATASETS_DIR:-NOT_SET}; break; fi; done"
@@ -41,7 +43,7 @@ bash -lc "for dir in {workspace_root} {workspace_root}/onescience /public/home/o
 
 ```bash
 # 远程
-ssh {ssh_options} -p {ssh_port} -i {ssh_identity} {ssh_user}@{ssh_server} 'for dir in {workspace_root}/onemodel /public/home/onesci/bioscience/onemodel /public/share/sugonhpcapp01/onestore/onemodels; do if [ -d "$dir" ]; then echo ONEMODEL_DIR=$dir && ls "$dir/" 2>/dev/null | head -10; break; fi; done'
+python3 "{installer_scripts}/task_environment.py" run-remote --task-dir "{task_dir}" -- 'for dir in {workspace_root}/onemodel /public/home/onesci/bioscience/onemodel /public/share/sugonhpcapp01/onestore/onemodels; do if [ -d "$dir" ]; then echo ONEMODEL_DIR=$dir && ls "$dir/" 2>/dev/null | head -10; break; fi; done'
 
 # 本地
 for dir in {workspace_root}/onemodel /public/home/onesci/bioscience/onemodel /public/share/sugonhpcapp01/onestore/onemodels; do if [ -d "$dir" ]; then echo ONEMODEL_DIR=$dir && ls "$dir/" 2>/dev/null | head -10; break; fi; done
@@ -51,7 +53,7 @@ for dir in {workspace_root}/onemodel /public/home/onesci/bioscience/onemodel /pu
 
 ```bash
 # 远程
-ssh {ssh_options} -p {ssh_port} -i {ssh_identity} {ssh_user}@{ssh_server} 'for dir in {workspace_root}/onedata /public/home/onesci/bioscience/onedata /public/share/sugonhpcapp01/onestore/onedatasets; do if [ -d "$dir" ]; then echo ONEDATA_DIR=$dir && ls "$dir/" 2>/dev/null | head -10; break; fi; done'
+python3 "{installer_scripts}/task_environment.py" run-remote --task-dir "{task_dir}" -- 'for dir in {workspace_root}/onedata /public/home/onesci/bioscience/onedata /public/share/sugonhpcapp01/onestore/onedatasets; do if [ -d "$dir" ]; then echo ONEDATA_DIR=$dir && ls "$dir/" 2>/dev/null | head -10; break; fi; done'
 ```
 
 ### 5. 写回 `onescience.json`

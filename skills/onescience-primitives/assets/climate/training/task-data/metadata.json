@@ -1,0 +1,11 @@
+{
+  "name": "task-data",
+  "type": "training",
+  "domain": "climate",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "用于选择和审查全球或区域天气预报、降水临近预报、降尺度及气候仿真的训练数据，明确起报时刻、空间网格、变量单位和累积窗口，按年份、事件、区域或集合成员阻断泄漏。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:task-data", "再分析", "预报起报", "气压层", "降水窗口", "时间泄漏", "部署分布"]
+}

@@ -38,3 +38,5 @@ Expected outputs include latent representations, normalized expression, batch-co
 # provenance
 
 Distilled from `scientific-agent-skills/skills/scvi-tools` version `1.1`. Execution scripts were not copied.
+
+Training guidance: [scvi-tools](https://github.com/K-Dense-AI/scientific-agent-skills/blob/c21d13b3cc2894680229ba9959a53281acb9200e/skills/scvi-tools/SKILL.md) at the pinned upstream revision.

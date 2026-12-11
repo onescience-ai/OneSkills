@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import json
 import re
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -139,6 +140,7 @@ def parse_args() -> argparse.Namespace:
         default=Path(__file__).resolve().parents[3],
         help="oneskills-dev repository root (default: inferred from this script)",
     )
+    parser.add_argument("--source-layout", choices=("flat", "git-tree"), default="flat")
     parser.add_argument(
         "--output",
         type=Path,
@@ -459,7 +461,7 @@ def target_matches(source_name: str, targets: list[dict[str, Any]]) -> dict[str,
     return {"status": "uncovered", "records": []}
 
 
-def inventory_skill(skill_root: Path, targets: list[dict[str, Any]]) -> dict[str, Any]:
+def inventory_skill(skill_root: Path, targets: list[dict[str, Any]], source_root: Path) -> dict[str, Any]:
     name = skill_root.name
     skill_md = skill_root / "SKILL.md"
     skill_text = read_text(skill_md)
@@ -494,7 +496,7 @@ def inventory_skill(skill_root: Path, targets: list[dict[str, Any]]) -> dict[str
 
     return {
         "name": name,
-        "source_path": relative_path(skill_root, skill_root.parent.parent),
+        "source_path": relative_path(skill_root, source_root),
         "frontmatter": {
             "name": frontmatter.get("name"),
             "description": frontmatter.get("description"),
@@ -530,13 +532,29 @@ def inventory_skill(skill_root: Path, targets: list[dict[str, Any]]) -> dict[str
     }
 
 
-def build_manifest(source_root: Path, target_root: Path) -> dict[str, Any]:
-    skills_root = source_root / "skills"
-    if not skills_root.is_dir():
-        raise SystemExit(f"source skills directory not found: {skills_root}")
+def git_tree(source_root: Path, revision: str) -> list[str]:
+    return subprocess.check_output(
+        ["git", "-C", str(source_root), "ls-tree", "-rz", "--name-only", revision],
+        text=True,
+    ).split("\0")
+
+
+def tracked_skill_files(source_root: Path, revision: str = "HEAD") -> list[str]:
+    return sorted(path for path in git_tree(source_root, revision) if Path(path).name == "SKILL.md")
+
+
+def build_manifest(source_root: Path, target_root: Path, source_layout: str = "flat") -> dict[str, Any]:
+    if source_layout == "git-tree":
+        skill_roots = [(source_root / path).parent for path in tracked_skill_files(source_root)]
+        if not skill_roots or any(not (path / "SKILL.md").is_file() for path in skill_roots):
+            raise SystemExit("git-tree layout requires a checkout with all tracked skill files")
+    else:
+        skills_root = source_root / "skills"
+        if not skills_root.is_dir():
+            raise SystemExit(f"source skills directory not found: {skills_root}")
+        skill_roots = sorted(path for path in skills_root.iterdir() if path.is_dir())
     targets = target_records(target_root)
-    skill_roots = sorted(path for path in skills_root.iterdir() if path.is_dir())
-    records = [inventory_skill(path, targets) for path in skill_roots if (path / "SKILL.md").exists()]
+    records = [inventory_skill(path, targets, source_root) for path in skill_roots if (path / "SKILL.md").exists()]
     explicit = sum(record["target_match"]["status"] == "explicit_provenance" for record in records)
     heuristic = sum(record["target_match"]["status"] != "uncovered" for record in records) - explicit
     uncovered = sum(record["target_match"]["status"] == "uncovered" for record in records)
@@ -634,7 +652,7 @@ def markdown_summary(manifest: dict[str, Any]) -> str:
 
 def main() -> int:
     args = parse_args()
-    manifest = build_manifest(args.source_root.resolve(), args.target_root.resolve())
+    manifest = build_manifest(args.source_root.resolve(), args.target_root.resolve(), args.source_layout)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(manifest, ensure_ascii=True, indent=2) + "\n", encoding="utf-8")
     if args.markdown_output:

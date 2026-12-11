@@ -33,6 +33,7 @@
 
 ## 可调资源（edge:resource，仅真实存在）
 - models/fno
+- datapipes/hdf5_pde_data_loading：源文件为时空 HDF5 且需要识别单张量或多变量布局、轴映射或时空切片时使用。
 
 ## 验收/缺失策略（继承场景）
 - acceptance: （源场景未提供）

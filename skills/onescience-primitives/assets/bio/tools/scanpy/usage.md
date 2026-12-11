@@ -10,7 +10,7 @@ Pin versions in reproducible environments. Add Dask, RAPIDS, Harmony, BBKNN, scV
 
 1. Load or convert input data to AnnData.
 2. Inspect shape, metadata fields, raw count availability, and existing embeddings or layers.
-3. Calculate QC metrics and choose thresholds from the dataset distribution.
+3. Calculate QC metrics and choose thresholds from the dataset distribution; for model training, fix independent sample splits before fitting feature selection or other learned preprocessing.
 4. Filter low-quality cells and genes.
 5. Normalize, log-transform, select highly variable genes, and preserve raw counts.
 6. Run PCA, construct the neighbor graph, and compute UMAP or t-SNE.
@@ -29,6 +29,7 @@ adata.var["mt"] = adata.var_names.str.startswith("MT-")
 sc.pp.calculate_qc_metrics(adata, qc_vars=["mt"], inplace=True)
 sc.pp.filter_cells(adata, min_genes=200)
 sc.pp.filter_genes(adata, min_cells=3)
+adata.layers["counts"] = adata.X.copy()  # input.h5ad must contain measured counts
 sc.pp.normalize_total(adata, target_sum=1e4)
 sc.pp.log1p(adata)
 adata.raw = adata
@@ -45,5 +46,5 @@ adata.write("processed.h5ad")
 
 - Treat default QC thresholds as starting points, not universal biological rules.
 - Use pseudobulk or replicate-aware methods for condition-level differential expression.
-- Record versions, thresholds, metadata fields, and output paths for reproducibility.
+- Record versions, thresholds, metadata fields, count/expression layers and transform-fit provenance for reproducibility; Scanpy preprocessing does not train downstream models, and UMAP appearance does not validate training quality.
 - For R-native inputs, convert with validated R tooling before loading into Scanpy.

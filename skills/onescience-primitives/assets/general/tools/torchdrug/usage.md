@@ -3,8 +3,8 @@
 1. Match the task to `general.tools.torchdrug` by domain, package, workflow, or artifact type.
 2. Retrieve the summary content first and inspect `knowledge_assets` when detailed guidance is needed.
 3. Bind task-specific inputs, versions, and provenance before choosing an execution route.
-4. Hand off computation to a reviewed executor, notebook, or future execution asset.
-5. Return outputs with limitations, validation checks, and source assumptions.
+4. Reuse datasets → models → tasks → core.Engine with matching graph representations, task targets and native save/load interfaces.
+5. Record the actual TorchDrug, PyTorch and extension compatibility; do not assume older torch-scatter stacks work with a newer training environment.
 
 # source_usage_signals
 

@@ -1,0 +1,11 @@
+{
+  "name": "optimization",
+  "type": "training",
+  "domain": "cfd",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "用于已建立基线的流体代理与耦合求解器，区分重映射、工况覆盖、长时误差和局部结构瓶颈，用匹配预算的最小干预与科学护栏决定晋级或回退。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:optimization", "误差归因", "GFNO", "长时滚动", "高频结构", "守恒", "调优"]
+}

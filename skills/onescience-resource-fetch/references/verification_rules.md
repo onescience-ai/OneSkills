@@ -64,6 +64,6 @@
 | --- | --- | --- |
 | `~/.onescience/resource_registry.json` | 本技能 | 原始 dataset/model 的本地位置与指纹 |
 | `~/.onescience/data_management.json` | `onescience-data-standardizer` | AI-Ready 标准化后的数据集登记 |
-| `.onescience/task_state.json`、`.onescience/gaps.jsonl` | orchestrator | 任务状态与缺口，本技能不写 |
+| `.onescience/task_state.json` | orchestrator | 任务状态 |
 
 本技能只写第一个，不读写其余两个；需要把原始资源接到标准化链路时，把 `local_path` 作为 `source_dir` 交给调用方去调度（见 `provision_contract.md` 第 4 节）。

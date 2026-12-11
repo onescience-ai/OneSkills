@@ -1,14 +1,14 @@
 # 工作流 - 发现与路由
 
-每次安装任务都先读取本工作流。读取本文件前，`SKILL.md` 中的运行站点门禁必须已经通过；若 `run_site` 或远程 SSH 信息缺失，先执行 `runsite-handoff.md`。
+每次安装任务都先读取本工作流。执行位置未知或远程 SSH 配置需要补齐时，先执行 `runsite-handoff.md`。
 
 ## 步骤
 
-1. 重新读取根目录 `onescience.json`，不要使用 runsite 执行前的旧缓存。
+1. 远程操作重读 `<任务目录>/.onescience/onescience.json`。本地操作读取 Runsite 回执的 `config_path`。
 2. 解析 `runtime.execution_profile.run_site`：
    - `local`：后续渲染 `install_flow.md` 中的本地模板。
-   - `remote`：后续渲染 `install_flow.md` 中的 SSH 模板。
-3. 当 `run_site=remote` 时，必须从 `runtime.ssh` 获取 `host/hostname`、`port`、`user`、`identity_file`；缺失时返回 `blocking_reason=runsite_required`，重新路由到 `runsite-handoff.md`。
+   - `remote` 使用任务配置的 `runtime.ssh`。业务作业的 `access_mode` 用于提交和运行。
+3. 远端探测和安装使用 [SSH 执行入口](install_flow.md)。缺少可用连接时按 [Runsite 交接](runsite-handoff.md) 补齐。
 4. 先识别用户意图：
    - 安装 OneScience 环境：`install_intent=bootstrap`。
    - 安装 Python 或 pip 包：`install_intent=python_packages`。
@@ -42,4 +42,4 @@
 
 发现阶段不得执行安装命令。
 发现阶段若识别到 `onescience` 被当作普通包传入，必须先修正路由；不得把该错误留到 `pip install` 模板渲染时才处理。
-发现阶段若 `install_intent=hpc_software`，不需要解析 `runtime.conda`（HPC 软件安装不依赖 conda 环境）；但必须确保 `run_site` 和 remote SSH 信息已就绪。
+发现阶段若 `install_intent=hpc_software`，跳过 `runtime.conda` 解析。远端操作需要任务级 SSH 配置。

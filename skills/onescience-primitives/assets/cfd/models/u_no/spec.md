@@ -95,6 +95,11 @@ U_NO 的架构定位是 `U-shaped Neural Operator`。它在 CFD_Benchmark 中作
 
 # code_references
 
+独立 UNO 与 CFD_Benchmark 的 U_NO 入口并存。实例化前按所选模块核对构造参数和输入组织。
+
+- `UNO(self, in_dim: int, out_dim: int, spatial_shape: Sequence[int], hidden_dim: int=64, modes: int=12, space_dim: int \| None=None, include_pos: bool=True, normtype: str='in', bilinear: bool=True, activation: str='gelu', pad_to_multiple: int=16) -> None`，`UNO.forward(self, pos: torch.Tensor, fx: torch.Tensor \| None=None) -> torch.Tensor`（`src/onescience/models/uno/uno.py:39`）
+
+
 - `{onescience_path}/onescience/src/onescience/models/cfd_benchmark/U_NO.py`
 - `{onescience_path}/onescience/src/onescience/modules/fourier/onefourier.py`
 - `{onescience_path}/onescience/examples/cfd/CFD_Benchmark/exp/exp_steady.py`

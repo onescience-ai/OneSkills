@@ -2,9 +2,9 @@
 
 1. Match the task to `bio.tools.pytdc` by domain, package, workflow, or artifact type.
 2. Retrieve the summary content first and inspect `knowledge_assets` when detailed guidance is needed.
-3. Bind task-specific inputs, versions, and provenance before choosing an execution route.
+3. Bind the TDC task, benchmark version, sample IDs, label units, native split and evaluator; choose training parameters using validation data.
 4. Hand off computation to a reviewed executor, notebook, or future execution asset.
-5. Return outputs with limitations, validation checks, and source assumptions.
+5. Return the actual split identifiers and evaluator outputs with the dataset version and unresolved validation risks.
 
 # source_usage_signals
 

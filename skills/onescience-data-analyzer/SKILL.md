@@ -1,39 +1,45 @@
 ---
 name: onescience-data-analyzer
-description: OneScience 数据分析执行技能（type=executor）。负责数据分析、可视化与报告输出，不涉及任务规划。接收规划好的任务，调用工作流执行统计分析、可视化生成和报告输出，根据领域自动匹配可视化规范（气象、生信、流体、材料等）。
+description: OneScience 数据分析执行技能。分析原始数据分布、缺失、异常和组间差异，生成数据可视化与分析说明。
 type: executor
 capabilities:
   owns:
-    - 数据分析
-    - 统计分析
-    - 可视化生成
-    - 报告输出
+    - 原始数据分布、缺失、异常和组间差异分析
+    - 原始数据统计分析
+    - 数据与结构可视化生成
     - 领域可视化规范匹配
   not_owns:
     - 任务规划
     - 代码生成
     - 训练
     - 推理
+    - 综合报告、科研证据编译与已审终稿
+    - 科研主张的独立语义审查
+    - 追投决策与后续技能调度
+    - 实验评测结果的跨运行统计与误差模式分析
+    - 研究假设及竞争机制生成
   inputs:
     - planned_task
     - data_path
     - analysis_config
+    - validation_spec
+    - step_handoff
   outputs:
     - analysis_report
     - visualization
     - charts
+    - execution_result
   downstream: []
   prereq:
-    - 数据已就绪
-    - 分析任务已规划
+    - 当前获准分析的数据就绪
   intent_aspects:
     - data_analysis
     - visualization
   operation_types:
-    - evaluate
+    - analyze_data
     - create
   artifact_types:
-    - report
+    - analysis_report
     - visualization
   domains:
     - earth
@@ -47,7 +53,6 @@ capabilities:
     - visualization
     - 图表
     - 统计分析
-    - 报告
 ---
 
 ## 输入获取方式
@@ -55,26 +60,33 @@ capabilities:
 本技能支持两种输入方式：
 
 1. **上下文 handoff**（默认）：从调用方传入的 `step_handoff` 获取任务信息。
-2. **文件 handoff**（autonomous_mode）：从 `.onescience/handoff/step_{step_id}.yaml`
-   读取任务信息。执行后，将结果写入 `.onescience/handoff/step_{step_id}_result.yaml`。
+2. **文件 handoff**（autonomous_mode）：读取调用方绑定的请求文件，执行后原子写回对应回执。
 
-启动时优先检查 `.onescience/handoff/` 目录是否存在对应的交接文件；若存在则使用文件模式，否则使用上下文模式。
+有本次绑定的请求文件时使用文件模式，否则使用上下文模式。
 
 文件交接格式参见 `skills/onescience-orchestrator/references/file_handoff_contract.md`。
 
 # onescience-data-analyzer
 
-数据分析执行技能，负责数据分析、可视化与报告输出。
+数据分析执行技能，负责数据分析、可视化与分析说明。
 
 ## 职责
 
 本技能为执行器（executor），专注于执行数据分析任务，不涉及任务规划。规划由其他技能完成后传递给本技能执行。
 
+分析原始数据分布、缺失、异常和组间差异，不要求模型或实验记录。输出描述性统计、组间效应与不确定性、图表和方法说明。实验评测结果的跨运行统计、短试验比较与误差模式分析由 `onescience-experiment-analyzer` 承担。研究假设、竞争解释及下一轮优化目标归 Experiment Optimization；数据处理和结构方案不在本技能设计。
+
+只执行编排器下发的当前动作。可以在 `execution_result.observation.next_recommendation` 提出所需后续分析、复评或专业判断及建议承接技能，但不自行召回专家、评测或训练技能。分析结果和依赖统一交回编排器。分析说明解释本次统计方法、结果和限制；跨材料组织的综合报告、证据编译与已审终稿由 Report Generator 承接，不在本技能重复生成。
+
 ## 核心能力
+
+原始数据按[统计分析工作流](references/statistical_analysis.md)核对数据来源、单位、分组和有效独立单位，保留缺失/异常与排除分母。按当前分析问题和既定协议执行统计检验，明确效应、不确定性和适用范围；不以数据相关性生成科研机制结论或训练干预。
 
 1. **数据分析**：统计分析、趋势分析、相关性分析
 2. **数据可视化**：图表生成、多维展示、交互式可视化
-3. **报告生成**：结构化报告、图文结合、结果导出
+3. **分析交付**：结构化统计结果、方法说明、表格及图形；`analysis_report` 是本次分析记录，不承接综合报告或最终报表编制。
+
+`capabilities.outputs` 是可用产物全集。默认交当前分析主结果（可包含简短方法/限制），图表按当前要求生成；已有分析产物足够时引用，不再另编内容相同的分析说明。
 
 ## 工作流调用
 
@@ -82,7 +94,6 @@ capabilities:
 
 - **统计分析**：`{{workflow:references/statistical_analysis.md}}`
 - **可视化生成**：`{{workflow:references/visualization.md}}`
-- **报告输出**：`{{workflow:references/report_generation.md}}`
 
 ## 领域知识
 
@@ -159,7 +170,7 @@ capabilities:
 
 接收来自规划技能的任务描述，按照以下流程执行：
 
-1. 识别任务类型（分析/可视化/报告）
+1. 识别任务类型（分析/可视化）
 2. 加载对应工作流
 3. 匹配领域知识和已绑定的 visualization primitive（如果需要）
 4. 为结构可视化建立 renderer-neutral scene specification
@@ -171,7 +182,7 @@ capabilities:
 
 ```json
 {
-  "task_type": "visualization|analysis|report",
+  "task_type": "visualization|analysis",
   "data_path": "数据文件路径",
   "samples_manifest_path": "path/to/af3_samples_manifest.json|null",
   "single_file_compatibility": true,
@@ -202,7 +213,7 @@ capabilities:
     "figures": ["path/to/fig1.png", "path/to/fig2.svg"],
     "interactive": ["path/to/structure.html"],
     "pymol": ["path/to/structure.pml", "path/to/structure.pse"],
-    "report": "path/to/report.html",
+    "analysis_report": "path/to/analysis_summary.md",
     "data": "path/to/processed_data.csv"
   },
   "visualization_result": {

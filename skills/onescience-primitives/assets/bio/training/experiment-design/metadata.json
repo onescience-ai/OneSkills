@@ -1,0 +1,11 @@
+{
+  "name": "experiment-design",
+  "type": "training",
+  "domain": "bio",
+  "version": "1.1.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "为细胞注释、组学整合和空间图模型设计供体隔离基线、预训练与融合消融、等预算比较和外部队列确认。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:experiment-design", "单细胞", "BMMC", "供体", "逻辑回归", "微调对照"]
+}

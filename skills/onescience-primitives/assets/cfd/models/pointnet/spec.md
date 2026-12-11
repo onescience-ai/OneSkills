@@ -87,5 +87,10 @@ PointNet 的架构定位是 `点云 MLP 基线`。它在 CFD_Benchmark 中作为
 
 # code_references
 
+独立 PointNetCFD 提供变换模块及点云流场回归入口。其输入布局由本类决定。
+
+- `PointNetCFD(self, input_dim: int=2, output_dim: int=3) -> None`，`PointNetCFD.forward(self, points: Tensor, return_transforms: bool=False) -> Union[Tensor, Tuple[Tensor, Tensor, Tensor]]`（`src/onescience/models/pointnet_cfd/pointnet_cfd.py:77`）
+
+
 - `{onescience_path}/onescience/src/onescience/models/cfd_benchmark/PointNet.py`
 - `{onescience_path}/onescience/examples/cfd/CFD_Benchmark/exp/exp_airfoil.py`

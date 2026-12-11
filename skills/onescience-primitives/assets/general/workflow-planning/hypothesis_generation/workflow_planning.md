@@ -10,6 +10,8 @@ Use this primitive when the task explicitly involves `hypothesis-generation`, it
 
 # planning_steps
 
+开放科研意图先提彼此竞争的解释。为每个假设记录中间可观测量、替代解释和反证；若替换实现后预测仍相同，合并路线。来源：Orchestra Research `773a52944ba4747a18bd4ae9ade53fff041adcbc`（MIT）`21-research-ideation/brainstorming-research-ideas/SKILL.md`。
+
 1. Identify the scientific object, data type, package version, and intended result.
 2. Retrieve the most relevant migrated reference files.
 3. Extract required inputs, assumptions, parameters, and validation checks.

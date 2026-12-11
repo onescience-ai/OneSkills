@@ -1,6 +1,6 @@
 # 工作流 - 安装 HPC 软件
 
-每次 `install_intent=hpc_software` 的安装任务都先读取本工作流。读取本文件前，`SKILL.md` 中的运行站点门禁必须已经通过；若 `run_site` 或远程 SSH 信息缺失，先执行 `runsite-handoff.md`。
+每次 `install_intent=hpc_software` 的安装任务都先读取本工作流。读取本文件前，`SKILL.md` 中的运行站点门禁必须已经通过；远程安装命令统一使用 `install_flow.md` 中的 SSH 入口。
 
 ## 前置条件
 
@@ -39,15 +39,15 @@
 
 1. **wget 可用性检查**：
    ```bash
-   ssh {ssh_options} -p {ssh_port} -i {ssh_identity} {ssh_user}@{ssh_server} "command -v wget >/dev/null 2>&1 && echo wget:available || echo wget:not_found"
+   python3 "{installer_scripts}/task_environment.py" run-remote --task-dir "{task_dir}" -- "command -v wget >/dev/null 2>&1 && echo wget:available || echo wget:not_found"
    ```
 2. **磁盘空间检查**（目标分区可用空间 > 10GB）：
    ```bash
-   ssh {ssh_options} -p {ssh_port} -i {ssh_identity} {ssh_user}@{ssh_server} "df -h \$(dirname {install_dir}) 2>/dev/null || df -h ~"
+   python3 "{installer_scripts}/task_environment.py" run-remote --task-dir "{task_dir}" -- "df -h \$(dirname {install_dir}) 2>/dev/null || df -h ~"
    ```
 3. **必要 module 检查**（若 profile 定义了 `required_modules`）：
    ```bash
-   ssh {ssh_options} -p {ssh_port} -i {ssh_identity} {ssh_user}@{ssh_server} 'bash -lc "command -v module >/dev/null 2>&1 && module avail 2>&1 | grep -E \"{required_modules_pattern}\" || echo module:not_found"'
+   python3 "{installer_scripts}/task_environment.py" run-remote --task-dir "{task_dir}" -- 'bash -lc "command -v module >/dev/null 2>&1 && module avail 2>&1 | grep -E \"{required_modules_pattern}\" || echo module:not_found"'
    ```
 
 若 wget 不可用，阻塞安装并提示用户。若磁盘不足，警告用户。若 module 不可用，警告但不阻塞（可在验证阶段再检测）。
@@ -59,7 +59,7 @@
 - 占位符填充：
   - `{install_dir}`：用户确认的安装目录
   - `{download_url}`：`profile.download.url`
-  - `{ssh_options}`、`{ssh_port}`、`{ssh_identity}`、`{ssh_user}`、`{ssh_server}`：从 `onescience.json` 获取
+  - `{installer_scripts}` 和 `{task_dir}` 按 `install_flow.md` 取值
 
 下载完成后：
 - 确认 `{install_dir}` 下存在 `.tar.gz` 文件
@@ -118,9 +118,11 @@ export LD_LIBRARY_PATH={install_dir}/lib64:$LD_LIBRARY_PATH
 
 ## 路由判定
 
+任务已采用 Apptainer 或明确要求容器时，记录镜像标识和绑定路径，在目标节点按版本与后端核对 `--nv` 或 `--rocm` 及设备和库可见性。技术栈为 DTK 时用站点已验证的配置。Spack 用于已采用的环境或明确的 HPC 编译依赖，核对编译器、MPI 和 lock 与实际入口的一致性。 [Apptainer GPU](https://apptainer.org/docs/user/latest/gpu.html) · [Spack Environments](https://spack.readthedocs.io/en/latest/environments.html)
+
 | 状态 | 操作 |
 |------|------|
-| 缺少 `run_site` 或 SSH 信息 | 读取 `runsite-handoff.md` |
+| 执行位置未知或远端 SSH 配置缺失 | 读取 `runsite-handoff.md` |
 | 软件已安装（目录存在且二进制可执行） | 询问跳过/覆盖/更换路径 |
 | wget 不可用 | 阻塞安装，提示用户 |
 | 磁盘空间不足（< 1GB） | 阻塞安装，警告用户 |

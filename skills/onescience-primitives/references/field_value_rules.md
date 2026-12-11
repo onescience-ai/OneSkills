@@ -20,6 +20,7 @@
   - 输出格式 / `docx` / `pdf` / `pptx` / `markdown` / `mermaid` / `report` / `slide` → `output-format`
   - 可视化 / `visualization` / `visualize` / `visual` / `render` / `rendering` / `3D` / `三维` / `结构展示` / `interactive` / `交互式` / `pLDDT` / `PAE` / `PyMOL` / `3Dmol` / `cartoon` / `ribbon` / `surface` / `stick` / `.pdb` / `.cif` / `.mmcif` → `visualization`
   - 工作流规划 / `planning` / `route` / `decision` → `workflow-planning`
+  - 通用或领域训练主题 → `training`；指定模型的训练或调优正文 → `models`（按 SKILL.md 的训练分流，不把普通模型查询改路由）
   - 若请求未明确 category，则检索当前 domain scope 下全部实际存在的 category 目录
   - 当 `filters.keyword` 中包含明确的可视化信号但 `user_request` 未直接体现时，仍须将 `visualization` category 纳入检索范围
 - **`detected_domain`**：按标准化 domain 枚举输出 `climate | cfd | matchem | bio | general | unknown`。
@@ -37,6 +38,7 @@
   - `hpc_software` 下的 `hpc_software` → `hpc_software_primitive`
   - `databases` 下的 `database` → `database_primitive`
   - `workflow-planning` 下的 `workflow-planning` → `workflow_planning_primitive`（legacy 实例卡）
+  - `training` 下的 `training` → `training_primitive`；模型训练正文仍是 `model_primitive`
   - `scenario` 下的 `scenario` → `scenario_primitive`
   - `workflow` 下的 `workflow` → `workflow_task_graph_primitive`
   - `contracts` 下的 `contract` → `contract_primitive`

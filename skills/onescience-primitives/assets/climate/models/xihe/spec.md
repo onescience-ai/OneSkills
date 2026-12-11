@@ -117,6 +117,12 @@ patch embedding
 
 # code_references
 
+两阶段版本把 Xihe 划为独立阶段并使用相应分布式组件。阶段间保留张量和特征组布局。
+
+- `Xihe_stage0(self, img_size=(2041, 4320), patch_size=(6, 12), window_size=(6, 12), embed_dim=192, num_heads=(6, 12, 12, 6), in_chans=96, depth=2, mask_full=None, out_chans=96, num_groups=64, config=None, **kwargs)`，`Xihe_stage0.forward(self, x)`（`src/onescience/models/xihe_distributed/xihe_distributed.py:65`）
+- `Xihe_stage1(self, img_size=(2041, 4320), patch_size=(6, 12), window_size=(6, 12), embed_dim=192, num_heads=(6, 12, 12, 6), in_chans=96, depth=2, mask_full=None, out_chans=96, num_groups=64, config=None, **kwargs)`，`Xihe_stage1.forward(self, x)`（`src/onescience/models/xihe_distributed/xihe_distributed.py:180`）
+
+
 - `{onescience_path}/onescience/src/onescience/models/xihe/xihe.py`
 - `{onescience_path}/onescience/src/onescience/modules/embedding/xiheembedding.py`
 - `{onescience_path}/onescience/src/onescience/modules/fuser/xihefuse.py`

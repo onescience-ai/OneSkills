@@ -60,6 +60,20 @@ class MetadataDiscoveryTest(unittest.TestCase):
             self.assertEqual(actual[data["name"]]["capabilities"], data["capabilities"])
         self.assertIn("onescience-coder", actual)
         self.assertIn("scnet-chat", actual)
+        self.assertIn("onescience-experiment-evaluation", actual)
+        self.assertIn("onescience-report-generator", actual)
+        report_ops = {"generate_report", "export_report_tables", "compile_research_evidence", "finalize_research_report"}
+        self.assertTrue(report_ops <= set(actual["onescience-report-generator"]["capabilities"]["operation_types"]))
+        for operation in report_ops:
+            owners = {name for name, item in actual.items() if item["type"] == "executor"
+                      and operation in item["capabilities"]["operation_types"]}
+            self.assertEqual(owners, {"onescience-report-generator"})
+        for retired in ("onescience-model-evaluation", "onescience-evaluation-design",
+                        "onescience-model-interpretability", "onescience-experiment-ledger"):
+            self.assertNotIn(retired, actual)
+        self.assertIn("evaluation_design", actual["onescience-experiment-optimization"]["capabilities"]["intent_aspects"])
+        self.assertTrue({"reserve_experiment_trial", "settle_experiment_trial", "snapshot_experiment_ledger"}
+                        <= set(actual["onescience-runtime"]["capabilities"]["operation_types"]))
 
     def test_multiline_yaml_and_no_body_or_asset_reads(self):
         path, data = self.write_skill()

@@ -1,0 +1,19 @@
+{
+  "name": "training-experience",
+  "type": "training",
+  "domain": "general",
+  "version": "1.2.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-03",
+  "description": "用于诊断非有限损失、梯度异常、显存不足和续训失配；通过最小复现、单因素回退和下一次有效更新检查确认恢复。",
+  "tags": [
+    "model-training",
+    "train:scope:common",
+    "train:topic:training-experience",
+    "非有限损失",
+    "梯度异常",
+    "显存不足",
+    "故障恢复"
+  ]
+}

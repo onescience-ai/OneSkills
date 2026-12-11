@@ -61,8 +61,7 @@ case 定制实现过程。
 
 ## 输入与启动
 
-接受当前用户的自然语言需求、上下文 `step_handoff`，或已有的本步骤
-`.onescience/handoff/step_{step_id}.yaml`。没有交接文件时直接使用当前任务上下文，不要求用户
+接受当前用户的自然语言需求、上下文 `step_handoff`，或调用方已绑定的本步骤交接文件。没有交接文件时直接使用当前任务上下文，不要求用户
 先填 JSON、创建 handoff 或重新提交同一任务。只有使用文件模式时才读取
 [文件交接格式](../onescience-orchestrator/references/file_handoff_contract.md)。
 
@@ -106,13 +105,11 @@ validation/test 分路径。每个路径先按用户给出的字面值登记为 
 先识别唯一论文身份和版本。标题或别名不足以唯一识别时，根据作者、venue、DOI/arXiv、论文
 URL 等消歧；仍无法确认则返回 `failed`，不得用模型记忆或同名项目替代。
 
-论文材料和唯一规格统一放在 `.paper2code_work/<canonical-id>/`：优先使用去版本号的 arXiv ID，
-其次 DOI slug，最后使用经确认的标题 slug。`output_dir`、实现产物目录或当前工作目录都不能替代
-这个目录。识别论文后立即确定并规范化以下两个路径，后续不得改用同名的其它路径：
+按[任务约束与产物目录](../onescience-orchestrator/references/task_output_layout.md)确定来源材料与规格的位置。沿用本任务指定的目录与文件名，已有任务按原绑定续接。缺省时使用以下路径，`canonical-id` 优先取去版本号的 arXiv ID，其次取 DOI slug，最后取经确认的标题 slug。
 
 ```text
-paper_workdir = .paper2code_work/<canonical-id>/
-reproduction_spec_path = .paper2code_work/<canonical-id>/reproduction_spec.md
+paper_workdir = <任务目录>/.onescience/paper2code_work/<canonical-id>/
+reproduction_spec_path = <paper_workdir>/reproduction_spec.md
 ```
 
 获取前先查找该目录和 `.onescience` 中已有映射，并校验标题、作者与版本。已有完整、有效且保留
@@ -170,8 +167,8 @@ HTML 或源码全文必须完整保存到本地后再分段读取，不能把被
 - `USER_REQUIREMENT`：用户明确选择，最终决策最高优先。
 - `PAPER_FACT`：论文明确陈述；正文只引用集中来源索引中的 `source_id`，详细页码、章节、图表或
   公式定位只写在来源索引中，不夹入模型、数据、训练等描述内容。
-- `OFFICIAL_REPO_DETAIL`：合法仓库补证，附 URL、版本、文件/符号。
-- `INFERRED`：可由证据机械推出，写出推导。
+- `OFFICIAL_REPO_DETAIL`：合法仓库补证，附 URL、版本、文件/符号。配置默认值不等于论文实跑值；只有目标实验入口或配置覆盖链明确采用时，才说明它是该版本实现的生效值。
+- `INFERRED`：可由证据机械推出，保留原值的 `source_id` 和推导关系；不得把计算结果写成论文原报值。
 - `UNRESOLVED`：可靠来源未说明或无法裁决，且会影响科学语义或结果复现。
 - `IMPLEMENTATION_FREEDOM`：来源未约束、不会改变科学语义的纯工程选择，留给 coder。
 - `PROPOSED_CHOICE`：可靠来源仍缺失但代码交付需要候选时使用；写明候选依据、可替换边界、
@@ -216,13 +213,14 @@ Implementation Contract 或 coder 视图。来源没有约束的内容分类为 
 来源索引中。正文不得使用“Table/Chapter/Section/page 显示”一类论文导航语句污染科学描述。
 论文示意图只支持图中明确表达的结构，不支持推断隐藏层数、kernel 参数、张量轴或实现库。
 论文主结果、消融结果和用户验收目标必须分别标注，不能互换。
+核对承重来源是否对应同一论文版本、模型变体、数据划分、阶段及指标口径。同页出现的同名组件、同一数值或相邻实验列都不能替代目标证据；定位或归属不明时，回查原图表、公式或附录，仍无依据则在同一规格中标明未决和影响范围。
 
 ## 状态与 coder 交接
 
 交接前执行落盘门禁：
 
-1. `paper_workdir` 的规范化路径必须严格等于 `.paper2code_work/<canonical-id>/`。
-2. `reproduction_spec_path` 必须严格等于 `<paper_workdir>/reproduction_spec.md`；不得指向实现产物根目录。
+1. 核对 `paper_workdir` 与本任务绑定的来源工作目录一致。
+2. 核对 `reproduction_spec_path` 与本任务绑定的唯一规格交付位置一致。
 3. 文件必须存在、非空，并覆盖统一规格结构；不适用项必须有理由，未知项必须有来源范围和处理策略。
 4. 从磁盘读回的完整内容必须与本次生成的规格逐字一致。
 5. 落盘一致性失败时先修正同一份规格再交接；来源不完整不能用落盘门禁伪装成内容完整。
@@ -242,8 +240,8 @@ Implementation Contract 或 coder 视图。来源没有约束的内容分类为 
 ```json
 {
   "status": "success | partial | failed",
-  "paper_workdir": ".paper2code_work/<canonical-id>/",
-  "reproduction_spec_path": ".paper2code_work/<canonical-id>/reproduction_spec.md",
+  "paper_workdir": "<paper_workdir>",
+  "reproduction_spec_path": "<reproduction_spec_path>",
   "reproduction_spec_sha256": "磁盘规格文件的 SHA-256",
   "source_status": "verified_fulltext | partial_official_sources | identity_only",
   "paper_fidelity": "exact | evidence_aligned | candidate",

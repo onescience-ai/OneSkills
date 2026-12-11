@@ -1,0 +1,426 @@
+[
+  {
+    "sources": [
+      "0-autoresearch-skill/SKILL.md"
+    ],
+    "type": "expert+primitive+executor",
+    "owners": [
+      "onescience-orchestrator",
+      "onescience-experiment-optimization",
+      "onescience-runtime",
+      "onescience-research-review",
+      "onescience-experiment-analyzer",
+      "onescience-report-generator"
+    ],
+    "status": "partial",
+    "artifacts": [
+      "skills/onescience-experiment-optimization/references/research-direction-and-followup.md",
+      "skills/onescience-orchestrator/references/research_campaign.md",
+      "skills/onescience-runtime/scripts/experiment_ledger.py",
+      "skills/onescience-research-review/scripts/verify_review.py",
+      "skills/onescience-report-generator/scripts/finalize_report.py",
+      "skills/onescience-primitives/assets/general/workflow-planning/iterative_research_campaign/knowledge.md"
+    ],
+    "acceptance": "区分竞争机制、预算预留与恢复去重；以真实首轮观测和独立确认验证追投"
+  },
+  {
+    "sources": [
+      "21-research-ideation/brainstorming-research-ideas/SKILL.md"
+    ],
+    "type": "expert+primitive",
+    "owners": [
+      "onescience-experiment-optimization",
+      "onescience-primitives"
+    ],
+    "status": "implemented",
+    "artifacts": [
+      "skills/onescience-experiment-optimization/references/research-direction-and-followup.md",
+      "skills/onescience-primitives/assets/general/workflow-planning/hypothesis_generation/workflow_planning.md"
+    ]
+  },
+  {
+    "sources": [
+      "21-research-ideation/creative-thinking-for-research/SKILL.md"
+    ],
+    "type": "expert+primitive",
+    "owners": [
+      "onescience-experiment-optimization",
+      "onescience-primitives"
+    ],
+    "status": "implemented",
+    "artifacts": [
+      "skills/onescience-experiment-optimization/references/research-direction-and-followup.md",
+      "skills/onescience-primitives/assets/general/workflow-planning/scientific_brainstorming/workflow_planning.md"
+    ]
+  },
+  {
+    "sources": [
+      "22-agent-native-research-artifact/compiler/SKILL.md"
+    ],
+    "type": "executor+primitive",
+    "owners": [
+      "onescience-report-generator",
+      "onescience-primitives"
+    ],
+    "status": "implemented",
+    "artifacts": [
+      "skills/onescience-report-generator/scripts/compile_evidence.py",
+      "skills/onescience-primitives/assets/general/contracts/research_claim_evidence/knowledge.md"
+    ],
+    "acceptance": "验证主张、基线、原始结果的可追溯性；缺证据标注待审和证据不足"
+  },
+  {
+    "sources": [
+      "22-agent-native-research-artifact/rigor-reviewer/SKILL.md"
+    ],
+    "type": "executor+primitive",
+    "owners": [
+      "onescience-research-review",
+      "onescience-primitives"
+    ],
+    "status": "partial",
+    "artifacts": [
+      "skills/onescience-research-review/SKILL.md",
+      "skills/onescience-primitives/assets/general/workflow-planning/reproducibility-auditability-standards/knowledge.md"
+    ],
+    "acceptance": "独立审查与包指纹绑定；识别不相关证据、验证集泛化与失败冒充负结果"
+  },
+  {
+    "sources": [
+      "22-agent-native-research-artifact/research-manager/SKILL.md"
+    ],
+    "type": "existing_executor",
+    "owners": [
+      "onescience-knowledge-capture",
+      "onescience-report-generator"
+    ],
+    "status": "implemented",
+    "artifacts": [
+      "skills/onescience-knowledge-capture/SKILL.md",
+      "skills/onescience-report-generator/references/evidence-input.md"
+    ]
+  },
+  {
+    "sources": [
+      "20-ml-paper-writing/academic-plotting/SKILL.md"
+    ],
+    "type": "primitive",
+    "owners": [
+      "onescience-primitives",
+      "onescience-data-analyzer"
+    ],
+    "status": "implemented",
+    "artifacts": [
+      "skills/onescience-primitives/assets/general/visualization/scientific_visualization/workflow_planning.md"
+    ]
+  },
+  {
+    "sources": [
+      "20-ml-paper-writing/ml-paper-writing/SKILL.md"
+    ],
+    "type": "primitive",
+    "owners": [
+      "onescience-primitives",
+      "onescience-report-generator"
+    ],
+    "status": "implemented",
+    "artifacts": [
+      "skills/onescience-primitives/assets/general/workflow-planning/scientific_writing/workflow_planning.md"
+    ]
+  },
+  {
+    "sources": [
+      "20-ml-paper-writing/presenting-conference-talks/SKILL.md",
+      "20-ml-paper-writing/systems-paper-writing/SKILL.md",
+      "13-mlops/mlflow/SKILL.md",
+      "13-mlops/swanlab/SKILL.md",
+      "13-mlops/weights-and-biases/SKILL.md",
+      "14-agents/a-evolve/SKILL.md",
+      "17-observability/phoenix/SKILL.md"
+    ],
+    "type": "primitive",
+    "owners": [
+      "onescience-primitives"
+    ],
+    "status": "implemented",
+    "artifacts": [
+      "skills/onescience-primitives/assets/general/workflow-planning/research-run-observability/knowledge.md"
+    ]
+  },
+  {
+    "sources": [
+      "10-optimization/ml-training-recipes/SKILL.md"
+    ],
+    "type": "resource+existing_skills",
+    "owners": [
+      "onescience-primitives",
+      "onescience-trainer",
+      "onescience-experiment-optimization"
+    ],
+    "status": "partial",
+    "artifacts": [
+      "skills/onescience-primitives/assets/general/training/training-strategy/knowledge.md",
+      "skills/onescience-primitives/assets/general/training/experiment-design/knowledge.md",
+      "skills/onescience-trainer/references/phase_6_validation.md"
+    ],
+    "acceptance": "七类策略可召回；四领域各有真实独立训练对照，且至少一个传统 ML 对照"
+  },
+  {
+    "sources": [
+      "03-fine-tuning/peft/SKILL.md",
+      "19-emerging-techniques/knowledge-distillation/SKILL.md"
+    ],
+    "type": "resource+existing_skills",
+    "owners": [
+      "onescience-primitives",
+      "onescience-model-design",
+      "onescience-trainer"
+    ],
+    "status": "partial",
+    "artifacts": [
+      "skills/onescience-primitives/assets/general/training/training-strategy/knowledge.md",
+      "skills/onescience-model-design/SKILL.md"
+    ]
+  },
+  {
+    "sources": [
+      "05-data-processing/*/SKILL.md"
+    ],
+    "type": "resource+existing_skills",
+    "owners": [
+      "onescience-data-profile",
+      "onescience-data-standardizer",
+      "onescience-primitives"
+    ],
+    "status": "partial",
+    "artifacts": [
+      "skills/onescience-primitives/assets/general/training/task-data/knowledge.md",
+      "skills/onescience-data-profile/SKILL.md"
+    ]
+  },
+  {
+    "sources": [
+      "08-distributed-training/accelerate/SKILL.md",
+      "08-distributed-training/deepspeed/SKILL.md",
+      "08-distributed-training/pytorch-fsdp2/SKILL.md",
+      "10-optimization/flash-attention/SKILL.md"
+    ],
+    "type": "resource+existing_skills",
+    "owners": [
+      "onescience-primitives",
+      "onescience-compute-planner",
+      "onescience-trainer"
+    ],
+    "status": "partial",
+    "artifacts": [
+      "skills/onescience-primitives/assets/general/training/training-strategy/knowledge.md",
+      "skills/onescience-compute-planner/SKILL.md"
+    ]
+  },
+  {
+    "sources": [
+      "08-distributed-training/megatron-core/SKILL.md"
+    ],
+    "type": "resource+existing_skills",
+    "owners": [
+      "onescience-parallel",
+      "onescience-compute-planner",
+      "onescience-primitives"
+    ],
+    "status": "partial",
+    "artifacts": [
+      "skills/onescience-primitives/assets/general/training/training-strategy/knowledge.md"
+    ]
+  },
+  {
+    "sources": [
+      "08-distributed-training/pytorch-lightning/SKILL.md"
+    ],
+    "type": "primitive",
+    "owners": [
+      "onescience-primitives"
+    ],
+    "status": "implemented",
+    "artifacts": [
+      "skills/onescience-primitives/assets/general/tools/pytorch_lightning/spec.md"
+    ]
+  },
+  {
+    "sources": [
+      "13-mlops/tensorboard/SKILL.md"
+    ],
+    "type": "primitive",
+    "owners": [
+      "onescience-primitives"
+    ],
+    "status": "implemented",
+    "artifacts": [
+      "skills/onescience-primitives/assets/general/tools/native-tensorboard-monitoring/spec.md"
+    ]
+  },
+  {
+    "sources": [
+      "06-post-training/grpo-rl-training/SKILL.md",
+      "06-post-training/trl-fine-tuning/SKILL.md",
+      "19-emerging-techniques/moe-training/SKILL.md"
+    ],
+    "type": "resource+existing_skills",
+    "owners": [
+      "onescience-primitives",
+      "onescience-trainer"
+    ],
+    "status": "partial",
+    "artifacts": [
+      "skills/onescience-primitives/assets/general/workflow-planning/research-model-training-tool-selection/knowledge.md"
+    ]
+  },
+  {
+    "sources": [
+      "04-mechanistic-interpretability/*/SKILL.md"
+    ],
+    "type": "primitive",
+    "owners": [
+      "onescience-primitives"
+    ],
+    "status": "partial",
+    "artifacts": [
+      "skills/onescience-primitives/assets/general/tools/local-activation-patch/metadata.json",
+      "skills/onescience-primitives/assets/general/tools/local-activation-patch/knowledge.md",
+      "skills/onescience-primitives/assets/general/tools/local-activation-patch/spec.md",
+      "skills/onescience-primitives/assets/general/tools/local-activation-patch/scripts/local_activation_patch.py",
+      "skills/onescience-primitives/assets/general/tools/local-activation-patch/scripts/run_step.py"
+    ],
+    "acceptance": "显式工具的本地激活替换与自替换对照，支持白名单物化后运行；不注册独立解释技能，第三方 adapter 和远程观察仍待验"
+  },
+  {
+    "sources": [
+      "11-evaluation/*/SKILL.md"
+    ],
+    "type": "expert+executor",
+    "owners": [
+      "onescience-experiment-optimization",
+      "onescience-experiment-evaluation"
+    ],
+    "status": "partial",
+    "artifacts": [
+      "skills/onescience-experiment-optimization/references/evaluation-protocol.md",
+      "skills/onescience-experiment-evaluation/SKILL.md",
+      "skills/onescience-experiment-evaluation/scripts/score_predictions.py"
+    ],
+    "acceptance": "规划与执行分离；单次实验规格、实际结构/训练策略证据与评分分母可追溯，不将标量评分器当完整实验语义核验"
+  },
+  {
+    "sources": [
+      "10-optimization/awq/SKILL.md",
+      "10-optimization/gguf/SKILL.md",
+      "10-optimization/gptq/SKILL.md",
+      "10-optimization/hqq/SKILL.md",
+      "19-emerging-techniques/model-pruning/SKILL.md"
+    ],
+    "type": "primitive",
+    "owners": [
+      "onescience-primitives"
+    ],
+    "status": "implemented",
+    "artifacts": [
+      "skills/onescience-primitives/assets/general/workflow-planning/research-model-serving-and-transform-selection/knowledge.md"
+    ]
+  },
+  {
+    "sources": [
+      "19-emerging-techniques/model-merging/SKILL.md"
+    ],
+    "type": "primitive",
+    "owners": [
+      "onescience-primitives"
+    ],
+    "status": "partial",
+    "artifacts": [
+      "skills/onescience-primitives/assets/general/workflow-planning/research-model-serving-and-transform-selection/knowledge.md",
+      "skills/onescience-primitives/assets/general/workflow-planning/research-model-serving-and-transform-selection/scripts/local_torch_transform.py"
+    ],
+    "acceptance": "同底模兼容性、独立保存/加载、阈值回归；不把等比合并外推到任意架构"
+  },
+  {
+    "sources": [
+      "12-inference-serving/llama-cpp/SKILL.md",
+      "12-inference-serving/sglang/SKILL.md",
+      "12-inference-serving/vllm/SKILL.md",
+      "19-emerging-techniques/speculative-decoding/SKILL.md",
+      "10-optimization/bitsandbytes/SKILL.md"
+    ],
+    "type": "existing_executor+primitive",
+    "owners": [
+      "onescience-infer",
+      "onescience-primitives"
+    ],
+    "status": "partial",
+    "artifacts": [
+      "skills/onescience-primitives/assets/general/workflow-planning/research-model-serving-and-transform-selection/knowledge.md"
+    ]
+  },
+  {
+    "sources": [
+      "09-infrastructure/skypilot/SKILL.md",
+      "12-inference-serving/tensorrt-llm/SKILL.md"
+    ],
+    "type": "primitive",
+    "owners": [
+      "onescience-primitives"
+    ],
+    "status": "implemented",
+    "artifacts": [
+      "skills/onescience-primitives/assets/general/workflow-planning/research-model-serving-and-transform-selection/knowledge.md"
+    ]
+  },
+  {
+    "sources": [
+      "01-model-architecture/*/SKILL.md",
+      "02-tokenization/*/SKILL.md",
+      "03-fine-tuning/axolotl/SKILL.md",
+      "03-fine-tuning/llama-factory/SKILL.md",
+      "03-fine-tuning/unsloth/SKILL.md",
+      "06-post-training/miles/SKILL.md",
+      "06-post-training/openrlhf/SKILL.md",
+      "06-post-training/simpo/SKILL.md",
+      "06-post-training/slime/SKILL.md",
+      "06-post-training/torchforge/SKILL.md",
+      "06-post-training/verl/SKILL.md",
+      "08-distributed-training/ray-train/SKILL.md",
+      "19-emerging-techniques/long-context/SKILL.md"
+    ],
+    "type": "resource",
+    "owners": [
+      "onescience-primitives"
+    ],
+    "status": "implemented",
+    "artifacts": [
+      "skills/onescience-primitives/assets/general/workflow-planning/research-model-training-tool-selection/knowledge.md"
+    ]
+  },
+  {
+    "sources": [
+      "07-safety-alignment/*/SKILL.md",
+      "14-agents/langchain/SKILL.md",
+      "14-agents/llamaindex/SKILL.md",
+      "15-rag/chroma/SKILL.md",
+      "15-rag/faiss/SKILL.md",
+      "15-rag/qdrant/SKILL.md",
+      "15-rag/sentence-transformers/SKILL.md",
+      "16-prompt-engineering/*/SKILL.md",
+      "18-multimodal/blip-2/SKILL.md",
+      "18-multimodal/clip/SKILL.md",
+      "18-multimodal/llava/SKILL.md",
+      "18-multimodal/segment-anything/SKILL.md",
+      "18-multimodal/whisper/SKILL.md"
+    ],
+    "type": "primitive",
+    "owners": [
+      "onescience-primitives"
+    ],
+    "status": "implemented",
+    "artifacts": [
+      "skills/onescience-primitives/assets/general/workflow-planning/research-retrieval-and-multimodal-adapters/knowledge.md"
+    ]
+  }
+]

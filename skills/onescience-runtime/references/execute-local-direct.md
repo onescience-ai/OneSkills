@@ -1,5 +1,7 @@
 # Execute Local Direct
 
+有持久化业务身份时，把已渲染脚本交 [作业生命周期](job-lifecycle.md) 管理启动与观察。
+
 当 `execution_channel=local_direct` 时读取本文件。
 
 ## Inputs
@@ -7,10 +9,10 @@
 - `execution_channel=local_direct`
 - `submission_target`
 - `runtime.conda`
-- `runtime.modules.*`
+- `execution_target.modules`
 - `runtime.script.work_dir`
 - `runtime.script.code_path`
-- `runtime.env_vars.*`
+- `execution_target.env_vars`
 - `evidence.preflight`
 
 ## Entry Gate
@@ -21,18 +23,20 @@
 
 1. 先确定本地测试目录 `work_dir`：优先取 `runtime.script.work_dir`，缺失时回退到 `runtime.script.code_path` 所在目录。
 2. 在测试目录生成任务执行脚本，脚本名优先使用 `run_job.sh`；`local_direct` 固定匹配 `./assets/templates/local_direct.sh` 模板，再按 `runtime.conda.enabled` 分支渲染。
-3. 按 `runtime.modules` 的顺序逐个执行 `module load <module>`；例如：
+3. 按 `execution_target.modules` 的顺序逐个执行 `module load <module>`；例如：
    - `module load sghpc-mpi-gcc/26.3`
    - `module load sghpcdas/25.6`
 4. 如果 `runtime.conda.enabled=true`，先执行 `runtime.conda.activate_script`，再进入测试目录。
 5. 如果 `runtime.conda.enabled=false`，不要激活 conda，直接进入测试目录执行测试脚本。
-6. 进入 `work_dir` 后，执行生成的 `run_job.sh` 或脚本里指定的测试脚本/等价入口命令。
+6. 加速任务沿用 Installer 在 `evidence.gpu_info` 核验的设备绑定。进入 `work_dir` 后按作业身份选启动方式。托管作业把已生成的脚本交作业生命周期工具，旧版同步任务直接执行其既有入口。
 7. 记录 stdout/stderr、退出码、产物文件和日志目录。
-8. 默认把结果写到当前测试目录的 `logs/`，即 `<work_dir>/logs/`；其中 `job_name` 优先取 `runtime.script.job_name`，否则用测试目录最后一级目录名，但不再作为本地日志目录的额外子目录。
-9. 若发现是配置缺失、`work_dir` 不存在、脚本路径不对、`runtime.modules` 里引用了错误 module 名称等配置问题，暂停当前执行尝试并立即调用 `skills/onescience-runsite/SKILL.md`；无需向用户二次确认。runsite 成功后回到 `discover` 并继续原测试任务。
-10. 若执行中出现 `python: command not found`、`ModuleNotFoundError`、`ImportError`、缺包、OneScience/torch 不可导入或分布式运行时未就绪，暂停当前执行尝试并立即调用 `skills/onescience-installer/SKILL.md`；无需向用户二次确认。installer verify 成功后回到 `preflight` 并继续原测试任务。
+8. stdout/stderr 使用已绑定的本地日志目录。业务产物按入口的输出路径写入。
+9. 若发现是配置缺失、`work_dir` 不存在、脚本路径不对、`execution_target.modules` 里引用了错误 module 名称等配置问题，暂停当前执行尝试并向编排器返回 Runsite 依赖建议、原作业引用与恢复位置；已有授权不因交接再次确认。runsite 成功后回到 `discover` 并继续原测试任务。
+10. 若执行中出现 `python: command not found`、`ModuleNotFoundError`、`ImportError`、缺包、OneScience/torch 不可导入或分布式运行时未就绪，暂停当前执行尝试并向编排器返回 Installer 依赖建议、原作业引用与恢复位置；已有授权不因交接再次确认。installer verify 成功后回到 `preflight` 并继续原测试任务。
 
 ## Run Example
+
+以下启动命令用于旧版同步路径。托管作业按步骤 6 选用生命周期入口。
 
 ### 无 conda 环境
 
@@ -64,6 +68,8 @@ bash run_job.sh > >(tee logs/stdout.log) 2> >(tee logs/stderr.log >&2)
 ```
 
 ## Output
+
+通过正式执行回执引用本地运行身份、日志、退出状态与实际产物。适用预算时分别报告实测墙钟和设备分配，记录计量来源与已知缺口。
 
 至少产出：
 

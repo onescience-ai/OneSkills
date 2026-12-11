@@ -1,0 +1,11 @@
+{
+  "name": "training-strategy",
+  "type": "training",
+  "domain": "climate",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "用于组织气象模型单步基线、多步滚动微调、确定性或集合训练及源域到目标域适配，设计面积、变量、时效与极端事件权重，按闭环和科学指标选择训练阶段。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:training-strategy", "多步微调", "课程学习", "面积加权", "多变量损失", "CRPS", "极端天气"]
+}

@@ -8,6 +8,8 @@
 
 ## 编码职责
 
+消费 trainer 已定义的 `run_id`、指标名、真实 optimizer 更新步、阶段和聚合统计。继续使用原事件目录，在业务原有的归并和写入边界记录事件，并把实际 tag/字段映射和 checkpoint 选优结果交 trainer 写入 [实验跟踪记录](../../onescience-trainer/references/workflow_contract.md#实验跟踪记录)。
+
 1. 确定真实训练入口、已有 writer、输出目录、rank、AMP/累积及指标口径。
 2. 按任务卡的后端策略适配 OptionalTrainingMonitor。OneScience-only import/类型/配置留在 factory；两个后端共用的身份、目录和业务数值在外部准备。
 3. 保留训练计算、通信、参数更新、checkpoint 和早停语义。监控失败仅告警，不能吞掉训练异常；结束时沿现有生命周期关闭监控。

@@ -14,7 +14,7 @@ PDF/出版页 URL 和项目名；已有明确论文线索即可开始核验，�
 
 1. 用户提供的本地路径。
 2. `.onescience` 中与当前任务有关的论文映射。
-3. `.paper2code_work/<id>/paper_fulltext.html`、`paper_source/`、`paper_text_full.md`、`paper.pdf`
+3. `<paper_workdir>/paper_fulltext.html`、`paper_source/`、`paper_text_full.md`、`paper.pdf`
    或等价缓存。
 
 `.onescience` 可能只保存当前任务或过期状态，不能把单条 `task_state.json` 当作完整论文索引。
@@ -27,7 +27,7 @@ PDF/出版页 URL 和项目名；已有明确论文线索即可开始核验，�
 
 ## 2. 工作目录
 
-材料保存在 `.paper2code_work/<id>/`：
+材料保存在 `<paper_workdir>/`：
 
 - arXiv 论文使用去掉版本号的 arXiv ID。
 - 无 arXiv ID 时使用 DOI slug。
@@ -36,7 +36,7 @@ PDF/出版页 URL 和项目名；已有明确论文线索即可开始核验，�
 允许保留的来源缓存只有实际需要的文件，例如：
 
 ```text
-.paper2code_work/<id>/
+<paper_workdir>/
   paper_fulltext.html
   paper_source/
   paper.pdf
@@ -129,7 +129,7 @@ arXiv 论文优先使用已核验版本的 `https://arxiv.org/html/<versioned-ar
 ```bash
 python <paper-repro技能目录>/scripts/fetch_paper_pdf.py \
   --url '<已核验的官方PDF直链>' \
-  --output '.paper2code_work/<id>/paper.pdf'
+  --output '<paper_workdir>/paper.pdf'
 ```
 
 工具检查 HTTP、完整传输、PDF 文件头/结束标记并计算散列，复用已有文件且不覆盖目标。
@@ -141,8 +141,8 @@ python <paper-repro技能目录>/scripts/fetch_paper_pdf.py \
 判定无效；不得覆盖已经验证有效的文件。
 
 ```bash
-mkdir -p ".paper2code_work/<id>"
-partial_pdf=".paper2code_work/<id>/paper.pdf.part"
+mkdir -p "<paper_workdir>"
+partial_pdf="<paper_workdir>/paper.pdf.part"
 
 if ! curl -L --fail --retry 2 --connect-timeout 20 --max-time 120 \
   -A "Mozilla/5.0" \
@@ -160,7 +160,7 @@ file "$partial_pdf"
 ```
 
 `file` 必须将临时文件识别为 PDF；还要检查文件头、页数、标题、作者和版本。验证成功后执行
-`mv "$partial_pdf" ".paper2code_work/<id>/paper.pdf"`。若文件为空、不是 PDF、无法打开，或
+`mv "$partial_pdf" "<paper_workdir>/paper.pdf"`。若文件为空、不是 PDF、无法打开，或
 实际内容是 HTML、登录页、限流页或错误页，则删除临时文件并按上述受控回退规则处理，不能进入
 文本提取阶段。补充材料使用相同流程，并保存为含义清楚且不会覆盖正文的文件名。
 

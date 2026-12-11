@@ -2,9 +2,9 @@
 
 1. Match the task to `bio.tools.pysam` by domain, package, workflow, or artifact type.
 2. Retrieve the summary content first and inspect `knowledge_assets` when detailed guidance is needed.
-3. Bind task-specific inputs, versions, and provenance before choosing an execution route.
+3. Bind the SAM/BAM/CRAM, VCF/BCF and FASTA reference, coordinate and index conventions before extracting training records.
 4. Hand off computation to a reviewed executor, notebook, or future execution asset.
-5. Return outputs with limitations, validation checks, and source assumptions.
+5. Return read/sample filtering rules, label positions and source identifiers so training samples remain traceable after extraction.
 
 # source_usage_signals
 

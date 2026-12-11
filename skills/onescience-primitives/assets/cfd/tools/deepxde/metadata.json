@@ -1,0 +1,49 @@
+{
+  "name": "deepxde",
+  "primitive_id": "cfd.tools.deepxde",
+  "type": "tool",
+  "domain": "cfd",
+  "category": "tools",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-11-27",
+  "updated_at": "2026-11-27",
+  "provider_kind": "third_party_open_source",
+  "provider_name": "DeepXDE",
+  "source": {
+    "distilled_from": "https://github.com/synthetic-sciences/openscience/blob/fea7c5e8c5b710069a765cb07fbfea844440fb6b/backend/cli/skills/physics/pinn-training/SKILL.md",
+    "distilled_from_version": "fea7c5e8c5b710069a765cb07fbfea844440fb6b",
+    "sha256": "b440f11fc094e7c3023aa27eb531b4ab75342d707d97217e486ab390b6072b14",
+    "license": "MIT",
+    "verified_api_version": "DeepXDE 1.15.0",
+    "distillation_status": "resource_only",
+    "copied_execution_assets": false
+  },
+  "description": "DeepXDE 科学 PINN 训练工具。提供 PDE 和 TimePDE 样本接口、残差与边初值损失顺序、逆问题参数注册、后端差异以及优化器切换的核验条件。",
+  "tags": [
+    "DeepXDE",
+    "PINN训练",
+    "物理信息神经网络",
+    "TimePDE",
+    "初边值条件",
+    "PointSetBC",
+    "PDE残差",
+    "逆问题",
+    "external_trainable_variables",
+    "L-BFGS",
+    "PyTorch backend"
+  ],
+  "capabilities": [
+    "将 PDE、初边值及观测条件映射到 DeepXDE 数据与损失接口",
+    "区分顺序权重、逆参数注册与后端约束",
+    "为优化器切换规划重新绑定与核验"
+  ],
+  "requirements": [
+    "论文或用户已提供方程、坐标、边初值及必要观测",
+    "执行时需固定 DeepXDE 与所选后端版本"
+  ],
+  "contracts": {
+    "resource_output": "resource_retrieval_result",
+    "execution_asset_policy": "none"
+  }
+}

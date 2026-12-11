@@ -2,8 +2,8 @@
 
 1. Match the task to `bio.tools.geniml` by domain, package, workflow, or artifact type.
 2. Retrieve the summary content first and inspect `knowledge_assets` when detailed guidance is needed.
-3. Bind task-specific inputs, versions, and provenance before choosing an execution route.
-4. Hand off computation to a reviewed executor, notebook, or future execution asset.
+3. For Region2Vec/scEmbed training, bind compatible BED files, universe, tokenizer, model configuration and split identifiers.
+4. Resolve the native training command from the target release before handing off execution; planning and audit scripts do not establish a runnable model-training entrypoint.
 5. Return outputs with limitations, validation checks, and source assumptions.
 
 # source_usage_signals

@@ -153,11 +153,6 @@ def _candidate_paths(dataset_name: str, domain: Optional[str]) -> List[Path]:
     home_cache = Path.home() / ".onescience" / "datasets"
     candidates.append(home_cache / dataset_name / "raw")
     candidates.append(home_cache / dataset_name)
-    public_root = Path("/public/share/onestore/onedatasets")
-    candidates.append(public_root / dataset_name)
-    if domain:
-        candidates.append(public_root / domain / dataset_name)
-        candidates.append(public_root / domain / name_lower)
     cwd = Path.cwd()
     candidates.append(cwd / dataset_name)
     candidates.append(cwd / "data" / dataset_name)

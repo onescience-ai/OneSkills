@@ -15,7 +15,7 @@
 
 例如「训练和优化某具名模型」先查该模型的 README，再核对其中明确指定的数据集；「某数据集的字段」优先查 dataset。命中本地通用训练卡但缺具名模型说明时仍属知识缺口；不能用通用卡跳过模型知识兜底。调用方请求下载权重/训练数据属于 provision，转资源物化技能。
 
-本轮身份、任务目录和交接字段遵循 [共同门禁协议](knowledge_fallback_protocol.md)。OpenCode 使用 primitives 工具输出附带的 `session_id/retrieval_id`；其他宿主生成唯一 ID（retrieval_id 为字母数字、`_`、`-`，至多 80 字符）。调用通过 `--request-id/--session-id/--gap-id` 关联本轮具体知识请求。下文 `<skill_dir>` 是本次实际加载技能的绝对目录，`<evidence_dir>` 是任务允许的产物目录；用户限定 `test/` 时首次写 `test/.onescience/gaps.jsonl` 绑定任务根，并将证据保存于 `test/.onescience/modelscope-knowledge/`。不得写回技能目录。
+本轮身份、任务目录和交接字段遵循 [共同门禁协议](knowledge_fallback_protocol.md)。OpenCode 使用 primitives 工具输出附带的 `session_id/retrieval_id`；其他宿主生成唯一 ID（retrieval_id 为字母数字、`_`、`-`，至多 80 字符）。调用通过 `--request-id/--session-id/--gap-id` 关联本轮具体知识请求。下文 `<skill_dir>` 是本次实际加载技能的绝对目录，`<evidence_dir>` 是任务允许的产物目录；用户限定 `test/` 时在检索上下文中使用 `test/` 的绝对路径作为任务根。不得写回技能目录。
 
 ```bash
 python3 <skill_dir>/scripts/modelscope_knowledge.py search --repo-type model --query MARIO --request-id <retrieval_id> --session-id <session_id> --gap-id <知识ID> --output-dir <evidence_dir>
@@ -55,7 +55,7 @@ python3 <skill_dir>/scripts/modelscope_knowledge.py search --repo-type model --q
 
 证据以 `online_evidence.repository_docs[]` 返回，content 按请求提供真实内容，保留 `repo_type/repo_id/source_url/retrieved_at/readme_sha256/receipt_path/readme_path/verified_online/evidence_level`。不要创建虚构 assets 路径；README 效果声明不是本轮实验证据。论文/结构的门禁适用于实际检索的相应通道，不给仓库文档伪造 DOI 或 domain_match。
 
-完成后在任务工作区 `.onescience/gaps.jsonl` 追加本轮记录。若用户要求所有产物进入 `test/`，将 `test/` 作为任务工作目录，状态与证据均位于其中，并使用技能的绝对路径：
+受管理的召回使用[检索脚本的 recall 入口](knowledge_fallback_protocol.md)。下列命令可用于独立检索：
 
 ```json
 {"ts":"<当前 UTC ISO 时间>","session_id":"<session_id>","retrieval_id":"<retrieval_id>","knowledge_gap":true,"knowledge_requests":[{"id":"model_usage","kind":"model","entity":"<目标模型>","question":"<具体用法需求>"}],"online_fallback":"modelscope","fallback_resolution":"resolved","remaining_gaps":[],"repository_receipts":["<本轮搜索回执>","<本轮readme_result.json绝对路径>"],"online_receipts":[],"coverage":{"model_usage":{"receipt_path":"<本轮readme_result.json绝对路径>","excerpt":"<支持该需求的连续正文摘录>"}},"suggested_fill":"已触发魔搭 README 兜底"}

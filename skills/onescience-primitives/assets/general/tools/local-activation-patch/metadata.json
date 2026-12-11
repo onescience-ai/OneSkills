@@ -1,0 +1,11 @@
+{
+  "name": "local-activation-patch",
+  "type": "tool",
+  "domain": "general",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-03",
+  "updated_at": "2026-12-03",
+  "description": "显式局部激活分析的 CPU PyTorch 工具：对冻结层执行激活替换与同源对照，保存响应摘要。不注册独立技能，不参与默认训练诊断，不制定优化目标或推断普遍因果机制。",
+  "tags": ["activation-patching", "controlled-intervention", "explicit-tool", "cpu-pytorch", "src:Orchestra-Research/AI-Research-SKILLs@773a52944ba4747a18bd4ae9ade53fff041adcbc"]
+}

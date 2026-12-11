@@ -1,0 +1,26 @@
+{
+  "name": "evaluation",
+  "type": "training",
+  "domain": "general",
+  "version": "1.1.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-03",
+  "description": "用于制定训练模型的独立验收，核对指标方向、单位与聚合，比较朴素基线，按关键切片、组别和域外数据验证泛化。",
+  "tags": [
+    "model-training",
+    "train:scope:common",
+    "train:topic:evaluation",
+    "独立评估",
+    "指标聚合",
+    "评估切片",
+    "组内误差分解",
+    "占比敏感性",
+    "泛化",
+    "科学验收",
+    "checkpoint 选择",
+    "检索评估",
+    "检测与分割",
+    "强化学习"
+  ]
+}

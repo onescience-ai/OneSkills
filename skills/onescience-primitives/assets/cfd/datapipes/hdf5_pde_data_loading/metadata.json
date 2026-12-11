@@ -1,0 +1,51 @@
+{
+  "name": "hdf5_pde_data_loading",
+  "primitive_id": "cfd.datapipes.hdf5_pde_data_loading",
+  "type": "datapipe",
+  "domain": "cfd",
+  "category": "datapipes",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-11-27",
+  "updated_at": "2026-11-27",
+  "provider_kind": "third_party_open_source",
+  "provider_name": "h5py",
+  "source": {
+    "distilled_from": "https://github.com/synthetic-sciences/openscience/blob/fea7c5e8c5b710069a765cb07fbfea844440fb6b/backend/cli/skills/data-engineering/hdf5-pde-data-loading/SKILL.md",
+    "distilled_from_version": "fea7c5e8c5b710069a765cb07fbfea844440fb6b",
+    "sha256": "c213261d3c43762e663847c57acb99a4994b40a8a047f7077718a69ca916c515",
+    "license": "MIT",
+    "verified_api_version": "h5py 3.14.0",
+    "distillation_status": "resource_only",
+    "copied_execution_assets": false
+  },
+  "description": "PDEBench 类规则网格 HDF5 数据接入与神经算子训练准备。覆盖单 tensor 和显式多变量布局、轴与坐标匹配、降采样长度、轨迹窗口和分块读取边界。",
+  "tags": [
+    "HDF5",
+    "h5py",
+    "PDEBench",
+    "神经算子训练",
+    "训练数据加载",
+    "单张量",
+    "多变量",
+    "轴顺序",
+    "降采样",
+    "时空切片",
+    "轨迹划分",
+    "DataLoader"
+  ],
+  "capabilities": [
+    "按数据集契约判别单张量与多变量 HDF5 布局",
+    "给出轴、坐标与时空切片的一致性检查",
+    "按轨迹绑定划分及神经算子的输入窗口与目标"
+  ],
+  "requirements": [
+    "文件来源或数据集契约提供字段含义及轴顺序",
+    "目标模型声明输入和目标契约",
+    "检查或执行时需要相应版本的 h5py"
+  ],
+  "contracts": {
+    "resource_output": "resource_retrieval_result",
+    "execution_asset_policy": "none"
+  }
+}

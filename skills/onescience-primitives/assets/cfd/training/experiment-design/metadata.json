@@ -1,0 +1,11 @@
+{
+  "name": "experiment-design",
+  "type": "training",
+  "domain": "cfd",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "用于流体模型训练对照，在相同物理时长与输入条件下设置标准代理、统计或数值基线，设计组件消融、等预算比较和独立工况确认。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:experiment-design", "粗求解器", "真值回灌", "组件消融", "配对种子", "训练预算"]
+}

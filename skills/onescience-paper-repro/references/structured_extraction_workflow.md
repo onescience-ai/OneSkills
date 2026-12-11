@@ -98,6 +98,8 @@ source_ids / status`。阅读过程中发现闭环缺口时新增 need；不能�
 
 ## 3. 提取论文复现基线
 
+在唯一规格的「目标实验、对照与验收边界」标明当前要求的复现层次。结构接口层覆盖公式、模块、形状、公开入口和权重约定。运行行为层补充可比输入、变换、运行配置和参考行为。论文指标层进一步绑定目标表图、数据划分、checkpoint、训练与评估配置、统计方法和允许偏差。保留现有章节，标明超出目标的内容及阻断当前层验收的证据缺口。
+
 每个数值、公式、变量、shape、split、超参、指标和模型组件必须紧邻简短 `source_id`；详细定位
 只写在来源索引。论文没有的信息按影响分类为 `UNRESOLVED`、`IMPLEMENTATION_FREEDOM` 或
 显式 `PROPOSED_CHOICE`，不要把候选值写成论文默认值。
@@ -297,7 +299,7 @@ validation split 不能默认用全部样本训练，缺 checkpoint 选择规则
 | 字段 | 值 | 证据 |
 |---|---|---|
 | canonical_id | 2401.01234 | S-PAPER-ID |
-| spec_path | .paper2code_work/2401.01234/reproduction_spec.md | 交付约束 |
+| spec_path | .onescience/paper2code_work/2401.01234/reproduction_spec.md | 交付约束 |
 | 目标版本 | arXiv v2，2024-03-01 | S-PAPER-ID |
 | 来源范围 | 已核验正文与可用补充材料；详细覆盖见来源索引 | S-SCOPE-01 |
 ```
@@ -655,6 +657,8 @@ DB-01（用户原始数据路径）-> 校验存在性与 schema -> case split ->
 额外声明数据绑定数量、全部 binding ID 及其 consumer 均已核对；不能只用“用户要求全部覆盖”概括。
 本章附第 6 节要求的逐项核验记录，实际列出维度等式结果、轴/梯度关系、接口职责、来源支持性及
 发现/修订，未运行或无法核实的项不得标 passed。下例仅为交接摘要，不能替代这些逐项记录。
+对模型结构、训练参数、关键结果回查来源索引中的实际定位，核对实验组、阶段、split、指标、单位和统计口径。
+原报值、机械推导与仓库默认值分别检查；表格跨行、附录共享参数或代码覆盖关系不清时，先缩小适用范围，不能用一个定位给未覆盖的字段背书。
 交接引用既有 requirement/field/module/acceptance ID；coder 的实现与证据继续引用同一 ID，
 不再复制一份可与本规格分歧的权威 JSON 或任务书。
 
@@ -669,7 +673,7 @@ DB-01（用户原始数据路径）-> 校验存在性与 schema -> case split ->
 - source_status=verified_fulltext；paper_fidelity=evidence_aligned。
 - implementation_readiness=ready_with_configurable_choices；status=partial；handoff=true。
 - 未决 U-01 与候选 P-01 均有继续方式，不阻止代码交付。
-- 唯一规格：.paper2code_work/2401.01234/reproduction_spec.md。
+- 唯一规格：.onescience/paper2code_work/2401.01234/reproduction_spec.md。
 - handoff：将上述文件的路径和 SHA-256 交给 onescience-coder，由其在技能执行上下文读取并校验。
 ```
 
@@ -681,8 +685,7 @@ DB-01（用户原始数据路径）-> 校验存在性与 schema -> case split ->
   `implementation_readiness` 为 `ready` 或 `ready_with_configurable_choices`，就继续交给 coder。
 - `failed`：无法唯一识别目标，且用户要求与允许的官方材料不足以形成不误导的可实现规格。
 
-交接前必须创建 `.paper2code_work/<canonical-id>/`，将唯一规格写入该目录的
-`reproduction_spec.md`，再从磁盘读回并验证：路径严格匹配、文件非空、统一规格结构已覆盖、
+交接前必须创建 `<paper_workdir>/`，将唯一规格写入已绑定的 `reproduction_spec_path`，再从磁盘读回并验证：路径严格匹配、文件非空、统一规格结构已覆盖、
 不适用项含理由、未知项含处理策略、读回内容与本次生成的规格完全一致。落盘不一致
 时先修正同一文件，不得把实现产物根目录中的同名文件作为替代。
 

@@ -70,11 +70,11 @@ orchestrator 不得绕过 `resource_retrieval_request → resource_retrieval_res
 ## 核心职责
 
 1. 资源召回：先检查可用 `type=resource` 技能的 `description` 是否覆盖当前职责所需知识，仅调用匹配的 resource 技能（摘要模式），获取 `matched_resources`。
-2. 意图识别：基于已召回资源与用户请求生成 `intent_profile`。
+2. 意图识别：基于用户目标和资源摘要提取召回专家所需的 `intent_profile`。专业验收与后继条件由匹配的专家规划。每次接收正式回执、专业提案或新约束后按[反馈后的意图调度](references/intent_followup.md)更新待办，保持原目标与授权边界。
 3. 专家召回：以 `intent_profile.intent_aspects` 为唯一召回驱动，逐方面查找 `type=expert` 技能；每个匹配结果都必须进入 Task State，未命中方面也必须保留空结果痕迹。
-4. 收集专家规划：对所有命中专家逐个传递上下文并接收 `planner_proposal`；命中方面必须执行该专家的规划回执收集，不因其他专家已返回而跳过。
-5. 融合为 Global Plan：收完所有 proposals 后再合并优化。融合前必须先完成 executor 能力视图盘点（详见阶段二步骤 5 的权威规则，任何计划融合、direct_step 规划、下一步选择之前不得省略）。
-6. 循环规划执行：每轮只选一个 `Next Step Spec` → 调用 `type=executor` 执行 → 结果先进入 observation → 写回 Task State → 在同一 skill 调用内重新判断并继续下一轮，直至完成或阻断。
+4. 收集专家规划。向当前规划范围内的所有命中专家传递上下文，收齐本轮的 `planner_proposal`。
+5. 融合为 Global Plan。首轮明确最终目标、主要阶段和已知依赖，展开当前阶段的方案。后续阶段可先保留阶段目标，进入该阶段时再确定具体方案。每次融合前完成 executor 能力视图盘点。
+6. 循环规划与执行。阶段完成后按[反馈后的意图调度](references/intent_followup.md#阶段完成后的规划)识别下一阶段的意图，按需召回专家并更新计划。阶段内每轮选择一个 `Next Step Spec`，调用 executor，记录 observation 并更新 Task State，直至任务完成或阻断。
 
 核心循环流程：
 
@@ -82,19 +82,20 @@ orchestrator 不得绕过 `resource_retrieval_request → resource_retrieval_res
 用户目标
 -> [阶段1] 先按 `type=resource` 技能的 description 与当前职责做匹配，再调用匹配的 resource 技能获取 matched_resources（摘要模式）
 -> [阶段1] 基于已召回资源的 matched_resources 识别 intent_profile
--> [阶段1] 领域知识缺口检测（步骤3.6）：读 knowledge_gap 与知识类型；模型/数据集先核验魔搭尝试及覆盖，其他知识或剩余缺口才走步骤7在线查证，不得编造模拟数据
+-> [阶段1] 领域知识缺口检测（步骤3.6）：消费原语检索的覆盖结论和实际回执。固定顺序为 assets → 魔搭 OneScience → 在线查证。
 -> [阶段2] 根据 intent_aspects 执行 type=expert 专家召回
 -> [阶段2] 记录专家召回结果（可能命中 0 个专家）
 -> [阶段2] 若命中专家则收集 planner_proposal，未命中则以空召回结果进入 direct_step 判定
 -> [阶段2] 融合优化为 Global Plan（global_plan_version=1，记录初始 revision_history）
--> [阶段3] 基于最新 Task State 从 Global Plan 选择当前唯一一个 Next Step Spec
+-> [阶段3] 进入新阶段时识别当前意图，按需召回专家并融合该阶段的方案
+-> [阶段3] 基于最新 Task State 按当前动作和预期产物选择当前唯一一个 Next Step Spec
 -> [阶段3] 调用 type=executor 执行当前步骤（记录 step_started event，设置 wallclock 预算）
 -> [阶段3] 执行结果先进入 observation，记录 artifacts/observation/event，更新 Task State
 -> [循环] 根据 observation 判断：
    - success 且未完成 -> 基于更新后的状态重新规划并重新选择下一步（必要时递增 plan_version）
    - partial -> 记录缺失项与残余风险，进入规划/拆分分支，再重新选择下一步
    - failed -> 根据 failure_category 选择策略（retry/delegate/block），写入 event
-   - step_timeout -> 记录 event，进入 blocked；恢复后预算翻倍，attempt 递增重试
+   - step_timeout -> 记录 event，按[步骤超时规则](references/autonomous_mode_details.md#步骤超时与恢复)处理当前尝试
    - blocked -> 记录阻断原因，并在阻断解除后继续后续轮次
    - 已完成 -> 输出最终结果
 ```
@@ -105,7 +106,8 @@ orchestrator 不得绕过 `resource_retrieval_request → resource_retrieval_res
 - 优先通过宿主的原生智能体 / skill 执行接口调用目标技能。只有正式选定目标技能后，目标技能执行上下文才加载其 `SKILL.md` 和按需 references；路由阶段不读取任何候选正文。
 - 原生执行接口不可用或只返回技能说明时，在当前智能体中只把已选技能正文挂载为非持久化 `active_skill_context`。该内容仅在 `active_step.status=pending|running` 时参与模型请求，不写入持久会话历史、Task State 或 handoff；references 仍按技能正文指示逐项加载。
 - 技能产生并持久化正式 `execution_result` 后，从下一次模型请求中卸载该技能正文和 references；当前步骤仍有操作、重试或验证时保持挂载，不提前返回。只有宿主既不能原生执行技能，也不能动态组装或裁剪临时上下文时才进入 `blocked`。
-- executor 内部调用下游技能时遵守同一边界：优先独立调用，必要时临时挂载唯一已选下游技能；只把正式结果接回当前步骤，不持久化下游技能正文、references 或执行转录。
+- expert 只提供专业方案、动作、依赖、产物与验收条件，不指定或推荐承接执行技能。由 orchestrator 按当前完整能力清单将动作映射为实际 `execution_skill`；科学冲突交相关专家澄清，不以调度权替代科学判断。
+- executor 可返回所需后续动作及建议承接技能，正式派发 expert / executor 仍由 orchestrator 完成。按[依赖与恢复规则](references/execution_handoff_contract.md#step-owner依赖建议与统一调度)记录缺项、产物和恢复位置，补齐后续接原 owner；旧窄委托不作为技能自主串联的授权。资源召回和本技能内部工具操作沿原协议执行。
 - caller 只消费正式 result 中的状态、产物引用、observation 和 events。完整日志及大文本保存在文件产物中，不复制到后续技能上下文。
 - 当前轮次只有在产出 `final result`、进入真实 `blocked`，或需要用户补充不可推断的信息 / 确认时才结束。资源召回、专家召回和执行技能交接本身都只是中间状态。
 
@@ -146,7 +148,7 @@ python "<本次安装的 onescience-orchestrator 目录>/scripts/discover_skill_
 ## 分层模型
 
 **论文复现的来源与代码交付检查**：识别到意图为论文复现时必须正式调度 `onescience-paper-repro`（按“技能调用闭环”优先原生执行；不可用时为已选中的 paper-repro 临时挂载正文并取得正式回执，持久化后在下一次模型请求卸载正文）。执行完成后，回到编排流程按职责选择后续执行技能。
-全文不可用、`paper_repro_handoff=false` 时不视为规格就绪；官方 GitHub 只用于补充已读论文的实现缺口。用户要求代码时，paper-repro 的返回只完成提取步骤，须继续调度 coder，直到源码、配置和入口实际交付，或如实报告受阻模块；不得停在规格文件后宣布完成。
+根据规格回执的实现就绪度及来源证据决定可派发范围；官方 GitHub 只用于补充已读论文的实现缺口。用户要求代码时，paper-repro 的返回只完成提取步骤，须继续调度 coder，直到源码、配置和入口实际交付，或如实报告受阻模块；不得停在规格文件后宣布完成。
 
 调度时传递当前任务目标、用户明确要求、约束、论文线索及输出目录；已有上下文或 handoff
 足以表达这些内容时直接进入 paper-repro，不要求用户重新整理输入格式或重发逐字 prompt。
@@ -168,34 +170,34 @@ python "<本次安装的 onescience-orchestrator 目录>/scripts/discover_skill_
 - **反向豁免**：仅当用户显式要求"先出方案、经我确认后再执行"（如 `先给方案不要执行`、`等我确认后再跑`、`只做规划不要动手`、`方案确认后再实施`）时才保持非自主模式。
 - **关键区分——科学严谨性约束 ≠ 停在方案层**：执行型场景常带"请先评估数据/模型/资源是否足够，方案确认前不得把实现细节、历史案例或目录默认值当作不可变科学结论"这类措辞。该约束是**禁止把未经实验验证的细节当成科学结论**，不是要求停在方案层不执行。对这类场景仍设 `autonomous_mode: true` 并一路执行到产出可验证结果与落盘文件，只在最终输出中对未经本次实验验证的数值标注 `proposed_candidate` / `pending_verification`，且不得自判 PASS（遵守 `references/evidence_gates.md` 的 C/D 层 result_identity 门禁）。
 
-**autonomous_mode=true 后、进入阶段三执行前，必须先读取 `references/autonomous_mode_details.md`**（含：handoff 注入标记与 wallclock 预算、停止条件、决策分级 level_1/2/3 与 block 写入格式、todowrite 同步与容错、失败分类策略表 7a、步骤超时保护 7b、Event 记录 7c、Plan Version 递增 7d、探索预算 8）。
+**autonomous_mode=true 后、进入阶段三执行前，必须先读取 `references/autonomous_mode_details.md`**（含：handoff 注入标记与 wallclock 预算、停止条件、决策分级 level_1/2/3 与 block 写入格式、todowrite 同步与容错、失败分类策略、步骤超时与恢复、Event 记录、Plan Version 递增和探索预算）。
 
 会话已有连续执行授权持续有效，不因新步骤或上下文恢复而重复询问。每次 handoff 继承
 `autonomous_mode`、输出根目录、禁止训练等约束；用户禁止训练时设置 `training_allowed=false`，
 禁止以 smoke/quick/dry-run 名义训练。只要求提取/生成代码的任务记录
 `completion_scope=spec_delivery|code_delivery`，不自动扩展到训练或论文指标验收。
 
-## 可视化交付契约（执行型任务默认强制）
+## 可视化交付契约
 
-**适用范围**：`autonomous_mode=true` 且要求运行科研任务并交付结果的任务；纯查询、安装、
-配置、论文信息提取、代码生成任务豁免。用户明确要求可视化时按其要求交付；禁止为纯代码任务
-伪造训练曲线/指标以填报告。
+按用户要求及计划中的 `required_outputs` 确定可视化内容和格式。OneCode 中仅当 `autonomous_mode=true` 且要求实际运行科研任务并交付结果时，默认启用下述会话预览契约。用户明确要求 `REPORT_single.html` 或同等离线单文件时，也启用对应格式检查。纯查询、安装、配置、论文信息提取及代码交付不受 OneCode 默认预览要求约束。
 
-**核心原则**：OneCode 会话文件面板**只渲染 HTML、不渲染 PNG**。可视化交付物必须以**自包含 HTML** 为第一载体；PNG 仅作为 HTML 内嵌素材或离线兜底，不得作为唯一可视化交付物。执行型任务"跑通"的定义包含"产出可在会话内直接预览的可视化报告"。
+### OneCode 会话预览和离线 HTML
 
-**强制交付物**（判定 `complete` / `complete_with_caveats` 之前产出，落盘到任务输出目录）：
-1. `REPORT_single.html`：单文件自包含——核心图表 base64 内嵌或内联 SVG，**零外链**（不引用任何 CDN/网络 CSS/JS/字体），含任务名、关键指标数值表、≥1 张核心图、方法与数据来源说明、真实性/证据边界标注。
+按适用契约将以下产物落盘到任务输出目录。已指定文件名或交付范围时沿用该约定：
+1. 自包含 HTML，OneCode 默认名为 `REPORT_single.html`。核心图表以 base64 或内联 SVG 嵌入，运行时无需 CDN、网络 CSS、JS 或字体。科研报告按约定范围给出任务名、关键指标、核心图、方法与数据来源及证据边界。
 2. `interactive.html`（推荐）：Plotly 或等价多面板交互页，同样零外链自包含。
 3. 配色与版式遵循已召回的 `scientific_visualization` / 域可视化原语规范；未召回时按默认出版级规范（dpi≥150、色盲友好 colormap、坐标轴带单位与图例）。
 4. **空图自检**：出图后逐 panel 校验非空且 `np.std>0`，空图/纯白图必须先调试重画，禁止交付空图。
 
-**生成方式**：优先委派 `onescience-data-analyzer`（或等价 executor）出图并内嵌；确保单文件离线可打开。
+**生成方式**：原始数据统计和结构可视化派发给 `onescience-data-analyzer`，实验评测结果的跨运行统计、误差分析与出图派发给 `onescience-experiment-analyzer`；已有结果/图表的综合报告编制派发给 `onescience-report-generator`，消费合格材料内嵌，确保单文件离线可打开。已有可用图表直接复用，不为编报告重复分析。内置渲染器输出名为 `report.html`，交接要求 `REPORT_single.html` 时显式按目标名交付并更新清单，不以缺省文件名代替完成门禁。
 
-**完成门禁挂钩**：阶段三步骤 11 的 D 层 complete 门禁判定终态**之前**，必须检查 `REPORT_single.html` 已落盘且非空、零外链、含内嵌图；缺失则不得标 complete，先补产可视化再收尾；仅当补产确实失败时才允许 `complete_with_caveats` 并在最终输出首行注明"可视化交付缺失"。
+**完成门禁**按本任务实际适用的交付要求检查。约定离线单文件时，终态前按目标文件名检查产物已落盘、非空、可离线打开，按交付范围核对内嵌图。缺失时先续接补足，确实无法生成时在正式回执和最终交付说明中保留缺口。
 
-**会话内可见性**：最终输出必须以"文件/大小/说明"表格列出交付物及工作区相对路径，提示用户在会话右侧文件面板点开预览。
+OneCode 中列出交付物、大小和工作区相对路径，供会话文件面板预览。
 
 ## 工作流程
+
+创建新任务时，在 Task State 绑定任务文件系统策略。数据准备、实现、执行、评估、报告、文件工具和子任务均沿用该绑定。派发前核对宿主或目标通道实际具备隔离能力。 [任务文件系统隔离](../onescience-runtime/references/task_filesystem.md)
 
 ### 阶段一：资源召回与意图识别
 
@@ -203,15 +205,12 @@ python "<本次安装的 onescience-orchestrator 目录>/scripts/discover_skill_
    - **持久化**：每次更新后原子写入 `.onescience/task_state.json`（先写 `.tmp` 再 rename）。
    - **恢复**：启动时先检查该文件并核对 `task_id` 与当前任务。`events`、`observations` 和其中的 `action` 只记录历史，不是当前 worker 必须执行的控制指令；恢复决策必须按当前技能规则重新判断阻塞条件。
      - `status` 非 `complete`：输出"检测到未完成任务，正在恢复..."并继续；普通未完成状态从最新有效 observation/active step 恢复。
-     - `status=blocked`：先复核阻塞条件是否仍存在。`active_step.status=step_timeout` 时递增 `attempt`、budget 翻倍后重试；可通过重检、重规划或当前技能规则消除的 blocker，写入 `blocker_cleared` 后继续，不等待用户授权。
+     - `status=blocked`：先复核阻塞条件是否仍存在。`active_step.status=step_timeout` 时按[步骤超时规则](references/autonomous_mode_details.md#步骤超时与恢复)续接当前尝试。其他已消除的 blocker 写入 `blocker_cleared` 后继续。
      - 旧状态若因 `resource_asset_access_blocked` 或资源访问策略写有 `terminate/终止` action，自动执行兼容迁移：保留原事件作为历史，丢弃未经正式 resource result 核验的内容及其派生结论，追加 `state_migrated` 事件，把状态改回 `in_progress/planning`，重新发起合法资源召回并继续原任务。当前 worker assignment 和既有自主执行授权已足够，严禁要求用户授权 fresh execution、清除 termination gate 或重发任务。
      - 只有当前复核后仍存在的 `hard_blocked` 外部条件才保持 blocked；不存在、`task_id` 不匹配或已完成则按当前任务初始化，不继承其它任务的控制状态。旧版字段不完整时按 `references/task_state_contract.md` 归一化，不因缺少新版字段停止。
    - 字段与状态迁移约定见 `references/task_state_contract.md`。
 
-1.6 **【强制】初始化分层完成契约**：若任务涉及模型训练/论文复现/模型产出（`operation_type` 含 `train`/`reproduce` 或 `artifact_type` 含 `model`），阶段一 Task State 初始化完成后必须读取 `references/tier_completion_contract.md`，按其 YAML 模板与动态填充规则写入 `tiered_completion_contract`（tier_0 冒烟 / tier_1 小规模默认交付 / tier_2 全量仅显式触发）。纯安装、纯配置、纯查询任务跳过。
-
-   用户禁止训练、只要求规格/代码时，不初始化或升级训练 tier；改按实际交付范围检查文件、
-   规格一致性及获准验证。训练 tier 不得覆盖论文正式协议或用户明确选择的实验范围。
+1.6 **分层验证**：已采纳的方案包含分层验证时，按本次任务的正式规格初始化 `tiered_completion_contract`，记录各层用途、尺度、证据和后继条件。规格或代码交付按原范围和授权验收。 [分层完成契约](references/tier_completion_contract.md)
 
 1.5 **【强制】资源调用前预分析**：调用 type=resource 之前先扫描 `user_request` 中的可视化信号词并记录到 `pre_call_signals.visualization`：显式可视化词（可视化/visualization/render）、三维展示词（3D/interactive/交互式）、置信度着色词（pLDDT/PAE/B-factor）、分子可视化工具（PyMOL/3Dmol/MolStar/NGL）、结构文件后缀（.pdb/.cif/.mmcif）。命中任一 → `pre_call_signals.visualization=true`；此步骤不依赖 `intent_profile`。
 
@@ -225,6 +224,8 @@ python "<本次安装的 onescience-orchestrator 目录>/scripts/discover_skill_
 
 3. 基于资源摘要识别用户意图，输出 `intent_profile`：`domain`（earth/biology/materials/cfd/general-science）、`task_goal`、`artifact_type`、`operation_type`、`execution_phase`、`intent_aspects`（如 `["paper_reproduction", "runtime_verification"]`）、`visualization_needed`（当预分析命中或用户提到结构可视化/3D/着色/交互视图时必须为 `true`）。
 
+   **训练任务先确定生命周期。** 交付目标需要从数据拟合模型时，即使用户只描述预期能力，也识别为训练。用户明确只要求执行固定训练、固定实验矩阵或既定复现协议时，记录 `intent_profile.training_mode=fixed_execution` 及其原始依据。其余获准执行的训练任务默认记录 `bounded_development`，将 `experiment_optimization` 加入首轮 `intent_aspects`，按[科研实验闭环](references/research_campaign.md)规划。模型、优化器或 epoch 数本身只约束相应试验。用户目标缺少量化指标时，交实验优化专家提出测量与停止方案。仅规划、只交代码、禁止训练和仅推理的执行界限继续有效。
+
 3.5 **【强制】可视化原语补召**：`visualization_needed=true` 时检查 `matched_resources` 是否含 `type=visualization_primitive`：
    a. 已包含 → 记录路径，继续步骤 4。
    b. 未包含 → 必须发起第二次资源调用（命名直查）：`user_request` 以可视化为主意图，`filters.domain` 沿用已定领域，`filters.keyword: complex_structure_visualization`（精确目录名触发命名直查），`content_request: "摘要"`；补召结果**追加合并**进 `matched_resources`，`why_matched` 备注 `orchestrator_remedial_lookup`。
@@ -235,13 +236,19 @@ python "<本次安装的 onescience-orchestrator 目录>/scripts/discover_skill_
    b. `retrieval_level ∈ {none, task_only}`；
    c. `matched_resources` 仅由泛化 `workflow_planning_primitive`（或 `legacy_instance: true` 的「文献综述/通用分析/通用建模流程」类卡）构成，无任何与目标 domain 具体研究对象直接相关的领域专属资源或 Task；
    d. 命中资源 domain 与请求目标 domain 不一致，且无该 domain 实质资源。
-   - 若 `knowledge_gap=true`：记录 `knowledge_gap_detected` event（保留本地缺失事实），读取 `fallback_resolution`、`remaining_gaps` 和 `online_evidence`。`resolved` 且 `remaining_gaps=[]`、有真实证据 → 设置 `online_fallback_required=false`，消费现有 README/查证证据，不重复检索；`partial|unresolved` 或证据缺失 → 设置 `online_fallback_required=true`，仅补具体剩余缺口。模型/数据集知识应先由 primitives 按其 step 11 调用魔搭 README 脚本，不能因 TC 意图为 task 或命中通用训练卡就跳过具名模型知识。旧结果未提供覆盖字段时，结合证据逐项判断覆盖情况，不仅看 online_evidence 是否非空。
-   - **机判前置条件**：依 [共同兜底门禁协议](../onescience-primitives/references/knowledge_fallback_protocol.md)，交接保留本轮 `session_id/retrieval_id/knowledge_requests`。模型/数据集缺口在进入 online-knowledge/live-literature 前必须有对应实体、类型的魔搭尝试回执，且 `remaining_gaps` 非空；没有则交回 primitives 补第一跳，不能直接创建文献步骤。旧结果缺协议字段时先补齐当前快照，不能据旧回执放行。加载技能不表示查证完成，执行还需真实检索回执和逐项覆盖。
+   - 原语负责逐项执行 `assets → 魔搭 OneScience → onescience-online-knowledge`。消费返回的覆盖结论与真实回执；前两层覆盖完整时结束检索，剩余缺口进入在线查证。任何类别的本地缺口均先执行魔搭检查。
+   - 本轮证据通过[检索交接](../onescience-primitives/references/knowledge_fallback_protocol.md)的内存上下文与原始回执核验。使用同一原语入口处理直接调用和编排调用。
    - **铁律**：泛化 workflow-planning 卡只讲「怎么做研究」的通用流程，**不构成对具体科学问题的领域回答**。仅命中此类卡时，禁止当成「有资源可用」直接进入 direct_step 或专家融合假装完成，禁止编造「模拟检索结果/模拟数据/默认参数/历史案例」充数。
    - 若 `knowledge_gap=false`（full/partial/命中领域专属资源）：正常进入阶段二，不触发在线兜底。
    - **此步骤不可跳过**：`knowledge_gap` 是跨两条路径的本地缺口闸门，在线后是否仍需兜底由覆盖情况决定。已解决的仓库知识不重复检索；有部分证据但仍有缺口时，保留已取得的 content/source，只为剩余知识落检索步骤。不得将 README 声称的模型效果当成本轮训练结果。
 
 ### 阶段二：专家召回与计划融合
+
+复杂任务的首轮计划覆盖主要阶段及已知依赖。当前阶段按现有融合流程形成可执行方案，后续阶段按进入该阶段时的意图逐步细化。首轮专家召回覆盖当前阶段，以及此时需要确定的跨阶段决策。
+
+模型生成按实际目标识别 `model_design`（从科研意图设计结构、选型或公式映射）、`compute_planning`（资源、站点、预算或恢复）和 `experiment_optimization`（对照、消融或寻优）。领域和通用交付物只辅助排序，派发前核对目标和证据。常规使用已有模型、单次训练和只读监控各按原意图办理。按 [模型生成方案融合](references/planner_contract.md#模型生成方案融合) 处理。召回 Model Design 时组织当前设计意图：原始科研目标、已采纳反馈结论与来源/不确定性、当前模型及允许变化，不自行发明机制结论或要求先经实验优化才能设计模型。
+
+训练需要估算容量或比较本地/远端资源时，即使站点已配置，也按 `compute_planning` 召回专家；需求绑定到训练或运行步骤的 `inputs.resource_requirements`。按 [训练交接](references/model_training_handoff.md) 保留训练契约、输入清单、站点策略和恢复身份。Runsite 最终定站，估算不触发重选；科学控制目标尚缺交互协议时才识别 `rl_task_formulation`，已有环境的常规训练不增加该方面。
 
 4. 根据 `intent_profile.intent_aspects` 严格执行专家召回，采用**基于 capabilities 的多维度检索**：
 
@@ -256,30 +263,32 @@ python "<本次安装的 onescience-orchestrator 目录>/scripts/discover_skill_
 
    无论是否命中都记录本轮召回结果与 `planner_candidates` 列表；任务看起来简单也先留下"已召回、未命中"的空结果痕迹。
 
-5. 若召回到专家（planner_candidates 非空）：设置 `planning_mode=expert_proposal_synthesis`；向每个专家传递 Task State、matched_resources、intent_profile，收集所有 `planner_proposal`；然后执行【executor 能力视图硬规则】（见下）；再融合优化为 `Global Plan`。
+5. 若召回到专家（planner_candidates 非空），按[Planner 召回输入](references/planner_contract.md#planner-召回输入)传递 `assigned_aspect`、Task State、意图和资源摘要。专家只给动作、依赖与专业规格，不向其分配执行方选择或推荐职责；执行技能库存由编排器保留用于融合。收集 proposal 并按模型生成方案融合；涉及主张验证或判别性消融时按[主张与对照融合](references/planner_contract.md#主张与对照融合)处理依赖、证据复用和纯方案交付。存在有效片段时使用 `expert_proposal_synthesis`；仅要求方案时按交付范围验收，不因实验片段为空进入步骤 6。
 
-6. 若未召回到专家（planner_candidates 为空）：设置 `planning_mode=direct_step`；该分支只在"阶段一资源召回完成 + 阶段二专家召回已执行且记录空结果"之后进入；**前置闸门**：必须已通过步骤 3.6 缺口检测——若 `knowledge_gap=true`，direct_step 不得用泛化剧本假装完成，必须在步骤 7 先落一个在线兜底 executor_step，由其真实检索结果驱动后续步骤，禁止编造模拟数据；然后执行【executor 能力视图硬规则】，由 orchestrator 直接规划完整 `Global Plan`，为每步标注 `executor_step` / `orchestrator_step`。
+6. 专家召回已执行且没有可融合片段、待处理阻塞或待补证据时，记录未覆盖原因并设置 `planning_mode=direct_step`。先通过步骤 3.6 资源缺口检测。`knowledge_gap=true` 时按步骤 7 的在线兜底取得证据，再依据 executor 能力视图直接规划 `Global Plan`，为每步标注 `executor_step` / `orchestrator_step`。
 
 **【executor 能力视图硬规则】（步骤 5/6 共同的权威规则，任何计划融合、direct_step 规划、下一步选择之前强制执行）**：
-- 必须按“技能元信息发现契约”通过元信息脚本 `--type executor`（或复用本轮已完整接收的该类型结果）获取当前所有可用的 `type=executor` 技能元信息（`name`、`description`、`type`、`capabilities`），基于 `capabilities` 字段（`owns`、`not_owns`、`inputs`、`outputs`、`downstream`、`prereq`、`intent_aspects`、`operation_types`、`artifact_types`、`domains`、`trigger_keywords`）形成 executor 能力台账后才允许划分职责。能力重叠时仍只使用这些元信息判定；无法判定则记录路由歧义并停止选择，不得深读候选正文。detail bundle 来自用户请求、Task State、proposal、资源结果和任务产物，不从候选技能正文提取。
+- 必须按“技能元信息发现契约”通过元信息脚本 `--type executor`（或复用本轮已完整接收的该类型结果）获取当前所有可用的 `type=executor` 技能元信息（`name`、`description`、`type`、`capabilities`），基于 `capabilities` 字段（`owns`、`not_owns`、`inputs`、`outputs`、`downstream`、`prereq`、`intent_aspects`、`operation_types`、`artifact_types`、`domains`、`trigger_keywords`）形成 executor 能力台账后才允许划分职责。能力重叠时，依据当前动作、预期产物和这些元信息按[执行技能选择流程](references/intent_followup.md#按当前动作选择执行技能)消歧。候选正文在正式选定后按技能调用闭环加载。detail bundle 来自用户请求、Task State、proposal、资源结果和任务产物。
 - 维护内部 inventory：`all_executor_skills`（实际元信息来源发现的全部 type=executor 技能）、`read_executor_skills`（已获得完整 `capabilities` 的技能）、`missing_executor_skills`、`executor_inventory_complete`。必须通过集合校验 `set(all_executor_skills) == set(read_executor_skills)`；不相等则设 `executor_inventory_complete=false` 并**停止** proposal 融合、Global Plan 生成与 `Next Step Spec` 选择，先补齐再继续。
 - 对每个 executor 建立能力台账：`skill_name`、`metadata_source`、`owns`、`not_owns`、`inputs`、`outputs`、`downstream`、`intent_aspects`/`operation_types`/`artifact_types`、`prereq`。任一 executor 未完成元信息获取或台账缺字段时，不得融合 proposal 或选择下一步。
 - 按最专门能力边界拆分步骤：识别每个步骤内部的原子执行动作（生成代码/构建数据/安装环境/训练/推理/运行验证/评估/诊断等）；对每个原子动作同时检查"谁明确负责"和"谁明确不负责"（基于脚本返回的 `capabilities` 的 `owns` 和 `not_owns` 字段）。若大步骤可由宽泛 executor 一次完成、但其中某些子动作有更专门的 `type=executor` 覆盖，**必须拆成多个 executor_step**；宽泛 executor 不得吞并已存在的训练、推理、评估、运行、安装、数据构建等专门 executor 的子任务。
 - 生成 `executor_step` 时必须同时提取影响目标 executor 执行结果的细节形成 detail bundle（coder 类：文件落点/接口约束/输入输出语义/验收要求；trainer 类：训练模式/数据契约/checkpoint/策略/指标/运行边界；runtime 类：入口/执行通道/配置证据/日志位置/资源要求/重试语义）；只保留目标 executor 真正需要的决定性信息。
 - 规范性边界示例：SLURM/SSH 提交脚本渲染、执行通道模板选择、提交与重试属于 runtime（由 runtime 的 `capabilities.owns` 声明），coder 仅写业务代码入口与配置；训练策略、完整训练脚本内容与训练执行组织属于 trainer（由 trainer 的 `capabilities.owns` 声明），coder 只承担文件落盘。
+- **【实际执行路由】** 凡已获准实际启动任务业务入口，编排器都将运行阶段规划为 `executor_step` 并派发 `onescience-runtime`。适用于数据处理、数据集构建、模型训练、推理、评估及其他任务入口，覆盖本地直跑和远端作业。领域技能提供入口、参数、业务输入与产物要求，并依据 Runtime 回执做专业验收。编排前按步骤需要判断是否启动入口。仅交付方案、代码或审阅现有产物时，按用户授权的交付范围派发。详见[业务入口执行交接](references/execution_handoff_contract.md#业务入口执行交接)。
 - 融合协议（合并重复阶段、依赖排序、冲突消解、失败回退点）细节见 `references/planner_contract.md`。
-- **【远程执行站点硬门（强制，优先于 direct_step 与 autonomous_mode）】**：只要 Global Plan 中存在需要在远端节点/集群（SSH / SLURM / SCNet）上运行的步骤，或任务需要远端商业/专业软件（如 VASP、Quantum ESPRESSO、CP2K、LAMMPS 等）而本地不具备，则**必须**在该远端步骤之前安排一个 `executor_step`，`execution_skill=onescience-runsite`，用于确定运行工作台；即便 `autonomous_mode=true`，也必须由 `onescience-runsite` 的“多远程工作台选择与推荐（question 弹窗硬规则）”让用户确认执行位置（当 `~/.ssh/config` 存在 2 个及以上平台 SSH 连接时弹出选择框、把拥有目标环境的连接标（推荐））。orchestrator 与 runtime 均**不得**自行选定某个远端连接或集群后直接执行；在 runsite 工作台弹窗返回用户选择之前，不得规划或落地任何远端作业步骤（`sbatch`/`srun`/远端脚本执行）。此硬门是任务级执行位置决策，不受“autonomous_mode 禁止交互提问”限制。
+- **【执行站点与环境门禁】** 在最早触发点初始化运行站点与环境。该规则适用于本地、远端及 campaign/pipeline 的实际执行步骤。
+  1. 训练数据或权重的来源已确定，即将在目标站点查询缓存、复制或下载。
+  2. 已有入口或生成的代码即将执行。数据处理、训练、推理、评估及其他业务执行都适用。
+  3. 执行中需要换站、换分区或换调度／接入通道。
+- **首次或换目标时**，依次正式派发 Runsite 和 Installer。Runsite 确定站点和运行目录并实际写出 `<任务目录>/.onescience/onescience.json`。Installer 紧接着在该目标确定 Conda 环境，验证成功后增量写入同一文件。编排器回读配置和两份回执，将验证后的引用绑定到 Task State。同一任务的后续步骤沿用有效绑定。已有作业的观察、取消与恢复沿原作业记录，换通道前先核实原尝试的提交状态。详见[执行站点与环境交接](references/execution_handoff_contract.md#执行站点与环境交接)。
 
-**对 campaign/pipeline 型 executor 同样成立**：当整条流水线被一次性移交给某个自带多阶段远端执行的编排型 executor（如 `onescience-mlmd-campaign-orchestrator`）时，**runsite 工作台步骤必须排在移交之前**——先由 `onescience-runsite` 弹工作台选择框拿到用户确认的 `execution_target`（host/user/partition/module/remote_work_dir），再把它随 handoff 注入给该 executor；被移交的 executor **不得**自行假设站点或用自己的一次性探测替代 runsite 的多连接选择弹窗。
-
-7. **【强制】向前端输出 Global Plan**（无论走步骤 5 还是 6）：先输出 Global Plan 再在同一 skill 循环内继续执行第一步。输出必须包含：executor inventory 简短摘要（如 `executor inventory: 13/13 complete`，默认不枚举全部名单）；与当前计划相关的 executor 能力视图结论；步骤总数与预计耗时；每步序号/目标/执行方式（executor_step 标注执行技能名称与选择理由，orchestrator_step 标注工具与为何无 executor 拥有该动作）；依赖关系与数据流；每步预期产物；`next_step` 执行细节摘要；已初始化 tier contract 时按 `references/tier_completion_contract.md` 的格式输出「任务分层概览」表。使用 markdown 表格/编号列表，确保用户完整了解执行全貌。
-   - 长任务预检：Global Plan 含预估 >10 分钟的任务时，须在其执行前规划一个 `executor_step` 委托 `onescience-installer` 做环境就绪预检（`installer_reason=preflight_validation`）；预检通过才能跑主任务，失败由 installer 修复或插修复步骤，不得直接跑主任务。
-   - 批量任务分片：含数据项 >100 的批处理时，评估可用 GPU 与可分片性；可分片且单卡 >30 分钟则拆为多个并行子任务。
+7. **【强制】向前端输出 Global Plan**（无论走步骤 5 还是 6）。列出主要阶段、已知依赖与数据流，以及 executor inventory 摘要和相关能力结论。对已细化的步骤列出序号、目标、执行方式、预期产物和预计耗时，并给出 `next_step` 的执行细节。executor_step 写明技能和选择依据，orchestrator_step 写明工具和职责依据。对进入时再规划的阶段写明阶段目标，步骤数和耗时随细化更新。已初始化 tier contract 时，按 `references/tier_completion_contract.md` 输出任务分层概览。输出后按已授权的范围继续推进。
+   - 环境预检。执行前按 Runsite 和 Runtime 的依赖回执派发 Installer，传递目标、入口、作业资源和配置路径。真实执行由 Runtime 负责。
+   - 批量任务分片：含数据项 >100 的批处理时，消费 Runsite 的资源证据并评估可分片性；可分片且单卡 >30 分钟则拆为多个并行子任务。
 
 **【硬路由兜底 1】可视化步骤强制定向 `onescience-data-analyzer`**：当 a) `visualization_needed=true`、b) `matched_resources` 已含 `type=visualization_primitive`、c) 任务涉及 `.pdb/.cif/.mmcif` 三维渲染或复杂结构可视化，三者**同时满足**时，必须在 Global Plan 创建 `executor_step` 且 `execution_skill=onescience-data-analyzer`，不得用其他 executor 或降级为 `orchestrator_step`。即使步骤 4-6 的能力台账未匹配到 data-analyzer 也必须执行；禁止以"快速产出结果"为由改用本地 Matplotlib 脚本；data-analyzer 返回 blocked 时由其自身降级模块处理，orchestrator 不得自行补做可视化。
 
-**【硬路由兜底 2】本地缺口按知识类型定向兜底**：`knowledge_gap=true` 时先检查 primitives 的覆盖结论。模型/数据集说明按 primitives step 11 优先魔搭 OneScience README；`fallback_resolution=resolved` 且无剩余缺口、有真实文档/查证证据则直接消费，不额外创建文献检索步骤。其他科学知识或 README 未覆盖的 `remaining_gaps`，在 Global Plan 创建 `executor_step`、`execution_skill=onescience-online-knowledge`（文献深度综合内部复用 live-literature），只查缺失部分并合并已有 `repository_docs` 与新证据。不得用泛化流程卡替代。保留来源标注、本地缺口和本地命中凭证；魔搭仅查说明，训练权重和数据下载另走 resource-fetch。
-- **通道顺序门**：`modelscope` 仅可保持或推进为 `modelscope_then_online_knowledge`；纯科学知识独立走 `online_knowledge`。交接使用任务根目录的 gaps/handoff 文件，携带 `remaining_gaps/repository_receipts`；有候选先读 README，无候选/离线接受真实失败回执。不得通过换用 live-literature、直接脚本或 task 委派跳过此前置条件；在线技能调用不会解除 Gate B。
+**【硬路由兜底 2】** 使用 primitives 的固定检索链。消费其覆盖证据和剩余缺口，作业仅检查自身所需知识和输入。
 - **离线友好降级（不得报错、不得停摆、不得伪造）**：online-knowledge 返回 `online_status: offline`（或打印 `[OFFLINE]`）时，记 `online_fallback_unavailable` event（**不是 blocked**），把该步骤标为「离线降级·缺口未填」，继续执行非科学结论类步骤直至跑完；但科学结论类交付在证据未接地时保持 BLOCKED 或诚实 PARTIAL，最终如实标注「本地知识缺口 + 当前离线，在线兜底不可用，相关结论为证据受限的尽力回答」。严禁离线报错退出或伪造检索结果。
 
 **【三通道与证据纪律（要点，全文见 `references/evidence_gates.md`）】**：
@@ -292,9 +301,14 @@ python "<本次安装的 onescience-orchestrator 目录>/scripts/discover_skill_
 
 ### 阶段三：执行与状态更新
 
+恢复任务或收到宿主运行事件时，先用 `scripts/resume_runtime_job.py --workspace <项目目录>` 检查活动步骤。遵照 [续接流程](../onescience-runtime/references/job-lifecycle.md#续接流程) 保持原 owner 和尝试号。步骤 10 收到带 `in_flight_job` 的回执时先持久化在途引用，保留活动步骤，继续观察或等待主动恢复。该回执无需进入步骤 11 的普通 partial 重规划、超时新尝试或下游派发。
+
 8. 绑定资源到 Task State：从 `matched_resources` 选当前步骤所需资源，记录 `path` 与 `type` 到 `resource_bindings`；`path` 仅用于标识和交接，不授权 orchestrator 或下游直接读取对应资源文件。
 
 9. 执行当前步骤：
+   - 目标站点上的资源准备和每个获准的新业务执行步骤均设置 `active_step.execution_site_required=true`，由编排器派发 Runtime。派发前通过 `prepare_step_context.py` 核验执行方、回读任务配置和两份回执。配置缺失、回执不匹配或环境尚未就绪时，先续接对应的 Runsite 或 Installer 依赖。该校验同时适用于上下文交接和本地直接执行。
+   - 科研实验闭环按 [交接规则](references/research_campaign.md) 消费计划指定的账本回执，再派发训练、续接观察或保留缺口。不在编排层运行预算、试验选择或重试决策。普通单项任务沿用原路径。
+   - 主张对照的分析或复评在派发前按[步骤上下文投影](references/context_lifecycle.md)装配冻结规格；投影失败先修正状态或返回规划，不用手写规格绕过。文件模式把投影结果写入约定的步骤交接文件，上下文模式直接传投影结果。
    - **工具路径前置检查**：检查目标路径及 Bash 参数。涉及 resource `assets/` 时，先判断是否属于已发起请求的资源技能内部检索；属于则按该技能流程和请求范围继续。否则拦截该次操作，改为调用对应 resource 技能并指定 `content_request`，取得结果后继续本步。路径间接构造且范围不明时同样改走资源请求。检查结果写入本步 `resource_access_preflight`；拦截时写 `resource_asset_access_blocked`，不据此终止任务。
    - 当前轮次只执行一个 `Next Step Spec`；完成 observation 并重选后，可在同一 skill 调用内继续后续轮次。`Next Step Spec` 一旦选定，本轮 owner 固定；observation 完成前不改写 owner；若发现误分类或 detail bundle 不充分，先回 planning/replan 生成新 Spec 再执行。
    - `step_type=executor_step`：按“技能调用闭环”调用选定 `execution_skill`（必须 `type=executor`）：优先原生独立执行，接口不可用时临时挂载唯一已选技能正文。传递 step spec、资源标识与内容、结构化 inputs、detail bundle 填充的 executor-specific payload；专家 `planner_payload` 含 `runtime_parameters` 时映射到 `step_handoff.inputs.parameters`；detail bundle 不足以驱动目标 executor 视为规划未完成，先回补；执行技能需更深资源时重新调用 `type=resource` 技能，不得沿 resource `path` 直读文件；executor 返回的 `execution_result` 仅表示当前步骤结果，不授权直接串行调用下一个 executor。
@@ -303,7 +317,7 @@ python "<本次安装的 onescience-orchestrator 目录>/scripts/discover_skill_
      再回 planning 重新查询 trainer/infer/coder/runtime 的
      capabilities 并选下一步；不得沿 paper-repro 的建议直接跳到 coder，也不得在同一个
      executor 回执中合并编码、训练或推理结果。
-   - **文件交接模式（多技能任务默认）**：多技能任务以文件交接承载步骤输入和完整结果；`autonomous_mode=true` 时强制使用。① 原子写 `.onescience/handoff/step_{step_id}.yaml`（含 attempt、step_wallclock_budget_seconds、tier_config）；② 按“技能调用闭环”启动 executor，并指示其读取该 yaml、完成后把结果原子写入 `step_{step_id}_result.yaml`；③ 从结果文件只提取正式 `execution_result` 所需字段；④ 将 observation/artifacts/events 写回 `task_state.json`；⑤ 全部完成后归档 handoff 目录到 `.onescience/archive/{task_id}/`。细节见 `references/file_handoff_contract.md`。
+   - **文件交接模式（多技能任务默认）**：`autonomous_mode=true` 时使用文件交接。按 [任务约束与产物目录](references/task_output_layout.md) 解析任务布局与步骤归属，按 [文件交接契约](references/file_handoff_contract.md) 绑定本次请求与回执路径。原子写入交接，接收正式结果后把 observation/artifacts/events 写回 Task State。
    - `step_type=orchestrator_step`：只有当本轮完整 executor 台账证明该步骤不属于任何 executor 已声明负责的原子动作、也不是 executor-owned 步骤的业务子动作、且仅属编排辅助/状态维护/资源绑定/只读检查/下载/handoff 组装时，才由 orchestrator 用自身工具执行，并自行生成 `execution_result` 后同样进入 observation。
 
 10. 记录执行结果并更新状态：所有结果先进入 `observation`；只把 `execution_result` 的状态、`result_identity`、`artifacts`、`observation` 和 `events` 写回 Task State，技能正文、references、内部工具日志和完整执行转录只存在于独立执行上下文或非持久化 `active_skill_context`，不写回状态；更新 `completed_steps`、`current_phase`、`active_step` 与 `global_plan` 步骤状态；写入 `observation_recorded` event；原子写入 `.onescience/task_state.json`。
@@ -315,15 +329,19 @@ python "<本次安装的 onescience-orchestrator 目录>/scripts/discover_skill_
     允许交付的独立部分记录 partial，并重新规划缺失部分。代码交付、获准运行验证、科研指标验证
     分别判断，不因文件已生成就宣称运行或科学结论通过。
 
-11. 基于 observation 决策（以下判定前**先读 `references/evidence_gates.md`**）：
+11. 基于 observation 决策（以下判定前**先读 `references/evidence_gates.md`**，并按[反馈后的意图调度](references/intent_followup.md)核对当前待办）：
+    - 依据初始计划、原始要求和最新正式回执更新当前待办。已有有效规格时匹配执行技能，需要专业判断时匹配专家并融合提案。先核对原目标的证据覆盖和适用的停止范围，再判定父任务终态。
+    - 有界开发按 [科研实验闭环](references/research_campaign.md) 绑定首轮验收规格，并按 [开发反馈与历轮证据](references/research_campaign.md#开发反馈与历轮证据) 组织所需分析和专业规划。每批评测后按 [决策续接](references/intent_followup.md#有界开发的冻结前检查) 核对当前评测、已结算试验、预算和 Optimization 提案。把获准的后继动作纳入计划并继续派发。
+    - 有界开发采用结构化判据时，核对父任务的全部必需交付和适用证据门禁后，沿 [结案检查](references/intent_followup.md#有界开发的冻结前检查) 消费 `close-campaign` 回执。回执要求续接时保持待办，按最新观察重选步骤。
+    - 科研实验闭环按[终稿交接](references/research_campaign.md)记录编译和独立审查的正式产物回执，按计划派发终稿步骤；只消费 owner 的正式验收结果，不在编排器评判科研主张。
     - **先判断完成范围**：`spec_delivery`/`code_delivery` 按 evidence_gates 中的交付范围例外
       验收；不要求训练或 HTML 报告，不把 `not_a_result` 的源码误判为失败，也不宣称科研成功。
       以下科研 PASS/COMPLETE 判据用于要求实际科研结果的任务。
-    - `success`：标记完成并写 `step_completed` event；**result_identity 复核**——扫描本 step 产物自述关键词，命中 smoke/demo/simplified/toy 等则自动锁 `not_a_result`、状态改记 `DEMO_PASS`（不得记 PASS），追加 gaps.jsonl `gate_hit=result_identity_lock`；有 tier contract 时执行 11.1 tier_check；无 tier contract 且全部 `completion_criteria` 满足 → **先过 D 层 complete 门禁**（所有 step `result_identity=research_result` + 验证类 step 全 PASS + 无未解除 `blocked_missing` + 可视化交付契约满足）才允许 `status: complete`，任一不满足按契约降级 `complete_with_caveats`/`partial` 并追加 `gate_hit=complete_downgrade`、最终输出首行前置「⚠ 本次未产生科研结论」标注；否则基于最新状态重选 `Next Step Spec`（结构性修改递增 `global_plan_version`）。
-    - `partial`：记录已完成部分/缺失项/残余风险/`next_recommendation`，写 `step_partial` event；**若为验证类步骤且含子项 FAIL，执行 D 层级联回退**——上游已标 PASS 的 step 回退为 `UNVERIFIED` 或 `PARTIAL`，写 `validation_rollback` event（含回退清单与 FAIL 明细）、追加 gaps.jsonl `gate_hit=validation_rollback`，回退后禁止在报告中保留被回退 step 的 PASS 判定与正面结论；然后回规划阶段细化/拆分/补前置，同循环继续。
-    - `failed`：记录失败证据，写 `step_failed` event；验证类判 FAIL 同样级联回退，`scientific` 类不得自动重试掩盖；按 `failure_category` 分策略（transient→退避重试；code→委托 coder；environment→委托 installer；scientific/dependency→直接 blocked；platform→阻塞重试 1 次；unknown→先诊断），细则见 `references/autonomous_mode_details.md` 7a；超重试上限进 blocked。
-    - `step_timeout`：写 `step_timed_out` event，进入 blocked；恢复后 `attempt` 递增、预算翻倍。
-    - `blocked`：**先过 provision 前置门禁**——按 `resource_acquisition` 分类缺失项：`acquirable`（可 pip/conda 安装、可公开下载的数据/权重、可达镜像）不得 blocked，库缺失改判 `environment` 走 installer 自动安装、数据/权重缺失改判 `data` 走 retry_re_fetch 自动下载；仅 `hard_blocked`（需 API Key、商业许可证如 VASP/Gaussian、不可达私有资源、超算力硬约束）才允许 blocked，且 blocked 前必须先把所有 `acquirable` 部分执行并落盘交付（代码/结果/指标/图/`REPORT_single.html`），gaps.jsonl 追加 `gate_hit=hard_block_only` 记录"已交付部分+唯一硬阻塞项"。记录阻断原因；可重规划消除则继续，否则保持 blocked 等待外部条件。
+    - `success`：标记完成并写 `step_completed` event；**result_identity 复核**——演示性科研产物按 C 层锁定为 `not_a_result` 与 `DEMO_PASS`。仅科研闭环中明确的证据编译、审查、报告渲染按独立交付验收，不因报告引用失败试验或演示记录而改变其交付状态或上游证据身份。有 tier contract 时执行 11.1 tier_check；满足 `completion_criteria` 后按[证据门禁](references/evidence_gates.md)判定终态，闭环按逐主张审查与验证结果判定，普通任务不变；未完成时按最新状态重选 `Next Step Spec`（结构性修改递增 `global_plan_version`）。
+    - `partial`：记录已完成部分/缺失项/残余风险/`next_recommendation`，写 `step_partial` event；**若为验证类步骤且含子项 FAIL，执行 D 层级联回退**——上游已标 PASS 的 step 回退为 `UNVERIFIED` 或 `PARTIAL`，写 `validation_rollback` event（含回退清单与 FAIL 明细），回退后禁止在报告中保留被回退 step 的 PASS 判定与正面结论；然后回规划阶段细化/拆分/补前置，同循环继续。
+    - `failed`：记录失败证据，写 `step_failed` event；有原尝试终态证据的科研试验先执行[计划内结算](references/research_campaign.md)，不在结算前自动重试。其余验证类判 FAIL 同样级联回退，`scientific` 类不得自动重试掩盖；按 `failure_category` 分策略（transient→退避重试；code→委托 coder；environment→委托 installer；scientific→携正式证据回专业规划、不无改动重跑；dependency→组织可补依赖并续接原owner，真实不可消除阻断才blocked；platform→阻塞重试 1 次；unknown→先诊断），细则见 `references/autonomous_mode_details.md` 7a；超重试上限进 blocked。
+    - `step_timeout`：写 `step_timed_out` event，按[步骤超时规则](references/autonomous_mode_details.md#步骤超时与恢复)处理当前尝试。
+    - `blocked`：**先过 provision 前置门禁**——按 `resource_acquisition` 分类缺失项：`acquirable`（可 pip/conda 安装、可公开下载的数据/权重、可达镜像）不得 blocked，库缺失改判 `environment` 走 installer 自动安装、数据/权重缺失改判 `data` 走 retry_re_fetch 自动下载；仅 `hard_blocked`（需 API Key、商业许可证如 VASP/Gaussian、不可达私有资源、超算力硬约束）才允许 blocked，且 blocked 前必须先完成并落盘交付当前范围内可获得的部分。若适用可视化交付契约，按该契约核对图和报告。记录已交付部分和硬阻塞项。可重规划消除则继续，否则保持 blocked 等待外部条件。
 
 11.1 **tier_check 子流程**（仅 `tiered_completion_contract` 已初始化时执行）：
 
@@ -334,17 +352,14 @@ python "<本次安装的 onescience-orchestrator 目录>/scripts/discover_skill_
    a. 全部 pass → tier status = pass
    b. 有 fail → tier status = fail
 4. tier = pass：
-   a. escalation == "always"（如 tier_0）→ active_tier 切下一 tier，进入 execution
-      当前 tier.is_deliverable == true：
-        * escalation_trigger 命中（user_goal 含"全量/完整复现/论文指标"等）且下一 tier 存在 → 切换
-        * 否则 → status: complete，输出最终结果
-   b. 将 tier_config 注入下一 tier 步骤的 step_handoff
+   a. 按原目标、正式规格、计划依赖和最新专业评测选择下一步。正式训练仍待执行时，继续推进已具备条件的步骤。
+   b. 下一步属分层验证时，将其 tier_config 注入 step_handoff。原目标经专业验收并交付后更新父任务终态。
 5. tier = fail：
-   a. 有 fallback_tier（如 tier_2→tier_1）→ deliverable_tier 指向 fallback，status: partial
-   b. 无 fallback → status: failed
+   a. 记录失败与证据回退；有 fallback_tier 时更新可交付层及缺口
+   b. 按当前意图继续修复/补证/专业规划；只有正式停止依据成立才收束父任务，不能因某层失败直接退出
 ```
 
-12. 重新选择下一步并进入下一轮：只有 observation 完成且 Task State 已更新后才允许重选；修复成功后也必须基于最新状态重选，不得沿用修复前缓存的 `next_step` 或 handoff；选定后返回阶段三步骤 8 绑定资源，进入下一轮。
+12. 重新选择下一步并进入下一轮。observation 完成并更新 Task State 后，依据当前意图重选步骤。当前阶段完成时，先按[阶段完成后的规划](references/intent_followup.md#阶段完成后的规划)处理下一阶段，再选 `Next Step Spec`。修复成功后也依据最新状态重选。选定后返回步骤 8 绑定资源。
 
 ## 资源使用原则
 
@@ -353,6 +368,8 @@ orchestrator 只负责资源发现、摘要读取和资源绑定，不读取资�
 ## 专家召回与计划融合
 
 专家规划技能不是唯一主控也不是必经链路，它们是被召回来解决用户意图某个方面问题的规划者，必须是 `type=expert`。召回链路：`resource summaries + user request -> intent_profile；intent_aspects -> candidate experts；proposals -> global plan synthesis`。每个专家只规划自己覆盖的方面；融合职责（inventory、专长拆分、detail bundle、步骤映射与下一步选择、失败回退点）的权威规则见上文【executor 能力视图硬规则】，协议细节见 `references/planner_contract.md`。
+
+用户委托实际效果目标，或新观察产生专业追投需求时，按当前意图与[科研实验闭环](references/research_campaign.md)映射相应方面，无需用户额外说“继续优化”。保持原预算与允许范围；不扩展明确的一次固定实验、纯规划、代码交付或普通推理。
 
 ## 无专家召回时的直接规划
 
@@ -388,18 +405,18 @@ orchestrator_step 只允许承载**不属于任何 executor 已声明职责的�
 
 如果任务已完成，输出：
 
-1. `final_status`：∈ {complete, complete_with_caveats, partial, blocked}；非 `complete` 时**第一行必须**前置「⚠ 本次未产生科研结论，以下为方法演示/工程脚手架输出，验证状态：<明细>」
+1. `final_status`：∈ {complete, complete_with_caveats, partial, blocked}；非 `complete` 的普通任务保留原缺口声明。科研闭环仅在没有已确认主张时声明未产生确认性结论；若确认了部分主张，首行注明「仅部分科研主张获确认」并列出未通过要求。
 2. `completed_steps`：每步附 `result_identity` 与最终判定（PASS / DEMO_PASS / PARTIAL / UNVERIFIED / BLOCKED）；存在验证 FAIL 时必须附 `validation_rollback` 明细
 3. `artifacts`
 4. `verification_status`：逐项验证结果（PASS/FAIL/PARTIAL + 具体数值），禁止只写总结性「验证通过」
 5. `remaining_risks`
-6. `gate_hits`：本次触发的四层门禁清单，与 gaps.jsonl 追加行一致；为空时显式写「无门禁触发」
+6. `gate_hits`：本次触发的四层门禁清单；为空时显式写「无门禁触发」
 7. `parameter_labels`：进入本次执行的关键参数四态清单，证明无裸数字进入执行
 
 ## 按需读取
 
 - 设置 `autonomous_mode=true` 后、进入阶段三前：`references/autonomous_mode_details.md`（行为细则、失败分类表、决策分级、探索预算）。
-- 初始化 tier contract（阶段一步骤 1.6）时：`references/tier_completion_contract.md`（YAML 模板与动态填充规则）。
+- 采纳分层验证时，读取 `references/tier_completion_contract.md` 确定各层用途和交付范围。
 - 任何状态判定 / PASS/COMPLETE 判据 / 最终报告结论段之前：`references/evidence_gates.md`（三通道分治、证据边界契约、四层门禁 A/B/C/D、门禁可观测性）。
 - 需要 Task State 字段和状态迁移约定时：`references/task_state_contract.md`。
 - 需要专家召回、planner proposal 和计划融合协议时：`references/planner_contract.md`。
@@ -412,7 +429,7 @@ orchestrator_step 只允许承载**不属于任何 executor 已声明职责的�
 
 本节仅适用于 OneCode 中用户明确要求监控，或已有训练任务配置要求监控的训练。普通代码生成、未要求监控的训练和其他宿主继续使用各自原有流程，无需为本节额外登记 OneCode 平台任务。
 
-在上述场景中，通过原有提交工具为本次执行携带 onecode_execution={task_type:"training",monitoring:{enabled:true}}，不提前登记训练脚本。MCP 同时在 monitoring.work_dir 提供本次实际绝对工作目录，沿用真实提交连接和区域；SSH/本地复用实际执行连接及其允许目录。生成代码优先使用注入的 ONECODE_TENSORBOARD_DIR 写本次事件，并通过 ONECODE_RUNTIME_MANIFEST 上报真实目录；不把项目默认目录当作采集授权范围。只生成代码时交付这些接入逻辑与说明，不登记运行、不提交作业。跨会话执行依据当前请求或明确继承的 handoff 判断监控需求，不扫描脚本或创建入口清单。
+在上述场景中，通过原有提交工具为本次执行携带 onecode_execution={task_type:"training",monitoring:{enabled:true}}，不提前登记训练脚本。MCP 同时在 monitoring.work_dir 提供本次实际绝对工作目录，沿用真实提交连接和区域；SSH/本地复用实际执行连接及其允许目录。生成代码使用注入的 ONECODE_TENSORBOARD_DIR 写本次事件，平台直接绑定该目录，默认采集不要求生成或等待 runtime.json；仅自定义目录发现或 SCNet 实际子作业身份交接复用标准报告辅助，不自行拼装 JSON。不把项目默认目录当作采集授权范围。只生成代码时交付这些接入逻辑与说明，不登记运行、不提交作业。跨会话执行依据当前请求或明确继承的 handoff 判断监控需求，不扫描脚本或创建入口清单。
 
 ## 训练监控知识
 

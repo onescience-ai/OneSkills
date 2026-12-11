@@ -8,7 +8,7 @@ The resource contract now treats `primitive` as the common representation for re
 
 ```yaml
 primitive_id: <stable identity such as bio.tools.scanpy>
-category: <models | components | datapipes | datasets | tools | hpc_software | databases | services | application | visualization | workflow-planning | contracts | output-format>
+category: <models | components | datapipes | datasets | tools | hpc_software | databases | services | application | visualization | workflow-planning | contracts | output-format | training>
 provider:
   kind: <first_party | third_party_open_source | third_party_commercial | community | internal>
   name: <provider name>
@@ -109,6 +109,7 @@ resource_retrieval_request:
 
 - `user_request`：必填，用户的需求描述
 - `task_state_summary`：可选，当前任务状态摘要
+- 训练知识用 `intent: resource` 调用 `onescience-primitives`，以 `filters.domain` 限定已知领域（`general|bio|matchem|cfd|climate`），`filters.keyword` 指定主题或模型名，`content_request` 写清要返回的正文、具体问题，以及已知的版本/训练模式。指定模型时区分「训练知识」「调优知识」和「完整训练知识」；模型/数据/工具接口仍按各自原语另取。通用知识需要时单独以 `general` 请求，不能替代领域或单模型正文。只消费正式返回的 `matched_resources[*].content`；有缺口按本协议补召，不沿 `path` 查阅文件。
 - `intent`：可选，取 `provision` 时请求的是**把资源取到本地**而非召回知识，走下文「资源物化扩展」；其余取值与缺省都是知识召回
 - `content_request`：可选，用中文自然语义描述需要的内容类型
   - 留空或不填：返回资源摘要（默认）
@@ -155,7 +156,7 @@ resource_retrieval_result:
 ```
 
 - 每条 `citations` 必须带 `domain_match ∈ {exact, adjacent, cross_domain}`；orchestrator 消费 `online_evidence` 时，`domain_match=cross_domain` 的文献只能作方法学参考，不得作为本次任务的参数/阈值/几何/工况来源。
-- 实际走文献通道且 `domain_match_summary.exact=0` 时，orchestrator 必须要求 resource 技能触发第二轮更精准的场景锚词检索，仍为 0 则记 `gate_hit=domain_mismatch` 到 `.onescience/gaps.jsonl`，并将依赖该证据的参数降级为 `literature_candidate` 或 `pending_user_confirmation`（见 planner_contract.md B 层门禁）。
+- 实际走文献通道且 `domain_match_summary.exact=0` 时，orchestrator 必须要求 resource 技能触发第二轮更精准的场景锚词检索，仍为 0 则在检索结果中标明域匹配限制，并将依赖该证据的参数降级为 `literature_candidate` 或 `pending_user_confirmation`（见 planner_contract.md B 层门禁）。
 - 字段级定义以 `onescience-primitives` / `onescience-live-literature` 各自 SKILL.md 为准；本段仅为 orchestrator 侧消费锚点。
 
 ### 仓库 README 证据与覆盖状态

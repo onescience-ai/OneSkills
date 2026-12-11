@@ -1,0 +1,23 @@
+{
+  "name": "model-design",
+  "type": "training",
+  "domain": "general",
+  "version": "1.1.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-03",
+  "description": "用于未指定模型或有多个候选时，从输入结构、输出目标、依赖范围和预算比较传统机器学习基线与深度学习架构，并核查模型卡、组件接口与消融依据。",
+  "tags": [
+    "model-training",
+    "train:scope:common",
+    "train:topic:model-design",
+    "架构选型",
+    "Backbone",
+    "模型组件",
+    "基线",
+    "消融",
+    "检索重排",
+    "目标检测",
+    "提示分割"
+  ]
+}

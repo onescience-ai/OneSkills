@@ -10,6 +10,8 @@ Use this primitive when a task needs scientific figure design, plotting, export 
 
 # planning_steps
 
+对照图注明来源数据、分组、误差区间口径、单位及重画入口。实验曲线与机制示意分开，不用重绘或平滑隐藏失败、异常和确认边界。方法参考：Orchestra Research `773a52944ba4747a18bd4ae9ade53fff041adcbc`（MIT）`20-ml-paper-writing/academic-plotting/SKILL.md`。
+
 1. Confirm evidence source, target medium, and expected output formats.
 2. Select the visual encoding from variable semantics.
 3. Plan uncertainty, missing data, transformations, and accessibility cues.

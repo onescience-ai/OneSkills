@@ -20,6 +20,8 @@
 
 ## runtime_environment
 
+运行本原语时，默认必须执行 `module load sghpc-mpi-gcc/26.3` 和 `module load sghpcdas/25.6` 加载 MPI 和 DTK 运行环境。
+
 默认 cavity 是 20x20x1 网格、10 步至 `0.05` 时刻。仅复制 `0/{U,p}`、`constant/transportProperties`、`system/{blockMeshDict,controlDict,fvSchemes,fvSolution}` 到包旁独立目录，不复制已有网格、时间步或日志。先运行 `blockMesh`、再运行 `icoFoam`；本包的 `env.sh` source `OpenFOAM-v2112-Opt/etc/bashrc`，其初始化脚本不能在 nounset 下直接运行。预检与作业用相同模块加载，再通过条件块 source 环境，加载后恢复 nounset；**不要在生成脚本写 `set +e`**，也不要直接使用包内 `cavity3D/M/openfoam-cavity-run.sh` 中的硬编码个人路径和设备号。
 
 # cluster_execution

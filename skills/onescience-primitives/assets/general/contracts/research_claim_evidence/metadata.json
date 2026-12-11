@@ -1,0 +1,11 @@
+{
+  "name": "research_claim_evidence",
+  "type": "contracts",
+  "domain": "general",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-01",
+  "updated_at": "2026-12-01",
+  "description": "定义科研项目的主张、对照运行、原始证据、派生分析和独立语义审查的关联与结果范围。",
+  "tags": ["research_evidence", "research_review", "claim provenance", "证据包", "科研严谨性审查", "实验报告"]
+}

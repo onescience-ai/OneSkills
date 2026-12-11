@@ -1,0 +1,11 @@
+{
+  "name": "optimization",
+  "type": "training",
+  "domain": "matchem",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "处理材料训练的数据覆盖、力能失衡、MD 漂移、局部结构误差与效率瓶颈，选择最小对照、独立晋级和回退条件。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:optimization", "原子势调优", "主动学习", "力权重", "能量漂移", "晶体生成"]
+}

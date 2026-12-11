@@ -1,0 +1,24 @@
+{
+  "name": "task-data",
+  "type": "training",
+  "domain": "general",
+  "version": "1.2.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-03",
+  "description": "用于建立机器学习任务的数据契约、选择版本化数据集、处理特征及划分独立评估集；根据部署场景区分随机、分组与时间划分，并检查预处理和重复样本泄漏。",
+  "tags": [
+    "model-training",
+    "train:scope:common",
+    "train:topic:task-data",
+    "数据选择",
+    "数据预处理",
+    "数据划分",
+    "数据泄漏",
+    "时间块配对",
+    "重叠滑窗",
+    "负例挖取",
+    "视觉标注",
+    "强化学习"
+  ]
+}

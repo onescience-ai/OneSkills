@@ -14,6 +14,7 @@ capabilities:
     - 代码执行
     - 作业提交
     - 下游调度
+    - 执行技能选择与推荐
   inputs:
     - task_context
     - data_processing_needs
@@ -62,7 +63,7 @@ capabilities:
 - 不执行数据下载、数据转换、训练、评测或作业提交。
 - 不安装或修复环境。
 - 不自行调度 `onescience-coder`、`onescience-runtime`、`onescience-installer` 或其他技能。
-- 不输出 `next_skill`。
+- 不输出 `next_skill`、`execution_skill` 或执行技能推荐；只给动作、依赖、产物和验收条件。
 
 ## 输入契约
 
@@ -73,12 +74,11 @@ capabilities:
   "task_state": {},
   "intent_profile": {},
   "assigned_aspect": {
-    "aspect_id": "data_processing_planning",
+    "aspect_key": "data_processing",
     "goal": "string",
     "evidence": []
   },
   "available_resource_summaries": [],
-  "available_execution_skills": [],
   "latest_observation": {}
 }
 ```
@@ -87,7 +87,7 @@ capabilities:
 
 ## 按需阅读
 
-- 需要把需求映射为处理动作和规划处理步骤：`./references/data_processing_mapping.md`
+- 根据 [数据处理需求映射](references/data_processing_mapping.md) 对照源数据和下游约束，决定复用、转换、补证及验收。
 - 需要理解知识获取策略和优先级：`./references/knowledge_retrieval.md`
 - 需要了解 OneScience 平台 ERA5 数据信息：读取 `./assets/era5_metadata.json` 或 `./assets/era5_metadata.md`
 
@@ -96,58 +96,98 @@ capabilities:
 1. 解析 `assigned_aspect`
    - 只覆盖数据处理规划、数据集构建规划、数据准备规划、数据分析准备或特定模型数据集规划。
 2. 识别数据处理需求
-   - 理解用户要构建什么、处理到什么程度、最终产物是什么。
+   - 明确下游所需产物及约束，对照源数据版本、已有转换状态和上游证据。
 3. 获取知识支撑
-    - 强制通过 type=resource 技能召回相关资源，严禁直接搜索或翻阅项目/技能内文档来替代资源召回
+   - 消费上游正式召回结果。需要补齐具体模型、数据或工具契约时按知识获取策略调用 type=resource 技能；训练按需向 `onescience-primitives` 请求对应领域的 `task-data` 正文及模型数据契约。
+   - 已指定数据集但其配置、切分或字段待查，或训练数据有领域约束时，按[数据处理需求映射](references/data_processing_mapping.md#按数据源和领域补证)召回适用知识，提出补证动作。
 4. 映射为处理规划
-   - 把目标映射为清洗、筛选、单位转换、对齐、重采样、重网格、插值、聚合、裁剪、拼接、特征化、标准化、窗口化、分片、划分、缓存等动作。
+   - 对照处理映射，按证据选择直接复用、转换或补证。训练明确独立样本标识、时间/结构/受试者切分、单位、mask、仅由训练集拟合的变换及保存状态；不以随机切分为通用默认。只规划当前差异所需动作。
+   - 方案含训练数据变体，或协议要求多轮开发验证与独立确认时，按[专项数据规划](references/data_processing_mapping.md#多轮研究与确认独立性)交接额外的切分、分母与数据访问要求。
 5. 形成 `planner_proposal`
-   - 只返回局部规划，由 `onescience-orchestrator` 融合成全局计划。
+   - 写明动作依赖、可交接的产物和验收条件，由 `onescience-orchestrator` 融合局部规划并选择执行方。
 
 ## 输出契约
 
-必须返回标准 `planner_proposal`。建议结构：
+按 [专家规划契约](../onescience-orchestrator/references/planner_contract.md#planner-proposal-输出) 返回 `planner_proposal`。`covered_aspect` 使用当前方面键，旧交接可读取 `aspect_id`。下面以用户已确认按组划分、仅用训练集拟合归一化为例。
 
 ```json
 {
   "planner_id": "onescience-data-profile",
-  "covered_aspect": "data_processing_planning",
-  "confidence": "high|medium|low",
+  "covered_aspect": "data_processing",
   "plan_fragment": [
     {
-      "stage_id": "profile_and_contract",
-      "goal": "确认处理对象和数据契约",
+      "stage_id": "assign_splits",
+      "goal": "根据已确认的分组协议生成划分清单",
       "depends_on": [],
-      "execution_skill": null,
-      "required_resources": [],
-      "expected_artifacts": ["dataset_profile", "data_contract"],
-      "completion_criteria": [],
-      "fallback": "请求补充元信息或资源摘要"
+      "operation_type": "assign_splits",
+      "expected_artifacts": [
+        "split_manifest"
+      ],
+      "completion_criteria": [
+        "每个组只出现在一个集合",
+        "验收提供：划分清单、组交集检查结果"
+      ],
+      "fallback": "分组标识缺失时先核对源样本清单",
+      "detail_bundle": {
+        "bundle_kind": "generic",
+        "payload": {
+          "inputs": [
+            "已绑定的样本清单",
+            "用户确认的分组协议"
+          ],
+          "output_contract": "记录每个样本标识、所属组及集合"
+        }
+      },
+      "risk_notes": [
+        "同组样本跨集合会引入泄漏"
+      ],
+      "parameter_labels": [
+        {
+          "param": "划分单元",
+          "value": "组",
+          "label": "confirmed_input",
+          "source": "用户已确认的分组协议"
+        }
+      ]
     },
     {
-      "stage_id": "processing_plan",
-      "goal": "把需求映射为处理步骤",
-      "depends_on": ["profile_and_contract"],
-      "execution_skill": null,
-      "required_resources": [],
-      "expected_artifacts": ["requirement_mapping", "processing_plan", "risks"],
-      "completion_criteria": [],
-      "fallback": "返回局部规划并标注 open_questions"
+      "stage_id": "normalize_splits",
+      "goal": "拟合并应用用户确认的归一化变换",
+      "depends_on": [
+        "assign_splits"
+      ],
+      "operation_type": "normalize_splits",
+      "expected_artifacts": [
+        "transform_state",
+        "transformed_data"
+      ],
+      "completion_criteria": [
+        "拟合样本均来自训练集",
+        "各集合使用同一变换状态",
+        "验收提供：变换状态、拟合样本清单"
+      ],
+      "fallback": "拟合样本来源无法核实时先补取证据",
+      "detail_bundle": {
+        "bundle_kind": "generic",
+        "payload": {
+          "inputs": [
+            "split_manifest",
+            "已绑定的源样本",
+            "用户确认的归一化规则"
+          ],
+          "output_contract": "保存变换状态和拟合样本来源，产物保留原集合标识"
+        }
+      },
+      "parameter_labels": [
+        {
+          "param": "拟合集合",
+          "value": "训练集",
+          "label": "confirmed_input",
+          "source": "用户已确认的归一化协议"
+        }
+      ]
     }
-  ],
-  "resource_preferences": [],
-  "risks": [],
-  "conflicts": [],
-  "blocked_reason": null,
-  "planner_payload": {
-    "dataset_profile": {},
-    "requirement_mapping": [],
-    "processing_plan": [],
-    "open_questions": [],
-    "handoff_notes_for_orchestrator": [
-      "生成的代码必须从参数读取输入输出路径，不得硬编码或者通过`os.environ.get`获取"
-    ]
-  }
+  ]
 }
 ```
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build a step-scoped handoff without copying the full task history.
 
-Reads JSON or YAML; never opens referenced artifacts or resource assets.
+Reads JSON or YAML and verifies the execution site for steps that need one.
 This prepares model input, but does not edit a host's conversation history.
 """
 
@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 
@@ -23,6 +24,27 @@ SNAPSHOT_FIELDS = (
     "metadata_source", "script_path", "skills_roots", "snapshot_path",
     "snapshot_sha256", "source_fingerprint", "inventory_complete", "exit_code",
 )
+
+
+def bind_task_filesystem(state, step):
+    for field in ("task_filesystem", "remote_task_filesystem"):
+        if field not in state:
+            if field in step or field in step["task_context"] or field in (step.get("inputs") or {}):
+                raise ValueError(f"{field} must be bound by Task State")
+            continue
+        policy = mapping(state[field], field)
+        if field == "task_filesystem":
+            output_root = state.get("output_root")
+            if not isinstance(output_root, str) or policy.get("write_root") != output_root:
+                raise ValueError("task filesystem write_root must equal the bound output_root")
+        else:
+            target = (step.get("inputs") or {}).get("execution_target") or {}
+            if target.get("remote_work_dir") and target["remote_work_dir"] != policy.get("write_root"):
+                raise ValueError("remote task filesystem write_root must match Runsite")
+        for location in (step, step["task_context"], step.get("inputs") or {}):
+            if field in location and location[field] != policy:
+                raise ValueError(f"handoff cannot override {field}")
+        step[field] = copy.deepcopy(policy)
 
 
 def mapping(value, name):
@@ -79,6 +101,160 @@ def merge_requirements(inherited, local):
     return list(merged.values())
 
 
+def bind_current_context(state, selection, context):
+    """Project already identified intent and observations; never decide science."""
+    if "intent_aspect_keys" in selection:
+        profile = mapping(state.get("intent_profile"), "current intent_profile")
+        aspects = select(profile.get("intent_aspects", []), selection["intent_aspect_keys"],
+                         "aspect_key", "intent aspects")
+        if not aspects:
+            raise ValueError("select at least one current intent aspect")
+        value = {key: copy.deepcopy(profile[key])
+                 for key in ("domain_hints", "operation_types", "training_mode") if key in profile}
+        value["intent_aspects"] = aspects
+        bind_current_value(context, "current_intent", value)
+    for selector in ("latest_observation", "campaign_round"):
+        if selector not in selection:
+            continue
+        if type(selection[selector]) is not bool:
+            raise ValueError(f"{selector} selector must be boolean")
+        if not selection[selector]:
+            continue
+        if selector == "latest_observation":
+            observations = sequence(state.get("observations", []), "observations")
+            if not observations:
+                raise ValueError("no current observation is available")
+            value = copy.deepcopy(mapping(observations[-1], "latest observation"))
+            bind_current_value(context, selector, value)
+        else:
+            campaign = mapping(state.get("research_campaign"), "research_campaign")
+            value = {"round_id": campaign.get("round_id", "initial"),
+                     "protocol": copy.deepcopy(campaign["protocol"]),
+                     "selection_frozen": campaign.get("selection_frozen") is True}
+            if value["selection_frozen"] and "freeze_receipt" in campaign:
+                value["freeze_receipt"] = copy.deepcopy(campaign["freeze_receipt"])
+            bind_current_value(context, "current_round", value)
+
+
+def bind_current_value(context, key, value):
+    if key in context and context[key] != value:
+        raise ValueError(f"stale {key}; rebuild the handoff from current Task State")
+    context[key] = value
+
+
+def bind_claim_validation(state, step, detail_id):
+    delivery_scopes = {"spec_delivery", "code_delivery"}
+    if state.get("completion_scope") in delivery_scopes or step.get("completion_scope") in delivery_scopes:
+        raise ValueError("claim validation cannot dispatch in a delivery-only task or step")
+    if step["execution_skill"] not in {"onescience-experiment-analyzer", "onescience-experiment-evaluation"}:
+        raise ValueError("claim validation requires an Experiment Analyzer or Experiment Evaluation owner")
+    active = mapping(state.get("active_step"), "active claim validation step")
+    if (active.get("detail_bundle_id") != detail_id
+            or active.get("status") not in {"pending", "running"}
+            or any(active.get(field) != step[field] for field in ("step_id", "attempt", "execution_skill"))):
+        raise ValueError("claim validation handoff does not match the active step and attempt")
+    detail, = select(state.get("plan_detail_store", []), [detail_id],
+                     "detail_bundle_id", "plan details")
+    stages = state.get("global_plan", [])
+    stage, = select(stages, [active.get("claim_validation_stage_id")], "stage_id", "plan stages")
+    if (detail.get("stage_id") != stage["stage_id"] or stage.get("detail_bundle_id") != detail_id
+            or stage.get("status") not in {"pending", "active"}
+            or any(entry.get("execution_skill") != step["execution_skill"] for entry in (stage, detail))):
+        raise ValueError("claim validation handoff does not match a dispatchable plan stage")
+    dependencies = select(stages, stage.get("depends_on", []), "stage_id", "plan stages")
+    if any(dependency.get("status") != "done" for dependency in dependencies):
+        raise ValueError("claim validation plan stage has unfinished dependencies")
+    bundle = mapping(detail.get("detail_bundle"), "claim validation detail bundle")
+    if bundle.get("bundle_kind") != "validation_spec":
+        raise ValueError("claim validation requires a validation_spec bundle")
+    specification = mapping(bundle.get("payload"), "claim validation specification")
+    if not specification:
+        raise ValueError("claim validation specification must not be empty")
+    inputs = mapping(step.setdefault("inputs", {}), "inputs")
+    if "validation_spec" in inputs and inputs["validation_spec"] != specification:
+        raise ValueError("handoff validation_spec conflicts with the current claim validation stage")
+    inputs["validation_spec"] = copy.deepcopy(specification)
+    step["execution_flags"]["training_allowed"] = False
+
+
+def bind_artifact_layout(state, step):
+    """Project placement rules without changing step inputs or artifact references."""
+    active = state.get("active_step") or {}
+    scope = ".onescience"
+    if active.get("step_id") == step["step_id"] and "round_index" in active:
+        number = active["round_index"]
+        if type(number) is not int or number < 1:
+            raise ValueError("round_index must be a positive integer")
+        scope = f".onescience/round_{number}"
+
+    paths = {
+        "models": "models", "scripts": "scripts", "configs": "configs",
+        "raw_data": "data/raw", "processed_data": "data/processed",
+        "pretrained_weights": "weights/pretrained", "trained_weights": "weights/trained",
+        "predictions": "outputs/predictions", "figures": "outputs/figures",
+        "reports": "outputs/reports", "evaluation_outputs": "outputs/evaluation",
+        "logs": "logs", "paper2code_work": ".onescience/paper2code_work",
+    }
+    overrides = mapping(state.get("task_layout", {}), "task_layout")
+    unknown = overrides.keys() - paths.keys()
+    if unknown:
+        raise ValueError(f"Unknown task layout roles: {sorted(unknown)}")
+    for role, path in overrides.items():
+        if not isinstance(path, str) or not path.strip():
+            raise ValueError(f"task layout path for {role} must be a nonempty string")
+    paths.update(overrides)
+    paths.update({name: f"{scope}/{name}" for name in (
+        "handoff", "planning", "training", "inference", "runtime", "evaluation", "analysis",
+    )})
+    paths.update({name: f".onescience/{name}" for name in (
+        "environment", "resources", "knowledge",
+    )})
+    if "artifact_layout" in step and step["artifact_layout"] != paths:
+        raise ValueError("handoff artifact_layout conflicts with the prepared task layout")
+    step["artifact_layout"] = paths
+
+
+def bind_execution_site(state, step):
+    """Require the Runtime owner and the saved site binding for a new execution."""
+    active = state.get("active_step") or {}
+    inputs = mapping(step.get("inputs", {}), "inputs")
+    job_control = inputs.get("job_control") or {}
+    submit = job_control.get("action") in {"submit_and_wait", "submit_only"}
+    site_required = (active.get("step_id") == step["step_id"]
+                     and active.get("execution_site_required") is True)
+    if not submit and not site_required:
+        return
+    if step["execution_skill"] != "onescience-runtime":
+        raise ValueError("Business execution must be dispatched to onescience-runtime")
+
+    binding = mapping(state.get("execution_site"), "verified execution_site")
+    root = state.get("output_root")
+    if not isinstance(root, str) or not root:
+        raise ValueError("execution_site requires the task output_root")
+    task_dir = Path(root).resolve()
+    config = task_dir / ".onescience" / "onescience.json"
+    if binding.get("config_path") != str(config):
+        raise ValueError(f"execution_site must bind {config}")
+    verifier = Path(__file__).resolve().parents[2] / "onescience-installer" / "scripts" / "task_environment.py"
+    completed = subprocess.run(
+        [sys.executable, "-B", str(verifier), "verify", "--task-dir", str(task_dir)],
+        capture_output=True, text=True, check=False,
+    )
+    if completed.returncode:
+        raise ValueError(f"Execution site verification failed for {config}: {completed.stderr.strip()}")
+    verified = json.loads(completed.stdout)
+    if binding != verified["binding"]:
+        raise ValueError("Task State execution_site does not match the current site and environment receipts")
+    for key, value in {
+        "config_path": str(config), "target_identity": binding["target_identity"],
+        "execution_target": verified["execution_target"], "site_facts": verified["site_facts"],
+    }.items():
+        if key in inputs and inputs[key] != value:
+            raise ValueError(f"handoff {key} conflicts with the verified execution_site")
+        inputs[key] = value
+    step["inputs"] = inputs
+
+
 def prepare(state, handoff):
     mapping(state, "task state")
     mapping(handoff, "handoff")
@@ -112,13 +288,17 @@ def prepare(state, handoff):
     inherited_flags = mapping(state.get("execution_flags", {}), "task execution_flags")
     local_flags = mapping(step.get("execution_flags", {}), "step execution_flags")
     for flags in (inherited_flags, local_flags):
-        for name in ("training_allowed", "autonomous_mode"):
+        for name in ("training_allowed", "execution_allowed", "autonomous_mode"):
             if name in flags and type(flags[name]) is not bool:
                 raise ValueError(f"{name} must be a boolean")
     flags = {**inherited_flags, **local_flags}
     if (inherited_flags.get("autonomous_mode") is False
             and local_flags.get("autonomous_mode") is True):
         raise ValueError("handoff cannot override the task's autonomous_mode restriction")
+    if inherited_flags.get("execution_allowed") is False:
+        if local_flags.get("execution_allowed") is True:
+            raise ValueError("handoff cannot override the task's execution prohibition")
+        flags["execution_allowed"] = False
     if "training_allowed" in state and type(state["training_allowed"]) is not bool:
         raise ValueError("task training_allowed must be a boolean")
     if "training_allowed" in state and "training_allowed" not in inherited_flags:
@@ -134,6 +314,9 @@ def prepare(state, handoff):
             if "output_root" in target and target["output_root"] != state["output_root"]:
                 raise ValueError("Conflicting output_root; replan explicitly before dispatch")
         step["output_root"] = copy.deepcopy(state["output_root"])
+    bind_artifact_layout(state, step)
+    bind_execution_site(state, step)
+    bind_task_filesystem(state, step)
     # A spec-delivery step can be part of a larger code-delivery task.
     if "completion_scope" in state:
         step.setdefault("completion_scope", state["completion_scope"])
@@ -144,9 +327,19 @@ def prepare(state, handoff):
             raise ValueError("handoff cannot expand the task's completion_scope")
 
     selection = mapping(step.pop("context_selection", {}), "context_selection")
-    unknown = set(selection) - {"requirement_ids", "artifact_ids", "resource_result_ids"}
+    unknown = set(selection) - {"requirement_ids", "artifact_ids", "resource_result_ids",
+                                "claim_validation_detail_id", "intent_aspect_keys",
+                                "latest_observation", "campaign_round"}
     if unknown:
         raise ValueError(f"Unknown context selectors: {sorted(unknown)}")
+    bind_current_context(state, selection, context)
+    active = state.get("active_step")
+    if "claim_validation_detail_id" in selection:
+        bind_claim_validation(state, step, selection["claim_validation_detail_id"])
+        if not selection.get("artifact_ids") or context.get("relevant_artifacts"):
+            raise ValueError("claim validation requires selecting artifacts by artifact_ids, not inline")
+    elif isinstance(active, dict) and "claim_validation_stage_id" in active:
+        raise ValueError("active claim validation step requires claim_validation_detail_id")
     requirements = select(state.get("requirement_ledger", []),
                           selection.get("requirement_ids", []), "id", "requirements", True)
     ledger = state.get("requirement_ledger", [])

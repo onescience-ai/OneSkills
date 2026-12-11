@@ -63,10 +63,9 @@ capabilities:
 本技能支持两种输入方式：
 
 1. **上下文 handoff**（默认）：从调用方传入的 `step_handoff` 获取任务信息。
-2. **文件 handoff**（autonomous_mode）：从 `.onescience/handoff/step_{step_id}.yaml`
-   读取任务信息。执行后，将结果写入 `.onescience/handoff/step_{step_id}_result.yaml`。
+2. **文件 handoff**（autonomous_mode）：读取调用方绑定的本次交接文件，完成后原子写回对应回执。
 
-启动时优先检查 `.onescience/handoff/` 目录是否存在对应的交接文件；若存在则使用文件模式，否则使用上下文模式。
+已有任务沿已绑定的交接路径恢复。未指定文件交接时使用上下文 handoff。
 
 文件交接格式参见 `skills/onescience-orchestrator/references/file_handoff_contract.md`。
 
@@ -76,27 +75,13 @@ capabilities:
 
 将本技能作为科学模型推理任务的执行工作流。把 orchestrator 交给本技能的当前步骤，例如“为 HuggingFace checkpoint 生成推理入口”“使用本地 checkpoint 跑一次材料性质预测”“准备生信模型输入并执行推理”“验证流体仿真 surrogate 输出”，转化为从模型知识获取到结果验证的可追踪闭环。
 
-本技能只消费当前执行步骤，不重新规划完整用户目标。本技能负责推理工作流契约和阶段顺序；当代码实现、数据构建或运行提交由已有执行技能更适合负责时，应将当前步骤交接给对应技能。依赖包、硬件和运行环境需求不单独成阶段，而是在推理执行阶段交给 `onescience-runtime`。
+本技能只消费当前推理步骤，不重新规划完整目标。代码、数据或运行依赖记录为所需动作、输入输出、验收条件与恢复位置，可建议承接技能，交回编排器正式派发；不自行调用其他 expert / executor。编排器取得依赖回执后续接本技能验证，已有预测不重复生成。资源知识召回沿用原协议。
 
 ## 工作流
 
-创建或更新工作目录：
+仅在需移植或比较推理后端时召回 `research-model-serving-and-transform-selection`。核对等价输入模板、精度、硬件和逐样本质量再测吞吐；未验证的格式、后端或云服务保持候选。本技能不把转换后的可加载性当作评测通过。
 
-**产物路径规则：**
-
-- `repro_artifact_dir`：所有可复现推理产物的根目录，默认 `<work_dir>/repro_artifacts/<run_id>/`。该目录与源码目录（如 `paper_cases/`）强制隔离，不得将推理脚本、输出结果散落在案例源码目录中。
-  - `repro_artifact_dir/code/`：生成的推理启动器脚本、runner 等代码产物（默认 = `code_save_dir`）
-  - `repro_artifact_dir/outputs/`：推理输出结果（mmCIF、confidence JSON、ranking CSV 等）
-  - `repro_artifact_dir/logs/`：运行日志
-  - `repro_artifact_dir/.infer_work/`：中间知识产物（= `infer_workdir`）
-
-- `code_save_dir` 用于保存最终代码入口和 runner。若上游已显式提供 `step_handoff.inputs.runtime.code_save_dir`，优先使用；若未提供，默认 = `<repro_artifact_dir>/code/`。
-
-- `infer_workdir` 用于保存模型知识、计划、manifest、runtime 请求/结果、验证报告等 infer 中间知识产物，默认 = `<repro_artifact_dir>/.infer_work/`。若上游已显式提供 `step_handoff.inputs.runtime.infer_workdir`，则直接使用该目录。
-
-- 若上游未提供 `code_save_dir`，但 `step_handoff.inputs.runtime.workdir`、`task_context.relevant_artifacts` 或用户明确指定了工作目录，则 `repro_artifact_dir` 首选 `<work_dir>/repro_artifacts/<run_id>/`；否则兼容性回退到 `.onescience/infer/<run_id>/`。
-
-- 进入具体代码生成或执行阶段时，必须从 `infer_workdir` 中已保存的知识文件读取并交接，不依赖未落盘的会话上下文。
+工作路径按[任务约束与产物目录](../onescience-orchestrator/references/task_output_layout.md)解析。`infer_workdir` 保存模型知识、计划、manifest、运行引用和验证记录，默认使用 `artifact_layout.inference/<run_id>/`。入口和预测使用任务指定的路径，未指定时分别使用 `artifact_layout.scripts` 和 `artifact_layout.predictions/<run_id>/`。生成代码和执行推理前，读取工作目录中已落盘的知识文件。
 
 **GPU 分配规则：**
 
@@ -118,7 +103,7 @@ capabilities:
 ## 连续执行规则
 
 - `next_recommendation` 只是路由建议，不是当前任务结束信号。
-- 除非遇到用户确认、缺少凭据、缺少模型 / 数据 / 入口、运行时失败或其他真实阻断，否则本技能在当前调用内应从已完成阶段自动进入下一阶段。
+- 自身职责内且输入就绪时继续下一阶段；需要其他技能补产物时保存阶段与已完成内容，返回 `partial` 及依赖建议，由编排器派发后续接。真实授权/输入/能力缺失才按契约阻断，不将技能交接本身当作需用户确认。
 - 当本阶段存在多个待执行输入、多个候选结果或多个待处理目标时，执行阶段应按批或逐个完成全部项，而不是在第一个对象结束后返回“下一步建议”。
 - 只有 `success` 且全部需要的候选、验证和落盘产物都已完成时，才返回最终 `execution_result`；如果还保留未执行候选或未完成的下游步骤，状态应视为 `partial` 或 `blocked`。
 
@@ -137,7 +122,7 @@ capabilities:
 
 输入校验应先做无损规范化再判非法，避免误拒绝大小写或等价容器；可选配置映射未覆盖的项默认与标准配置合并，除非任务明确要求完整映射。缺少 checkpoint 中非必需的审计元数据时，不得让最小合法推理命令提前退出；只有无法从用户契约、CLI、配置或安全默认值解析的必需推理语义才允许阻断。
 
-若委托 `onescience-coder`，handoff 必须携带完整 `inference_contract`，不能只传计划摘要或模型知识。coder 返回后，infer 必须在允许范围内独立核验：导入与公开签名、默认/自定义构造、预处理边界、checkpoint 变体、真实最小 CLI、全部约定输出文件及 schema。仅 `--help`、单次 forward 或自写 happy-path smoke 通过，不足以将代码生成阶段标为 success。
+需要 Coder 实现时，将完整 `inference_contract` 及引用交回编排器，不能只给摘要。取得编排器绑定的代码回执后，在允许范围内核验导入/签名、构造、预处理边界、checkpoint、真实最小 CLI 及输出 schema；需受管运行的检查再提出运行依赖，不直接调用技能。仅 `--help`、单次 forward 或自写 happy-path smoke 不足以通过契约。
 
 ## 交接边界
 
@@ -183,21 +168,15 @@ execution_result:
     next_recommendation: <下一步建议>
 ```
 
-### 下游技能
+### 依赖建议与恢复
 
-当需要生成或修改模型专用 Python pipeline、runner、adapter、绘图代码和测试时，使用 `onescience-coder`。该委托只覆盖 infer 当前步骤内的代码落盘与实现子动作；若 coder 返回后后续仍属于当前 infer 步骤，则恢复 infer 继续完成该步骤；若下一任务已超出 infer 当前职责，则交回 `onescience-orchestrator`。
+正式结果中可建议 Coder 承接代码实现、Runtime 承接受管运行、Data Analyzer 承接领域可视化，以及相应的数据准备能力。描述当前缺口、获准入口/输入、预期产物、验收条件和恢复点；`downstream` 不授予调用权，所有派发归编排器。
 
-当需要安装依赖、修复 CUDA/PyTorch、配置 conda 环境、检查硬件或提交运行时，把 package 和环境需求写入执行阶段的 runtime handoff，由 `onescience-runtime` 在执行过程中统一处理。该委托只覆盖 infer 当前步骤内的运行与环境子动作，不授权 infer 在 runtime 返回后继续选择新的业务 executor。
-
-当需要本地或远程执行、SLURM 提交、SCnet 路由、日志同步、执行诊断或运行前环境处理时，使用 `onescience-runtime`。runtime 完成后若当前任务仍属于 infer 当前步骤，则 infer 恢复并完成结果验证；若后续问题已超出 infer 的推理工作流边界，则返回 `execution_result` 给 `onescience-orchestrator` 决定下一技能。
-
-当推理结果需要领域可视化，尤其是 PDB/mmCIF/CIF 分子结构渲染时，将可视化步骤交接给 `onescience-data-analyzer`；本技能负责提供输出路径、结构元数据、置信度来源和验证标准，不在 infer 内重复维护渲染规范。
-
-当数据接入、格式转换、重网格化或可复用数据集构建成为实质性子任务时，使用 `onescience-dataset-builder` 等数据工作流技能；若该数据子任务已超出 infer 当前步骤的显式委托范围，则返回 orchestrator 决策。
+可视化依赖提供路径、结构元数据、置信度来源和标准，不在推理步骤重复实现渲染。运行依赖保留 package/环境、原业务身份和作业引用；依赖补齐后只处理未完成部分，最终固定基准评分由编排器另行派发，不将预测生成视为独立评测通过。
 
 当用户只要求规划或代码生成时，不要静默安装 package、提交远程作业或下载大型数据集。如果用户明确要求运行推理，则在完成必要的预检和授权后继续进入执行阶段。
 
-infer 只拥有当前执行步骤，不拥有全局工作流；除上述显式窄委托外，不自行决定后续交给哪个业务技能执行。
+Infer 只拥有当前推理语义与验收，不拥有全局工作流，不自行调度专家或执行技能。
 
 ## 证据规则
 
@@ -217,7 +196,6 @@ infer 只拥有当前执行步骤，不拥有全局工作流；除上述显式�
 
 至少在 `infer_workdir` 中生成或更新以下产物：
 
-- `step_handoff.json`：接收到或规范化后的 orchestrator 执行交接
 - `inference_request.json`：从 `step_handoff` 派生出的推理请求和约束
 - `model_knowledge.md`：有来源的模型事实和缺口
 - `inference_plan.md`：阶段计划、依赖、数据契约、runner 契约和验证标准

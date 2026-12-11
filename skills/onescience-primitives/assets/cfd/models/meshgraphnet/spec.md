@@ -79,5 +79,18 @@ MeshGraphNet 的架构定位是 `encode-process-decode 图消息传递`。它在
 
 # code_references
 
+BiStride 版本使用多尺度图处理和网格层级。图数据须含与下采样、上采样对应的层级与索引。
+
+- `BiStrideMeshGraphNet(self, input_dim_nodes: int, input_dim_edges: int, output_dim: int, processor_size: int=15, mlp_activation_fn: Union[str, List[str]]='relu', num_layers_node_processor: int=2, num_layers_edge_processor: int=2, num_mesh_levels: int=2, bistride_pos_dim: int=3, num_layers_bistride: int=2, bistride_unet_levels: int=1, hidden_dim_processor: int=128, hidden_dim_node_encoder: int=128, num_layers_node_encoder: Optional[int]=2, hidden_dim_edge_encoder: int=128, num_layers_edge_encoder: Optional[int]=2, hidden_dim_node_decoder: int=128, num_layers_node_decoder: Optional[int]=2, aggregation: str='sum', do_concat_trick: bool=False, num_processor_checkpoint_segments: int=0, recompute_activation: bool=False)`，`BiStrideMeshGraphNet.forward(self, node_features: Tensor, edge_features: Tensor, graph: DGLGraph, ms_edges: Iterable[Tensor]=(), ms_ids: Iterable[Tensor]=(), **kwargs) -> Tensor`（`src/onescience/models/meshgraphnet/bsms_mgn.py:31`）
+
+
+分布式实现公开三阶段入口，分别负责编码、图处理与解码。核对各阶段的图分区、消息通信及交接张量。
+
+- `MeshGraphNetDistributedStage(self, config, input_dim_nodes: int, input_dim_edges: int, output_dim: int, processor_size: int=15, hidden_dim_processor: int=128, num_layers_node_processor: int=2, num_layers_edge_processor: int=2, hidden_dim_node_encoder: int=128, num_layers_node_encoder: int=2, hidden_dim_edge_encoder: int=128, num_layers_edge_encoder: int=2, hidden_dim_node_decoder: int=128, num_layers_node_decoder: int=2, aggregation: str='sum', mlp_activation_fn: str='relu', do_concat_trick: bool=False, recompute_activation: bool=False)`，`MeshGraphNetDistributedStage.forward(self, x)`（`src/onescience/models/meshgraphnet_distributed/meshgraphnet_distributed.py:44`）
+- `MeshGraphNetStage0(self, input_dim_nodes: int, input_dim_edges: int, hidden_dim_processor: int, hidden_dim_node_encoder: int=128, num_layers_node_encoder: int=2, hidden_dim_edge_encoder: int=128, num_layers_edge_encoder: int=2, mlp_activation_fn: str='relu', recompute_activation: bool=False, config=None)`，`MeshGraphNetStage0.forward(self, node_features, edge_features) -> Tuple[torch.Tensor, torch.Tensor]`（`src/onescience/models/meshgraphnet_distributed/meshgraphnet_stage0.py:18`）
+- `MeshGraphNetStage1(self, processor_size: int=15, layer_start: int=0, layer_end: int=15, input_dim_node: int=128, input_dim_edge: int=128, num_layers_node: int=2, num_layers_edge: int=2, aggregation: str='sum', norm_type: str='LayerNorm', mlp_activation_fn: str='relu', do_concat_trick: bool=False, recompute_activation: bool=False, config=None)`，`MeshGraphNetStage1.forward(self, node_features, edge_features, graph) -> Tuple[torch.Tensor, torch.Tensor]`（`src/onescience/models/meshgraphnet_distributed/meshgraphnet_stage1.py:20`）
+- `MeshGraphNetStage2(self, output_dim: int, hidden_dim_processor: int, hidden_dim_node_decoder: int=128, num_layers_node_decoder: int=2, mlp_activation_fn: str='relu', recompute_activation: bool=False, config=None)`，`MeshGraphNetStage2.forward(self, node_features, edge_features) -> torch.Tensor`（`src/onescience/models/meshgraphnet_distributed/meshgraphnet_stage2.py:17`）
+
+
 - `{onescience_path}/onescience/src/onescience/models/cfd_benchmark/MeshGraphNet.py`
 - `{onescience_path}/onescience/examples/cfd/CFD_Benchmark/exp/`

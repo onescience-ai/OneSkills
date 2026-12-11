@@ -28,7 +28,7 @@
    - 全部 `completion_criteria` 满足 → 输出最终结果并结束
    - executor 返回 `blocked` → 先按当前规则复核并执行可用的重检、修复、重规划和独立可交付部分；只有仍存在的 `hard_blocked` 外部条件才停止等待用户处理
    - executor 返回 `failed` 且根据 failure_category 策略处理失败（见下方"失败分类策略"）
-   - 步骤墙钟超时（`step_timeout`）→ 记录 event，进入 blocked
+   - 步骤墙钟超时（`step_timeout`）按下文[步骤超时与恢复](#步骤超时与恢复)处理当前尝试。
 
 5. **不可自动决策时的处理**：若 orchestrator 自身在 planning / selection 阶段遇到歧义（如多个 executor 都可执行但无法自动判定最优选择），优先选择匹配度最高的 executor 并记录低置信度标记；不得在 autonomous_mode 下向用户提问。
 
@@ -92,22 +92,23 @@ Block 时的写入格式：
 | `code` | `delegate_to_coder`：委托 onescience-coder 修复代码后重试 | 2 次 | 冒烟测试失败 |
 | `environment` | `delegate_to_installer`：委托 onescience-installer 修复环境后重试 | 2 次 | conda 依赖缺失 |
 | `data` | `retry_re_fetch`：重新获取数据后重试 | 1 次 | 数据校验失败 |
-| `scientific` | `block_and_escalate`：立即暂停，标记为需要人工研判 | — | 论文方法不可复现 |
-| `dependency` | `block_and_escalate`：立即暂停 | — | 外部 API 不可达 |
+| `scientific` | 携正式证据重新匹配专业规划；无法消除的科学可行性阻断才blocked | 不无改动重跑 | 正常负结果与不可行性分别处理 |
+| `dependency` | 核验可补依赖并组织续接；不可消除的外部条件才blocked | 沿原owner恢复 | 外部 API 不可达 |
 | `platform` | `block_and_retry_once`：记录 event 后阻塞，重试 1 次 | 1 次 | executor 无响应 |
 | `unknown` | `block_with_diagnosis`：进入诊断，根据诊断结果再判定 | — | 无法自动分类 |
 
 - 每次执行失败/修复/重试均写入 `events` 和 `observations`。
 - 超过重试上限 → 进入 `blocked` 状态。
-- `scientific` 和 `dependency` 类别不自动重试，直接 blocked。
+- `scientific` 和 `dependency` 不无改动自动重试；先由专业方重规划或组织可补依赖，真实硬阻断才blocked。
 
-7b. **步骤超时保护**：autonomous_mode=true 时，每次调用 executor 前设置步骤墙钟预算：
+### 步骤超时与恢复
 
-- 从 `active_step.step_wallclock_budget_seconds` 获取预算，并记录 `step_started_at`。
-- executor 返回时检查 wallclock 是否超过 `step_wallclock_budget_seconds`：
-  - 未超过 → 正常流程。
-  - 超过 → 标记 `status: step_timeout`，写入 event（`event_type=step_timed_out`），进入 blocked。
-- step_timeout 导致的 blocked 恢复后重新执行时，attempt 递增，预算 = `original_budget * budget_multiplier_on_retry`。其它 blocked 先复核原因；旧策略或已消除条件直接写 `blocker_cleared` 并回 planning，不套用永久停止语义。
+自主执行调用 executor 前，从 `active_step.step_wallclock_budget_seconds` 获取本步预算并记录 `step_started_at`。超出墙钟预算时标记 `step_timeout`，写入 `step_timed_out` event。会话恢复与超时现场按同一分支处理：
+
+- 已绑定试验账本准入或仍需结算的科研试验，沿原任务、轮次、步骤、尝试和作业引用向 Runtime 查询。原尝试在途时继续观察，状态未知时补终态证据。取得终态后按[科研闭环交接](research_campaign.md)结算。新提交须确有重试授权并获得新预留，原尝试保持原身份及预算。
+- 其他任务沿用普通超时恢复策略。先进入 `blocked`，具备恢复条件且确认可以重新执行时，递增 `attempt`，按 `original_budget * budget_multiplier_on_retry` 更新本步墙钟预算，并遵守已批准的上限。
+
+其他 `blocked` 先复核原因，已消除的条件记录 `blocker_cleared` 后回规划。
 
 7c. **Event 记录**：autonomous_mode=true 时，orchestrator 必须在以下时机写入 event 到 `Task State.events`：
   - 调用 executor 前 → `step_started`

@@ -129,7 +129,7 @@ assets/<domain>/
 | `references/tc/atoms.jsonl` | 原子事实（数值级召回），每行一个 JSON，靠 `atom:<id>` tag 回链卡片 |
 | `references/tc/knowledge_evolution_log.jsonl` | 知识演进日志（预留双向反馈闭环） |
 
-> 缺口记录**不在本目录**：它是运行期写入，落工作区状态目录 `.onescience/gaps.jsonl`（`retrieval_level != full` 或门禁命中时追加）。技能树是只读知识区，不得放任何运行期可写文件，否则单次会话就会改变知识库指纹（seta3 实测撞上：`references/tc/gaps.jsonl` 跑测中被追加 923→2479 字节，导致三臂单变量前提失效）。
+> 检索缺口随本次检索结果交接。技能树是只读知识区，检索回执保存至任务产物目录。
 
 ## 6. 存量（legacy）卡与 TC 卡的共存
 

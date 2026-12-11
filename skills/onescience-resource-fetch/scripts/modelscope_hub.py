@@ -39,6 +39,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import tarfile
 import urllib.error
@@ -524,7 +525,7 @@ def _quiet_sdk_streams():
 
 
 def _via_sdk(repo_id: str, repo_type: str, dest: Path,
-             revision: Optional[str]) -> Dict[str, Any]:
+             revision: Optional[str], allow_patterns=()) -> Dict[str, Any]:
     try:
         from modelscope.hub.snapshot_download import snapshot_download  # type: ignore
     except ImportError as exc:
@@ -540,6 +541,8 @@ def _via_sdk(repo_id: str, repo_type: str, dest: Path,
     }
     if revision:
         kwargs["revision"] = revision
+    if allow_patterns:
+        kwargs["allow_patterns"] = list(allow_patterns)
     try:
         with _quiet_sdk_streams():
             local_path = snapshot_download(**kwargs)
@@ -553,7 +556,7 @@ def _via_sdk(repo_id: str, repo_type: str, dest: Path,
 
 
 def _via_cli(repo_id: str, repo_type: str, dest: Path,
-             revision: Optional[str]) -> Dict[str, Any]:
+             revision: Optional[str], allow_patterns=()) -> Dict[str, Any]:
     exe = shutil.which("modelscope")
     if not exe:
         raise FetchError(
@@ -566,6 +569,8 @@ def _via_cli(repo_id: str, repo_type: str, dest: Path,
            "--local_dir", str(dest)]
     if revision:
         cmd += ["--revision", revision]
+    if allow_patterns:
+        cmd += ["--include", *allow_patterns]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True,
                               timeout=DOWNLOAD_TIMEOUT_SECONDS)
@@ -697,7 +702,8 @@ def _atomic_fetch(name: str, cache_dir: Path, scope: Path, repo_id: str,
 # ----------------------------------------------------------------------
 
 def _via_hf(repo_id: str, repo_type: str, dest: Path,
-            revision: Optional[str], endpoint: Optional[str]) -> Dict[str, Any]:
+            revision: Optional[str], endpoint: Optional[str],
+            allow_patterns=()) -> Dict[str, Any]:
     try:
         from huggingface_hub import snapshot_download  # type: ignore
     except ImportError as exc:
@@ -711,6 +717,8 @@ def _via_hf(repo_id: str, repo_type: str, dest: Path,
     }
     if revision:
         kwargs["revision"] = revision
+    if allow_patterns:
+        kwargs["allow_patterns"] = list(allow_patterns)
     ep = endpoint or os.environ.get("HF_ENDPOINT")
     if ep:
         kwargs["endpoint"] = ep
@@ -729,7 +737,7 @@ def _via_hf(repo_id: str, repo_type: str, dest: Path,
 def fetch_hf(name: str, cache_dir: Path, repo_id: str, work_dir: Path,
              repo_type: str = "dataset", revision: Optional[str] = None,
              repo_id_source: str = "explicit",
-             endpoint: Optional[str] = None) -> FetchResult:
+             endpoint: Optional[str] = None, allow_patterns=()) -> FetchResult:
     """Materialize a HuggingFace Hub repo into ``cache_dir`` (idempotent).
 
     ``repo_id`` must be a HuggingFace ``org/name`` (or ``dataset`` namespace);
@@ -749,7 +757,8 @@ def fetch_hf(name: str, cache_dir: Path, repo_id: str, work_dir: Path,
             cache_dir.rmdir()
     return _atomic_fetch(
         name, cache_dir, scope, repo_id, repo_type, repo_id_source,
-        lambda tmp: _via_hf(repo_id, repo_type, tmp, revision, endpoint))
+        lambda tmp: _via_hf(repo_id, repo_type, tmp, revision, endpoint,
+                            *([allow_patterns] if allow_patterns else [])))
 
 
 # ----------------------------------------------------------------------
@@ -761,28 +770,55 @@ def _looks_like_archive(path: Path) -> bool:
     return any(low.endswith(sfx) for sfx in ARCHIVE_SUFFIXES)
 
 
-def _extract_archive(archive: Path, dest: Path) -> None:
-    low = archive.name.lower()
-    if low.endswith(".zip"):
-        with zipfile.ZipFile(archive) as zf:
-            zf.extractall(dest)
+@contextlib.contextmanager
+def archive_files(archive: Path):
+    """Yield regular archive members with validated relative paths and sizes."""
+    if archive.name.lower().endswith(".zip"):
+        with zipfile.ZipFile(archive) as contents:
+            yield ((item.filename, item.file_size, lambda item=item: contents.open(item))
+                   for item in contents.infolist() if not item.is_dir())
     else:
-        mode = "r:*" if (low.endswith(".gz") or low.endswith(".tgz")) else "r"
-        if low.endswith(".bz2"):
-            mode = "r:bz2"
-        with tarfile.open(archive, mode) as tf:
-            tf.extractall(dest)
-    with contextlib.suppress(OSError):
-        archive.unlink()
+        with tarfile.open(archive, "r:*") as contents:
+            yield ((item.name, item.size, lambda item=item: contents.extractfile(item))
+                   for item in contents if item.isfile())
+
+
+def archive_member_path(name: str) -> bool:
+    return bool(name and "\\" not in name and ":" not in name
+                and not Path(name).is_absolute() and ".." not in Path(name).parts)
+
+
+def url_download_name(url: str) -> Optional[str]:
+    if not URL_SCHEME_RE.match(url or ""):
+        return None
+    request = urllib.request.Request(url, method="HEAD", headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.headers.get_filename()
+    except (OSError, ValueError):
+        return None
+
+
+def _extract_archive(archive: Path, dest: Path) -> None:
+    with archive_files(archive) as members:
+        for name, _, open_member in members:
+            if not archive_member_path(name):
+                raise FetchError("archive contains an invalid path", reason=REASON_CHECKSUM)
+            target = dest / name
+            if not target.resolve().is_relative_to(dest.resolve()):
+                raise FetchError("archive member escapes destination", reason=REASON_CHECKSUM)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with open_member() as source, target.open("wb") as output:
+                shutil.copyfileobj(source, output)
 
 
 def _via_url(url: str, dest: Path, name: str,
-             max_bytes: int) -> Dict[str, Any]:
+             max_bytes: int, download_name: Optional[str] = None) -> Dict[str, Any]:
     if not URL_SCHEME_RE.match(url or ""):
         raise FetchError(
             "only http(s) direct links may be fetched: %r" % (url,),
             reason=REASON_BAD_LINK, details={"url": url})
-    base = urllib.parse.unquote(urlparse_path(url)) or name
+    base = download_name or urllib.parse.unquote(urlparse_path(url)) or name
     base = os.path.basename(base) or name
     target = dest / base
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
@@ -816,8 +852,11 @@ def _via_url(url: str, dest: Path, name: str,
                          reason=reason, details={"url": url}) from exc
     if _looks_like_archive(target):
         try:
-            _extract_archive(target, dest)
-        except (tarfile.TarError, zipfile.BadZipFile, zipfile.LargeZipFile) as exc:
+            with tempfile.TemporaryDirectory(dir=dest) as temp:
+                archive = Path(temp) / target.name
+                target.replace(archive)
+                _extract_archive(archive, dest)
+        except (tarfile.TarError, zipfile.BadZipFile, zipfile.LargeZipFile, EOFError) as exc:
             raise FetchError("archive could not be unpacked: %s" % exc,
                            reason=REASON_CHECKSUM, details={"url": url}) from exc
     return {"local_path": str(dest), "method": "url"}
@@ -829,7 +868,7 @@ def urlparse_path(url: str) -> str:
 
 def fetch_url(name: str, cache_dir: Path, url: str, work_dir: Path,
               repo_type: str = "dataset", max_bytes: int = 0,
-              repo_id_source: str = "explicit") -> FetchResult:
+              repo_id_source: str = "explicit", download_name: Optional[str] = None) -> FetchResult:
     """Download one official direct link (file or archive) into ``cache_dir``.
 
     The link is treated as an authoritative source the caller resolved; it must
@@ -845,7 +884,7 @@ def fetch_url(name: str, cache_dir: Path, url: str, work_dir: Path,
             cache_dir.rmdir()
     return _atomic_fetch(
         name, cache_dir, scope, url, repo_type, repo_id_source,
-        lambda tmp: _via_url(url, tmp, name, max_bytes))
+        lambda tmp: _via_url(url, tmp, name, max_bytes, download_name))
 
 
 # ----------------------------------------------------------------------
@@ -859,7 +898,7 @@ def fetch(name: str,
           revision: Optional[str] = None,
           allow_git_lfs_fallback: bool = False,
           repo_id_source: str = "default_convention",
-          work_dir: Optional[Path] = None) -> FetchResult:
+          work_dir: Optional[Path] = None, allow_patterns=()) -> FetchResult:
     """Materialize a ModelScope repo into ``cache_dir`` (idempotent).
 
     ``work_dir`` scopes the lock and the temporary payload to one resource name.
@@ -901,7 +940,8 @@ def fetch(name: str,
         for attempt in range(MAX_RETRIES):
             retries = attempt
             try:
-                chosen = _via_sdk(effective_repo_id, repo_type, tmp_dir, revision)
+                chosen = _via_sdk(effective_repo_id, repo_type, tmp_dir, revision,
+                                  *([allow_patterns] if allow_patterns else []))
                 break
             except FetchError as exc:
                 last_error = exc
@@ -913,12 +953,13 @@ def fetch(name: str,
 
         if chosen is None:
             try:
-                chosen = _via_cli(effective_repo_id, repo_type, tmp_dir, revision)
+                chosen = _via_cli(effective_repo_id, repo_type, tmp_dir, revision,
+                                  *([allow_patterns] if allow_patterns else []))
             except FetchError as exc:
                 last_error = exc
                 errors.append(exc)
 
-        if chosen is None and allow_git_lfs_fallback:
+        if chosen is None and allow_git_lfs_fallback and not (allow_patterns or revision):
             try:
                 chosen = _via_git_lfs(effective_repo_id, repo_type, tmp_dir)
             except FetchError as exc:

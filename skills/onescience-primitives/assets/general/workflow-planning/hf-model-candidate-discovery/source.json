@@ -1,0 +1,11 @@
+{
+  "primitive_id": "general.workflow-planning.hf-model-candidate-discovery",
+  "provider_kind": "third_party_open_source",
+  "provider_name": "Hugging Face",
+  "distillation_status": "resource_only",
+  "copied_execution_assets": false,
+  "source": {
+    "distilled_from": "huggingface/skills@6d0f08581306e0bf1e5570ba3976de3d39a14c55:skills/huggingface-best/SKILL.md",
+    "license": "Apache-2.0"
+  }
+}

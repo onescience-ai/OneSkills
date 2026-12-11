@@ -38,6 +38,8 @@ Expected outputs include figure specifications, plotting implementation notes, e
 
 Distilled from `scientific-agent-skills/skills/scientific-visualization` version `1.1`. References, three style assets, publisher profiles, and the palette-audit execution slice were copied selectively.
 
+Training guidance: [scientific-visualization](https://github.com/K-Dense-AI/scientific-agent-skills/blob/c21d13b3cc2894680229ba9959a53281acb9200e/skills/scientific-visualization/SKILL.md) at the pinned upstream revision.
+
 # knowledge_assets
 
 - `references/publication_guidelines.md`: figure integrity, accessibility, and deceptive-encoding review.

@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import os
 import platform
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -21,6 +23,94 @@ if hasattr(sys.stdout, "reconfigure"):
 def default_ssh_config_path() -> Path:
     """返回默认 SSH 配置文件路径。"""
     return Path.home() / ".ssh" / "config"
+
+
+def list_ssh_aliases(path: Path) -> list[str]:
+    """List concrete user-config aliases, including aliases from Include files."""
+    aliases = {}
+    visited = set()
+
+    def read_config(config: Path) -> None:
+        config = config.resolve()
+        if config in visited:
+            return
+        visited.add(config)
+        try:
+            lines = config.read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:
+            return
+        for line in lines:
+            directive = re.match(r"^\s*(Host|Include)\s*(?:=\s*|\s+)(.*)$", line, re.I)
+            if not directive:
+                continue
+            keyword, value = directive.groups()
+            tokens = shlex.split(value, comments=True)
+            if keyword.lower() == "host":
+                for token in tokens:
+                    if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:%-]*", token):
+                        aliases.setdefault(token.lower(), token)
+            else:
+                for token in tokens:
+                    pattern = path.parent / Path(os.path.expandvars(token)).expanduser()
+                    for included in sorted(glob.glob(str(pattern))):
+                        read_config(Path(included))
+
+    read_config(path)
+    return list(aliases.values())
+
+
+def resolve_ssh_alias(alias: str) -> dict:
+    result = subprocess.run(["ssh", "-G", "--", alias], stdin=subprocess.DEVNULL,
+                            capture_output=True, text=True, timeout=10)
+    if result.returncode:
+        raise ValueError(result.stderr.strip()[-600:] or f"OpenSSH could not resolve the Host alias {alias}.")
+    settings = dict(line.split(maxsplit=1) for line in result.stdout.splitlines() if " " in line)
+    return {"host": alias, "hostname": settings.get("hostname"), "user": settings.get("user"),
+            "port": settings.get("port"), "config_alias": alias}
+
+
+def installer_ssh_connection(data: dict | None) -> dict:
+    """Validate the SSH endpoint stored in the task configuration."""
+    connection = dict(data or {})
+    hostname, user = connection.get("hostname"), connection.get("user")
+    if not isinstance(hostname, str) or not re.fullmatch(r"[A-Za-z0-9_:][A-Za-z0-9_.:%-]*", hostname):
+        raise ValueError("runtime.ssh.hostname is required")
+    if not isinstance(user, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", user):
+        raise ValueError("runtime.ssh.user is required")
+    try:
+        port = int(connection.get("port", 22))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("runtime.ssh.port must be between 1 and 65535") from exc
+    if not 1 <= port <= 65535:
+        raise ValueError("runtime.ssh.port must be between 1 and 65535")
+    alias = connection.get("config_alias")
+    if alias and (not isinstance(alias, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:%-]*", alias)):
+        raise ValueError("runtime.ssh.config_alias is invalid")
+    connection.update(host=connection.get("host") or hostname, port=port)
+    directory = connection.pop("work_dir", None)
+    if directory and not connection.get("remote_work_dir"):
+        connection["remote_work_dir"] = directory
+    return connection
+
+
+def run_installer_ssh(connection: dict, script: str, timeout: int | None) -> subprocess.CompletedProcess[str]:
+    connection = installer_ssh_connection(connection)
+    argv = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+            "-o", "StrictHostKeyChecking=accept-new"]
+    if alias := connection.get("config_alias"):
+        resolved = installer_ssh_connection(resolve_ssh_alias(alias))
+        fields = ("hostname", "user", "port")
+        if any(resolved[field] != connection[field] for field in fields):
+            raise ValueError("SSH alias endpoint changed. Verify and import the alias again.")
+        destination = alias
+    else:
+        argv.extend(["-p", str(connection["port"]), "-l", connection["user"],
+                     "-o", f"HostName={connection['hostname']}"])
+        if identity := connection.get("identity_file"):
+            argv.extend(["-i", os.path.expanduser(identity)])
+        destination = connection["hostname"]
+    return subprocess.run([*argv, "--", destination, "bash", "-ls"], input=script,
+                          capture_output=True, text=True, timeout=timeout)
 
 
 def safe_alias(host: str) -> str:

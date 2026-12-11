@@ -26,6 +26,8 @@ curl -f -C - -o GPUMD-v4.6.dtk2604-09Apr2026.tar.gz "$PACKAGE_URL"
 
 ## runtime_environment
 
+运行本原语时，默认必须执行 `module load sghpc-mpi-gcc/26.3` 和 `module load sghpcdas/25.6` 加载 MPI 和 DTK 运行环境。
+
 默认先 `module use /work2/share/sghpc_sdk/modulefiles/`，加载 `sghpc-mpi/26.10-gcc` 和 `compiler/dtk/26.04`，随后 source 包内 `env.sh`。模块不存在时先检查 `module avail`，再明确传 `--modulepath`、`--mpi-module`、`--dtk-module`；不要直接加载包含代理凭据或模块重置的外部构建脚本。`--check` 只检查模块和动态库。
 
 # cluster_execution

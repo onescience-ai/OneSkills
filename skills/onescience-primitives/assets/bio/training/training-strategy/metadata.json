@@ -1,0 +1,11 @@
+{
+  "name": "training-strategy",
+  "type": "training",
+  "domain": "bio",
+  "version": "1.1.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "为单细胞和组学比较从头训练、冻结、微调、半监督及少数类损失，核对对齐目标、有效标签、查询映射与完整续训。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:training-strategy", "scVI", "scANVI", "数据注册", "微调", "单细胞", "半监督", "长尾损失"]
+}

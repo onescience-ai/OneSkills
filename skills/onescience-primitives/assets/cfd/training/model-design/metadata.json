@@ -1,0 +1,11 @@
+{
+  "name": "model-design",
+  "type": "training",
+  "domain": "cfd",
+  "version": "1.1.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "按流场网格、监督、预测时距和物理约束选择卷积、神经算子、原生网格图或求解器混合方案，比较边界处理、跨网格接口和有效空间尺度。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:model-design", "FNO", "DeepONet", "MeshGraphNet", "PINN", "神经算子", "等变", "非规则网格", "守恒"]
+}

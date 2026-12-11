@@ -37,6 +37,7 @@ export OMP_NUM_THREADS={cluster.cpus_per_task}
 export MASTER_ADDR=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | head -n 1)
 export MASTER_PORT={env_vars.MASTER_PORT}
 
+# onescience:training-entry
 torchrun \
   --nnodes={cluster.nodes} \
   --nproc_per_node={cluster.gpus_per_node} \

@@ -2,9 +2,9 @@
 
 1. Match the task to `general.tools.scikit_survival` by domain, package, workflow, or artifact type.
 2. Retrieve the summary content first and inspect `knowledge_assets` when detailed guidance is needed.
-3. Bind task-specific inputs, versions, and provenance before choosing an execution route.
+3. Bind event indicators, duration, censoring or competing-risk encoding and prediction type; fit preprocessing only on training samples.
 4. Hand off computation to a reviewed executor, notebook, or future execution asset.
-5. Return outputs with limitations, validation checks, and source assumptions.
+5. Report survival metrics with evaluation horizons, censoring-distribution source and supported time range; classification accuracy is not a replacement.
 
 # source_usage_signals
 

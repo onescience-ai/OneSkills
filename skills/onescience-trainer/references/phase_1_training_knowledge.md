@@ -25,6 +25,8 @@
 
 ## 抽取内容
 
+训练优化或多路线对照才请求 Training Knowledge 的七类策略与相应领域适配，分开标注原生协议、已证实本地知识和待验候选。不要因来源是外部训练 recipe 更换已有原生默认。
+
 将 `training_knowledge.md` 保存到 `trainer_workdir`，并把它作为后续 codegen 与 execution 阶段读取的权威知识文件。在 `training_knowledge.md` 中记录以下字段：
 
 - 任务身份：名称、来源、任务族、训练目标、输出目标
@@ -40,7 +42,7 @@
 
 ## 继续训练与微调判定
 
-必须显式区分以下语义：
+`training_contract.mode` 的 `scratch|init|resume|finetune` 分别映射到下列既有模式，保留原生 CLI 参数，不另造训练模式。必须显式区分以下语义：
 
 - `train_from_scratch`：无外部权重或只使用随机初始化
 - `init_from_checkpoint`：只加载模型权重，不恢复训练状态

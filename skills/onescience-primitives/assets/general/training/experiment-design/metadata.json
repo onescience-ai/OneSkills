@@ -1,0 +1,20 @@
+{
+  "name": "experiment-design",
+  "type": "training",
+  "domain": "general",
+  "version": "1.2.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-03",
+  "description": "用于比较模型、组件或训练策略时建立基线、对照和消融，冻结划分、预算、指标与随机种子，并用独立数据确认收益。",
+  "tags": [
+    "model-training",
+    "train:scope:common",
+    "train:topic:experiment-design",
+    "基线",
+    "消融",
+    "实验预算",
+    "随机种子",
+    "独立确认"
+  ]
+}

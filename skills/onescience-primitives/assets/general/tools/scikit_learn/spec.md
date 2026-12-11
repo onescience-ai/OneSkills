@@ -57,3 +57,5 @@ No source scripts were promoted in this batch. Source-side file counts were: ref
 # provenance
 
 Distilled from `scientific-agent-skills/skills/scikit-learn`.
+
+Training guidance: [scikit-learn](https://github.com/K-Dense-AI/scientific-agent-skills/blob/c21d13b3cc2894680229ba9959a53281acb9200e/skills/scikit-learn/SKILL.md) at the pinned upstream revision.

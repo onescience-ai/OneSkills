@@ -2,16 +2,14 @@
 
 ## Conclusion
 
-No. A primitive is not limited to four files.
-
-The four core files are only the minimum bundle:
+A primitive uses either metadata plus a single `knowledge.md`, or the four-file form:
 
 - `metadata.json`
 - `spec.md`
 - `usage.md`
 - `workflow_planning.md`
 
-They are the smallest unit that can be retrieved, reasoned about, and bound into a plan.
+Both forms support retrieval and planning. Preserve the existing shape and level-1/2 headings when updating a primitive; merge knowledge into its relevant modules.
 
 ## Bundle Layers
 
@@ -23,7 +21,7 @@ The core bundle carries the primitive identity, contract, usage surface, and wor
 
 Optional `references/` files extend the primitive with read-only source guidance, examples, migration notes, or upstream explanations.
 
-Every copied reference should be registered in `metadata.json.knowledge_assets` with:
+For the extended metadata form, register every copied reference in `metadata.json.knowledge_assets` with:
 
 - relative path
 - title
@@ -31,6 +29,8 @@ Every copied reference should be registered in `metadata.json.knowledge_assets` 
 - source locator
 - SHA-256
 - media type
+
+Canonical nine-field cards keep necessary guidance and source citations in the body; they do not gain extension fields to attach references.
 
 ### 3. Execution layer
 
@@ -55,25 +55,30 @@ When another primitive depends on the distilled capability, record it through:
 - `provenance`
 - `contracts`
 
-That keeps integration auditable without creating a permanent bridge skill.
+These are existing extension fields, not additions to canonical nine-field metadata. Canonical cards express supported dependencies with resolvable tags. Both forms preserve provenance without a permanent bridge skill.
 
 ## Distillation Flow
 
 1. Inventory the source skill or third-party capability.
-2. Classify the target shape: primitive, expert, executor, or split.
+2. Classify the target shape: merge into a primitive, use an independent resource, adapt an existing expert, or propose a missing expert/executor responsibility.
 3. Distill the source knowledge into the core bundle.
-4. Normalize `primitive_id`, provider metadata, and provenance.
+4. Follow the target metadata contract: keep existing provider/provenance fields; canonical nine-field cards record source tags and body provenance without extra fields.
 5. Decide whether references or execution assets should be copied.
 6. Optionally preserve source scripts/templates as inert `source_payloads` when the next migration step needs them.
 7. Connect consumers that already depend on the capability.
 8. Return a result that records what was created, what was withheld, and what still needs review.
 
+## Orchestra 固定提交盘点
+
+使用 `scripts/build_orchestra_ledger.py --source-root <checkout> --output <ledger.json>`，以 Git 树核对固定提交中的源路径及本地落点证据。用 `implemented`、`partial`、`pending`、`deferred` 记录状态，同名命中本身只作为候选。
+
 ## Decision Rules
 
 - `resource_only`: default for documentation, planning knowledge, workflows, databases, datasets, output formats, and unstable code.
 - `resource_with_execution_assets`: only when runnable assets are necessary and can be safely whitelisted.
-- `propose_executor`: when the source has stable inputs, outputs, and repeatable validation evidence.
-- `propose_expert`: when the main value is judgment, fallback, or planning rather than fixed execution.
+- Independent knowledge collections may use a resource skill, including planning knowledge.
+- `propose_executor`: reuse an existing executor first; propose a new one only for a distinct execution gap with stable inputs, outputs and validation.
+- `propose_expert`: adapt overlapping task-planning responsibilities into existing experts first; propose a new expert only for the remaining independent planning responsibility.
 - `split`: when one source skill mixes tools, databases, workflows, output formats, or multiple task chains.
 
 ## Practical Rule

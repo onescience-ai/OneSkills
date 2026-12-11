@@ -1,0 +1,11 @@
+{
+  "name": "evaluation",
+  "type": "training",
+  "domain": "matchem",
+  "version": "1.1.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "按原单位评估性质与能量力应力，区分稳定性筛选、晶体生成、结构弛豫与长时 MD，报告有效分母、独立切片和科学护栏。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:evaluation", "原子势", "力误差", "动力学", "分子性质", "AUC", "凸包稳定性", "晶体生成", "NVE"]
+}

@@ -1,0 +1,11 @@
+{
+  "name": "optimization",
+  "type": "training",
+  "domain": "bio",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "定位生信模型的供体覆盖、稀有类错分、批次过校正、空间边界与缺模态退化，以最小对照及独立验证决定优化或回退。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:optimization", "单细胞", "类不平衡", "批次效应", "空间边界", "缺失模态"]
+}

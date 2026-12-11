@@ -20,6 +20,8 @@
 
 ## 指标和多卡口径
 
+重启后相同步号可能来自不同尝试。对照分析保留 run/attempt、event 文件、step/墙钟及重复策略；仅在确认恢复身份后合并，不取重复步号的最大值作为改进。方法参考：Orchestra Research `773a52944ba4747a18bd4ae9ade53fff041adcbc`（MIT）`13-mlops/tensorboard/SKILL.md`。
+
 单 rank 的基本 tags：`loss/train/step/loss`、`loss/validation/step/loss`、`lr/train/group_N`；提供真实 sample_count/elapsed_seconds 时另记 `throughput/train/step/throughput`。训练 loss 是调用方传入的真实更新点值，不声称自动形成跨微批窗口均值。
 
 普通 DDP 原生基础后端仅全局 rank 0 写事件；loss/throughput tag 将 step 改为 rank_0。它表示 rank 0 实际输入，不能冒称全局。其余 rank 不建 writer，不启动 OneScience aggregate，不新增 all_reduce/barrier。若已有全局统计，可在任务工作区适配并显式标注真实口径；不把共享示例升级为隐含全局实现。每次 attempt 使用独立目录，旧事件和旧后端状态不自动恢复。

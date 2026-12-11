@@ -1,0 +1,11 @@
+{
+  "name": "experiment-design",
+  "type": "training",
+  "domain": "climate",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "用于设计气象训练基线、单步和闭环比较、极端加权与分辨率消融；对齐起报、参考场、时效、网格、样本分布与集合成本，设独立确认。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:experiment-design", "气候态", "业务预报基线", "起报对齐", "极端消融", "集合预算"]
+}

@@ -1,0 +1,11 @@
+{
+  "name": "experiment-design",
+  "type": "training",
+  "domain": "matchem",
+  "version": "1.1.0",
+  "visibility": "public",
+  "created_at": "2026-12-02",
+  "updated_at": "2026-12-02",
+  "description": "为材料性质、原子势与晶体生成定义可比基线、迁移及损失消融、等标注或等算力对照、独立科学确认和验证预算。",
+  "tags": ["model-training", "train:scope:domain", "train:topic:experiment-design", "成分基线", "零样本", "力权重", "课程训练", "轨迹分组", "DFT 预算"]
+}
