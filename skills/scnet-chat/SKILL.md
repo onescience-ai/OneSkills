@@ -79,7 +79,7 @@ capabilities:
 Runsite 可请求只读站点查询。复用已配置的 SCNet 账号，查询当前账号可用的 Slurm 集群及队列，回传区域、集群标识、队列和设备事实。按实际工具能力补充远端根目录，并交 Runsite 继续自动选路。
 
 1. **确定用户意图**：识别用户是想查询作业、管理文件、查看账户信息还是切换区域
-2. **检查配置**。Runtime 派发时通过 `ONESCIENCE_CONFIG_PATH` 绑定 Runsite 回执中的任务配置。兼容独立调用时从当前任务目录向上查找配置。缺少项目运行配置时向编排器报告 Runsite 依赖。
+2. **检查配置**。Runtime 派发时通过 `ONESCIENCE_CONFIG_PATH` 绑定 Runsite 回执中的任务配置。有 `scnet_env` 引用时，每次调用以 `ONESCIENCE_SCNET_ENV` 指向该文件。缓存按任务配置和凭证文件区分。兼容独立调用时从当前任务目录向上查找配置。缺少项目运行配置时向编排器报告 Runsite 依赖。
 3. **执行命令**（根据操作系统选择正确的启动脚本）：
    - **macOS/Linux**: `./scripts/run "自然语言命令"`
    - **Windows**: `./scripts/run.bat "自然语言命令"`

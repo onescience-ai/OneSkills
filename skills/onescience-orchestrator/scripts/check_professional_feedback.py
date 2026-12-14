@@ -121,15 +121,15 @@ def checked_ref(workspace, reference):
     return {"path": str(path.relative_to(workspace)), "sha256": digest}
 
 
-def campaign_state(workspace):
+def campaign_state(workspace, task_id=None):
     runtime = Path(__file__).resolve().parents[2] / "onescience-runtime/scripts"
     if str(runtime) not in sys.path:
         sys.path.insert(0, str(runtime))
     from experiment_admission import load_ledger
-    from job_lifecycle import read
+    from task_paths import read_task_state, task_state_path
 
     workspace = workspace.resolve()
-    state = read(workspace / ".onescience/task_state.json")
+    state = read_task_state(task_state_path(workspace, task_id), task_id)
     campaign = state["research_campaign"]
     flags = state.get("execution_flags", {})
     authorized = (flags.get("execution_allowed") is not False
@@ -246,13 +246,14 @@ def review_development(workspace, state, ledger, diagnostic):
                "development_contract": campaign["development_contract"]}
 
 
-def commit_freeze(workspace, output, *, diagnostic=None):
+def commit_freeze(workspace, output, *, diagnostic=None, task_id=None):
     """Commit the current accepted development decision as an immutable receipt."""
     workspace = workspace.resolve()
-    state, ledger = campaign_state(workspace)
+    state, ledger = campaign_state(workspace, task_id)
+    from task_paths import task_state_path
     campaign = state["research_campaign"]
     path = (workspace / output).resolve()
-    if not path.is_relative_to(workspace) or path == workspace / ".onescience/task_state.json":
+    if not path.is_relative_to(workspace) or path == task_state_path(workspace, task_id):
         raise ValueError("invalid freeze receipt path")
     if campaign.get("selection_frozen") is True:
         from campaign_rounds import verify_selection_freeze
@@ -279,15 +280,17 @@ def commit_freeze(workspace, output, *, diagnostic=None):
     return {**payload, "freeze_receipt": receipt}
 
 
-def close_campaign(workspace, *, diagnostic=None):
+def close_campaign(workspace, *, diagnostic=None, task_id=None):
     """Apply the scientific outcome to Task State after the agreed delivery steps."""
     workspace = workspace.resolve()
-    campaign_state(workspace)
+    campaign_state(workspace, task_id)
+    from task_paths import task_state_path
     from campaign_rounds import development_contract, verify_selection_freeze
     from job_lifecycle import exclusive_file_lock, write
 
-    with exclusive_file_lock(workspace / ".onescience/experiment-ledger.lock"):
-        state, ledger = campaign_state(workspace)
+    state_path = task_state_path(workspace, task_id)
+    with exclusive_file_lock(state_path.with_name("experiment-ledger.lock")):
+        state, ledger = campaign_state(workspace, task_id)
         campaign = state["research_campaign"]
         if state.get("active_step", {}).get("status") in {"pending", "running"}:
             raise ValueError("complete the active delivery step before closing the task")
@@ -317,7 +320,7 @@ def close_campaign(workspace, *, diagnostic=None):
             outcome = summarize(contract["confirmation_criteria"], evaluation)
             if outcome["all_required_met"]:
                 state.update(status="complete", current_phase="complete")
-                write(workspace / ".onescience/task_state.json", state)
+                write(state_path, state)
                 return {"action": "closed", "status": "complete", **outcome}
             if not campaign.get("stop_proposal"):
                 return {"action": "review_followup", **outcome}
@@ -334,7 +337,7 @@ def close_campaign(workspace, *, diagnostic=None):
         if stop["scope"] != "objective":
             return {"action": "review_followup", **outcome}
         state.update(status="partial", current_phase="partial")
-        write(workspace / ".onescience/task_state.json", state)
+        write(state_path, state)
         return {"action": "closed", "status": "partial", **outcome}
 
 
@@ -398,6 +401,7 @@ def main():
 def campaign_main(action, argv):
     parser = argparse.ArgumentParser(description="Review or commit an accepted campaign decision.")
     parser.add_argument("--workspace", type=Path, required=True)
+    parser.add_argument("--task-id")
     if action == "commit-freeze":
         parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--development-diagnostic")
@@ -409,11 +413,11 @@ def campaign_main(action, argv):
                   if args.development_diagnostic else None)
     try:
         if action == "commit-freeze":
-            result = commit_freeze(args.workspace, args.output, diagnostic=diagnostic)
+            result = commit_freeze(args.workspace, args.output, diagnostic=diagnostic, task_id=args.task_id)
         elif action == "close-campaign":
-            result = close_campaign(args.workspace, diagnostic=diagnostic)
+            result = close_campaign(args.workspace, diagnostic=diagnostic, task_id=args.task_id)
         else:
-            state, ledger = campaign_state(args.workspace)
+            state, ledger = campaign_state(args.workspace, args.task_id)
             result = review_development(args.workspace.resolve(), state, ledger, diagnostic)
     except (KeyError, OSError, TypeError, ValueError) as exc:
         parser.error(str(exc))

@@ -15,6 +15,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "onescience-runtime/scripts"))
+from task_paths import site_workspace, task_state_path
+
 
 HISTORY_FIELDS = {
     "messages", "conversation_history", "execution_transcript", "task_state",
@@ -26,27 +29,11 @@ SNAPSHOT_FIELDS = (
 )
 
 
-def bind_task_filesystem(state, step):
-    if state.get("task_filesystem_required") is True and "task_filesystem" not in state:
-        raise ValueError("the task requires a bound filesystem policy")
-    for field in ("task_filesystem", "remote_task_filesystem"):
-        if field not in state:
-            if field in step or field in step["task_context"] or field in (step.get("inputs") or {}):
-                raise ValueError(f"{field} must be bound by Task State")
-            continue
-        policy = mapping(state[field], field)
-        if field == "task_filesystem":
-            output_root = state.get("output_root")
-            if not isinstance(output_root, str) or policy.get("write_root") != output_root:
-                raise ValueError("task filesystem write_root must equal the bound output_root")
-        else:
-            target = (step.get("inputs") or {}).get("execution_target") or {}
-            if target.get("remote_work_dir") and target["remote_work_dir"] != policy.get("write_root"):
-                raise ValueError("remote task filesystem write_root must match Runsite")
-        for location in (step, step["task_context"], step.get("inputs") or {}):
-            if field in location and location[field] != policy:
-                raise ValueError(f"handoff cannot override {field}")
-        step[field] = copy.deepcopy(policy)
+def remove_legacy_filesystem_fields(step):
+    for source in (step, step["task_context"], step.get("inputs")):
+        if isinstance(source, dict):
+            for field in ("task_filesystem", "remote_task_filesystem", "task_filesystem_required"):
+                source.pop(field, None)
 
 
 def mapping(value, name):
@@ -182,12 +169,24 @@ def bind_claim_validation(state, step, detail_id):
 def bind_artifact_layout(state, step):
     """Project placement rules without changing step inputs or artifact references."""
     active = state.get("active_step") or {}
-    scope = ".onescience"
+    metadata = ".onescience"
+    if state.get("output_root"):
+        workspace = Path(state["output_root"]).resolve()
+        state_path = task_state_path(workspace, step["task_id"])
+        task_dir = site_workspace(workspace, state_path)
+        metadata = state_path.parent.relative_to(workspace).as_posix()
+        for key, path in (("task_dir", task_dir), ("task_state_path", state_path)):
+            for source in (state, step, step["task_context"]):
+                if key in source and source[key] != str(path):
+                    raise ValueError(f"{key} belongs to a different task")
+            if task_dir != workspace or key in state:
+                step[key] = str(path)
+    scope = metadata
     if active.get("step_id") == step["step_id"] and "round_index" in active:
         number = active["round_index"]
         if type(number) is not int or number < 1:
             raise ValueError("round_index must be a positive integer")
-        scope = f".onescience/round_{number}"
+        scope = f"{metadata}/round_{number}"
 
     paths = {
         "models": "models", "scripts": "scripts", "configs": "configs",
@@ -195,7 +194,7 @@ def bind_artifact_layout(state, step):
         "pretrained_weights": "weights/pretrained", "trained_weights": "weights/trained",
         "predictions": "outputs/predictions", "figures": "outputs/figures",
         "reports": "outputs/reports", "evaluation_outputs": "outputs/evaluation",
-        "logs": "logs", "paper2code_work": ".onescience/paper2code_work",
+        "logs": "logs", "paper2code_work": f"{metadata}/paper2code_work",
     }
     overrides = mapping(state.get("task_layout", {}), "task_layout")
     unknown = overrides.keys() - paths.keys()
@@ -208,9 +207,12 @@ def bind_artifact_layout(state, step):
     paths.update({name: f"{scope}/{name}" for name in (
         "handoff", "planning", "training", "inference", "runtime", "evaluation", "analysis",
     )})
-    paths.update({name: f".onescience/{name}" for name in (
+    paths.update({name: f"{metadata}/{name}" for name in (
         "environment", "resources", "knowledge",
     )})
+    if metadata != ".onescience":
+        paths["environment"] = f"{metadata}/.onescience/environment"
+        paths["runtime"] = scope.replace(metadata, ".onescience", 1) + "/runtime"
     if "artifact_layout" in step and step["artifact_layout"] != paths:
         raise ValueError("handoff artifact_layout conflicts with the prepared task layout")
     step["artifact_layout"] = paths
@@ -233,7 +235,8 @@ def bind_execution_site(state, step):
     root = state.get("output_root")
     if not isinstance(root, str) or not root:
         raise ValueError("execution_site requires the task output_root")
-    task_dir = Path(root).resolve()
+    workspace = Path(root).resolve()
+    task_dir = site_workspace(workspace, task_state_path(workspace, step["task_id"]))
     config = task_dir / ".onescience" / "onescience.json"
     if binding.get("config_path") != str(config):
         raise ValueError(f"execution_site must bind {config}")
@@ -318,7 +321,15 @@ def prepare(state, handoff):
         step["output_root"] = copy.deepcopy(state["output_root"])
     bind_artifact_layout(state, step)
     bind_execution_site(state, step)
-    bind_task_filesystem(state, step)
+    remove_legacy_filesystem_fields(step)
+    if state.get("scnet_env") and step["execution_skill"] in {"onescience-runtime", "onescience-runsite", "scnet-chat"}:
+        inputs = mapping(step.setdefault("inputs", {}), "inputs")
+        reference = state["scnet_env"]
+        if not isinstance(reference, str) or not Path(reference).is_absolute():
+            raise ValueError("scnet_env must be an absolute credential file reference")
+        if inputs.get("scnet_env", reference) != reference:
+            raise ValueError("scnet_env conflicts with the current task")
+        inputs["scnet_env"] = reference
     # A spec-delivery step can be part of a larger code-delivery task.
     if "completion_scope" in state:
         step.setdefault("completion_scope", state["completion_scope"])

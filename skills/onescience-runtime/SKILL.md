@@ -110,11 +110,9 @@ Runtime 决定当前运行职责内的命令、通道操作和基础诊断；需
 
 用户请求或 handoff 明确要求训练监控时，先读取 `references/training_monitoring.md`，通过 resource 获取公共接口与验收知识；沿用当前运行治理和 installer 预检，不修改训练代码。普通训练不主动新增监控。仅查看或只读诊断既有数据时只执行获准的只读分支，不因下文默认运行流程启动训练、汇总、安装或改写配置；数据、作业、代码接入和展示状态分别报告。
 
-## 任务文件系统绑定
+## 任务路径与连接
 
-按 Task State 中的本地或远端策略启动业务进程。直接运行和单节点 Slurm 作业都通过隔离启动器启动脚本及其子进程。启动器无法应用已绑定策略时退出。托管 SCNet 与多节点 Slurm 在目标通道能对所有工作进程执行相同策略时才可承接受隔离任务。
-
-上传、调度连接和产物回收使用任务已绑定的目录与连接。业务进程按策略读取外部数据和运行环境，缓存、临时文件和日志写入任务目录。历史作业的查询、取消和回收沿用其原始记录。 [Task State 文件系统绑定](../onescience-orchestrator/references/task_state_contract.md#状态结构) · [任务文件访问规则](../onescience-orchestrator/SKILL.md#任务文件访问规则)
+本地、SSH、Slurm 和 SCNet 使用各自原生通道。按交接的 `task_dir` 读取站点配置和环境回执，按 `output_root` 和 `task_id` 定位任务状态和作业记录。工作目录与业务产物目录分别绑定。上传、提交、查询和回收复用该任务的连接和凭证引用。历史作业沿用已记录的目录、连接和作业身份。[任务路径](../onescience-orchestrator/references/task_state_contract.md#状态结构)
 
 ## 执行流程
 

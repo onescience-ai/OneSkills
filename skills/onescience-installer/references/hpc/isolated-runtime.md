@@ -16,6 +16,6 @@ python3 scripts/hpc_runtime.py --workspace "$task_dir" --package "$package_json"
 
 ## 计算节点运行库和设备验收
 
-1. 用 Runtime 的 `prepare_slurm_job.py --hpc-runtime` 解析已绑定站点的队列资源并保存回执。用 `hpc_slurm.py --workspace "$task_dir" --resolution "$resolution"` 在任务内渲染探测与正式作业入口。Task State 绑定 `allocated_dcu: true` 与空 `devices`。Runtime 通过原生 Slurm 提交生成的 `.onescience/hpc/probe.slurm`，工作目录和日志路径均在任务内。
-2. 等待节点探测退出码为 0。由 Installer 将探测输出中的 `hpc_runtime` 原样录入 `preflight_result`。在与正式作业匹配的文件权限下核验库解析、分配设备数量、rocBLAS 和构建指定的 FFT 尺寸。文件隔离与库和设备检查在同一次探测中生效。失败时保留 Slurm 和探测日志并返回具体缺项。
-3. 正式作业通过 Runtime 的 `job_lifecycle.py` 提交。指定 `.onescience/hpc/run.slurm`、资源回执及包含 `hpc_runtime` 节点验收结果的 `preflight_result`，用通常的作业引用观察结果。此分支绑定原生 HPC 运行库。资源、隔离策略、程序与依赖内容都由已绑定入口复核。
+1. 用 Runtime 的 `prepare_slurm_job.py --hpc-runtime` 解析已绑定站点的队列资源并在任务目录保存回执。用 `hpc_slurm.py --workspace "$task_dir" --resolution "$resolution"` 渲染探针与正式作业。通过原生 Slurm 提交 `.onescience/hpc/probe.slurm`。
+2. 等待节点探测退出码为 0。Installer 将探测输出中的 `hpc_runtime` 原样录入 `preflight_result`。核验动态库解析、分配设备数量、rocBLAS 和构建指定的 FFT 尺寸。失败时保留 Slurm 和探测日志并返回具体缺项。
+3. 用 Runtime 的 `job_lifecycle.py` 提交，`local_work_dir` 指向 `task_dir`，入口为 `.onescience/hpc/run.slurm`。传入资源回执及包含 `hpc_runtime` 节点验收结果的 `preflight_result`。提交时核对资源、程序、运行库与探针绑定。

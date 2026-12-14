@@ -1,7 +1,9 @@
 import concurrent.futures
 import hashlib
 import json
+import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -14,8 +16,10 @@ sys.path.insert(0, str(SKILLS / "onescience-runtime" / "scripts"))
 sys.path.insert(0, str(SKILLS / "onescience-orchestrator" / "scripts"))
 
 import job_backend as backend
-from job_lifecycle import Journal, verify_launch_script, write
+import hpc_slurm
+from job_lifecycle import Journal, read_passed_preflight, verify_launch_script, write
 from resume_runtime_job import resume
+from task_paths import task_state_path
 
 
 class JobLifecycleTests(unittest.TestCase):
@@ -49,17 +53,95 @@ class JobLifecycleTests(unittest.TestCase):
                             "execution_skill": "onescience-runtime"},
         })
 
-    def test_bound_task_policy_cannot_be_overridden(self):
+    def test_shared_workspace_recovers_each_task_with_external_work_directory(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        work = Path(directory.name)
+        (work / "run.sh").write_text("echo running\n")
+        spec = {**self.spec, "local_work_dir": str(work), "required_artifacts": []}
+
+        def run(task_id):
+            path = task_state_path(self.root, task_id, initialize=True)
+            write(path, {"task_id": task_id, "active_step": {"step_id": "step", "status": "running"},
+                         "constraints": [task_id], "task_filesystem_required": True})
+            journal = Journal(self.root, task_id, "step", 1)
+            record, _ = journal.submit(spec)
+            return record
+
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            first, second = pool.map(run, ("first", "second"))
+        self.assertNotEqual(first["local_log_dir"], second["local_log_dir"])
+        for record in (first, second):
+            task_id = record["task_id"]
+            self.assertEqual(resume(self.root, task_id=task_id)["constraints"], [task_id])
+            self.assertEqual(record["local_work_dir"], str(work))
+            journal = Journal(self.root, task_id, "step", 1)
+            for _ in range(100):
+                if journal.observe()[0]["execution_state"] == "succeeded":
+                    break
+                time.sleep(0.05)
+            self.assertEqual(journal.load()["execution_state"], "succeeded")
+        with self.assertRaisesRegex(ValueError, "task_id"):
+            resume(self.root)
+
+    def test_external_work_logs_and_manifest_survive_recovery(self):
+        with tempfile.TemporaryDirectory(prefix="job with spaces ") as directory:
+            work = Path(directory)
+            logs = work / "custom logs"
+            manifest = work / "resume.json"
+            write(manifest, {})
+            (work / "run.sh").write_text(
+                'test "$ONESCIENCE_JOB_WORK_DIR" = "$PWD" || exit 2\n'
+                'echo ready > "$ONESCIENCE_JOB_LOG_DIR/stdout.log"\n'
+                'echo complete > output\n'
+            )
+            spec = {**self.spec, "local_work_dir": directory, "local_log_dir": str(logs),
+                    "resume_manifest_path": str(manifest)}
+            self.job.submit(spec)
+            record = self.wait_for(lambda job: job["sync_status"] == "complete")
+            self.assertIn(str(logs / "stdout.log"), record["logs"])
+            self.assertEqual(record["resume_manifest_path"], str(manifest))
+            self.assertEqual(self.job.submit(spec)[0]["marker"], record["marker"])
+            self.assertEqual((work / "output").read_text().strip(), "complete")
+
+    def test_external_receipt_still_requires_original_digest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "preflight.json"
+            write(path, {"preflight_result": {"status": "passed"}})
+            binding = {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+            self.assertEqual(read_passed_preflight(self.root, binding)["status"], "passed")
+            write(path, {"preflight_result": {"status": "passed", "updated": True}})
+            with self.assertRaisesRegex(ValueError, "fingerprint"):
+                read_passed_preflight(self.root, binding)
+            with self.assertRaisesRegex(ValueError, "escapes"):
+                read_passed_preflight(self.root, {**binding, "path": "../preflight.json"})
+
+    def test_old_attempt_fingerprint_still_reattaches(self):
         state = self.root / ".onescience/task_state.json"
         state.parent.mkdir()
-        write(state, {"task_id": "task", "task_filesystem": {"write_root": str(self.root.resolve())}})
-        (self.work / "run.sh").write_text("exit 0\n")
+        policy = {"write_root": "/old/path"}
+        write(state, {"task_id": "task", "task_filesystem": policy})
+        with self.job.lock(create=True):
+            record = self.job.new(self.spec)
+        fields = {key: record[key] for key in ("channel", "owner", "local_work_dir", "target",
+                  "resume_manifest_path", "required_artifacts", "budget", "parent", "requested_job_name",
+                  "configuration_fingerprint", "local_log_dir")}
+        fields["task_filesystem"] = policy
+        record["task_filesystem"] = policy
+        record["fingerprint"] = hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
+        record["submission_state"] = "submitting"
+        with self.job.lock(create=True):
+            self.job.save(record)
         with patch.object(backend, "submit") as submit:
-            with self.assertRaisesRegex(ValueError, "cannot override"):
-                self.job.submit({**self.spec, "task_filesystem": {"write_root": str(self.work.resolve())}})
+            with patch.object(self.job, "refresh", side_effect=lambda job: (job, False)):
+                resumed, permitted = self.job.submit(self.spec)
+                self.assertFalse(permitted)
+                self.assertEqual(resumed["marker"], record["marker"])
+                with self.assertRaisesRegex(ValueError, "coordinates changed"):
+                    self.job.submit({**self.spec, "target": {"script": "other.sh"}})
         submit.assert_not_called()
 
-    def test_slurm_uses_bound_policy_without_separate_isolation_preflight(self):
+    def test_slurm_ignores_legacy_policy(self):
         state = self.root / ".onescience/task_state.json"
         state.parent.mkdir()
         policy = {"write_root": str(self.root.resolve()), "read_only": [], "devices": []}
@@ -68,9 +150,63 @@ class JobLifecycleTests(unittest.TestCase):
         with patch.object(backend, "submit", return_value={"job_id": "123", "cluster": None}) as submit:
             with patch.object(self.job, "refresh", side_effect=lambda record: (record, False)):
                 record, _ = self.job.submit({**self.spec, "channel": "local_slurm"})
-        self.assertEqual(record["task_filesystem"], policy)
+        self.assertNotIn("task_filesystem", record)
         self.assertEqual(record["submission_state"], "submitted")
         submit.assert_called_once()
+
+    def test_native_slurm_preserves_multinode_request_and_hpc_probe(self):
+        script = "#!/bin/bash\n#SBATCH --nodes=2\nexit 0\n"
+        job = {"channel": "local_slurm", "target": {"script": "run.sh", "work_dir": str(self.work)},
+               "marker": "marker", "job_name": "example", "identity": None}
+        with patch.object(backend, "command", return_value=subprocess.CompletedProcess([], 0, "321")) as run:
+            self.assertEqual(backend.submit(job, script)["job_id"], "321")
+        self.assertNotIn("--nodes=1", run.call_args.args[1])
+        wrapper = run.call_args.kwargs["stdin"]
+        self.assertIn("#SBATCH --nodes=2", wrapper)
+        self.assertIn("/bin/bash -- run.sh", wrapper)
+        cluster = {"partition": "p", "cpus_per_task": 4, "memory": "4G", "time_limit": "01:00:00"}
+        for action in ("probe", "run"):
+            hpc = hpc_slurm.render(self.root, cluster, self.work, self.work / "receipt", action)
+            self.assertIn(f"hpc_launch.py {action}", hpc)
+            self.assertNotIn("--policy", hpc)
+
+    def test_ssh_collection_reuses_credentials_and_attempt_log_directory(self):
+        target = {"host": "worker", "work_dir": "/shared", "script": "run.sh",
+                  "ssh_port": 2202, "ssh_identity_file": "/keys/key a"}
+        with self.job.lock(create=True):
+            record = self.job.new({**self.spec, "channel": "ssh_direct", "target": target})
+        with patch.object(backend, "command", return_value=subprocess.CompletedProcess([], 0)) as run:
+            self.job.sync(record)
+        command = run.call_args.args[1]
+        self.assertEqual(shlex.split(command[command.index("-e") + 1]), backend.ssh_options(target))
+        self.assertIn(f"worker:/shared/logs/{record['marker']}/", command)
+
+    def test_scnet_attempt_keeps_its_credential_reference_and_separate_cache(self):
+        spec = {**self.spec, "channel": "scnet_mcp",
+                "target": {"provider": "scnet-chat", "region": "test", "work_dir": "/shared"}}
+        caches = set()
+        for task_id in ("one", "two"):
+            path = task_state_path(self.root, task_id, initialize=True)
+            reference = path.parent / "auth.env"
+            reference.write_text("SCNET_USER=same\n")
+            write(path, {"task_id": task_id, "scnet_env": str(reference)})
+            journal = Journal(self.root, task_id, "step", 1)
+            record, permitted = journal.submit(spec)
+            self.assertTrue(permitted)
+            self.assertEqual(record["scnet_env"], str(reference))
+            write(path, {"task_id": task_id, "scnet_env": "/other"})
+            recovered, permitted = journal.submit(spec)
+            self.assertFalse(permitted)
+            self.assertEqual(recovered["scnet_env"], str(reference))
+            result = subprocess.check_output(
+                [sys.executable, "-B", "-c",
+                 "from config import get_cache_path; from config_manager import load_config; "
+                 "assert load_config()['user'] == 'same'; print(get_cache_path())"],
+                cwd=SKILLS / "scnet-chat/scripts", env={**os.environ, "ONESCIENCE_SCNET_ENV": str(reference)},
+                text=True,
+            )
+            caches.add(result.strip())
+        self.assertEqual(len(caches), 2)
 
     def test_deferred_compute_checks_require_the_same_preflight_in_the_launch_receipt(self):
         script = self.work / "run_job.slurm"

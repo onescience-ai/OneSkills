@@ -30,6 +30,11 @@ ldd "$(command -v {runtime.python})" 2>&1 | grep "not found" | while read -r lin
 done || echo "[INFO] ldd check skipped or all libraries resolved"
 echo "--- End shared library check ---"
 
-cd {script.work_dir}
-mkdir -p logs
-{runtime.python} {script.code_path} > >(tee logs/stdout.log) 2> >(tee logs/stderr.log >&2)
+if [[ -n "${ONESCIENCE_JOB_WORK_DIR:-}" ]]; then
+    cd -- "$ONESCIENCE_JOB_WORK_DIR"
+else
+    cd -- {script.work_dir}
+fi
+log_dir="${ONESCIENCE_JOB_LOG_DIR:-logs}"
+mkdir -p -- "$log_dir"
+{runtime.python} {script.code_path} > >(tee "$log_dir/stdout.log") 2> >(tee "$log_dir/stderr.log" >&2)

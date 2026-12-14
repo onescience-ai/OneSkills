@@ -1,6 +1,6 @@
 # 远端站点
 
-按已有配置和任务约束确认接入方式及调度模式，核验目标连接。平台接入通过实际可用的资源接口获取集群和队列。独立配置 SCNet 时使用已有账号和 `scnet_config.py check-login`。SSH 使用 `ssh_config.py check` 或 `probe_remote_env.py` 做只读验证。软件环境交 Installer 校验。
+按已有配置和任务约束确认接入方式及调度模式，核验目标连接。平台接入通过实际可用的资源接口获取集群和队列。SCNet 有 `scnet_env` 引用时使用 `scnet_config.py --scnet-env <scnet_env> check-login`，同一任务沿用该凭证文件。SSH 使用 `ssh_config.py check` 或 `probe_remote_env.py` 做只读验证。软件环境交 Installer 校验。
 
 ## SSH 连接信息
 

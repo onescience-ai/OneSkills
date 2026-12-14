@@ -49,6 +49,9 @@ from config import (
 )
 
 
+from utils import write_cache
+
+
 class Logger:
     """日志管理器"""
     
@@ -592,8 +595,7 @@ class CacheManager:
     def save(self, cache: Dict[str, Any]):
         """保存缓存文件"""
         try:
-            with open(get_cache_path(), 'w', encoding='utf-8') as f:
-                json.dump(cache, f, ensure_ascii=False, indent=2)
+            write_cache(get_cache_path(), cache)
             self.logger.success(f"缓存已保存到: {get_cache_path()}")
         except Exception as e:
             self.logger.error(f"保存缓存文件失败: {e}")
@@ -1251,8 +1253,7 @@ def switch_default_cluster(cluster_name: str) -> bool:
         cache['_meta'] = cache.get('_meta', {})
         cache['_meta']['updated_at'] = int(time.time())
         
-        with open(cache_path, 'w', encoding='utf-8') as f:
-            json.dump(cache, f, ensure_ascii=False, indent=2)
+        write_cache(cache_path, cache)
         
         print(f"\n✓ 成功切换默认区域为: {cluster_name}")
         print(f"  区域 ID: {target_id}")

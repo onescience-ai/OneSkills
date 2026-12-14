@@ -7,6 +7,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "onescience-research-review/scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "onescience-runtime/scripts"))
+from task_paths import read_task_state, task_state_path
 from compile_evidence import artifact_verifier, index, reproducibility_lines
 from verify_review import digest, ids, indexed, reviewed_claims, text
 
@@ -123,13 +125,14 @@ def main():
     parser.add_argument("--evidence-index", type=Path, required=True)
     parser.add_argument("--artifact-root", type=Path, required=True)
     parser.add_argument("--workspace", type=Path, required=True)
+    parser.add_argument("--task-id")
     parser.add_argument("--final-report", type=Path, required=True)
     parser.add_argument("--outcome", type=Path, help="Defaults to <final-report-stem>.outcome.json")
     parser.add_argument("--manifest", type=Path, help="Optional export file index")
     args = parser.parse_args()
     try:
         workspace = args.workspace.resolve(strict=True)
-        state_path = (workspace / ".onescience/task_state.json").resolve(strict=True)
+        state_path = task_state_path(workspace, args.task_id)
         path = args.final_report.resolve()
         outcome_path = (args.outcome or path.with_suffix(".outcome.json")).resolve()
         outputs = [path, outcome_path] + ([args.manifest.resolve()] if args.manifest else [])
@@ -137,7 +140,7 @@ def main():
             raise ValueError("task state or final report escapes the workspace")
         if len(set(outputs)) != len(outputs) or any(item.exists() for item in outputs):
             raise ValueError("report outputs must be distinct new files")
-        package, result = finalize(json.loads(state_path.read_bytes()), workspace, args.package,
+        package, result = finalize(read_task_state(state_path, args.task_id), workspace, args.package,
                                    args.evidence_index, args.review, args.artifact_root)
         verify = None
         if any("reproducibility" in run for run in package["runs"]):

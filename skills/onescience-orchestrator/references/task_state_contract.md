@@ -10,7 +10,7 @@
 
 初始化时按用户的最终交付目标设置 `completion_scope`。包含获准训练和科学评测的任务从初始化起使用 `scientific_result`，即使首个步骤只是站点或环境检查。单步回执按各自执行结果填写。Trainer 和 Runtime 根据任务范围与 `execution_flags` 校验训练授权。历史状态的范围录错时，由编排器核对原始请求后修正并记录依据，提交入口只校验已绑定的任务范围。
 
-新业务执行或训练资源准备由 Runtime 承接，并使用任务级 `execution_site`。将 Installer 验证输出的 `binding` 原样登记，包含 `config_path`、两份回执路径、目标身份、执行三元组以及站点、请求和 Conda 摘要。运行参数保存在 `<output_root>/.onescience/onescience.json`。受此绑定约束的活动步骤设置 `active_step.execution_site_required=true`、`active_step.execution_skill=onescience-runtime`。首次触发或换目标时刷新绑定，同一目标的其他步骤复用它。详见[执行站点与环境交接](execution_handoff_contract.md#执行站点与环境交接)。
+新业务执行或训练资源准备由 Runtime 承接，并使用任务级 `execution_site`。将 Installer 验证输出的 `binding` 原样登记，包含 `config_path`、两份回执路径、目标身份、执行三元组以及站点、请求和 Conda 摘要。运行参数保存在 `<task_dir>/.onescience/onescience.json`。受此绑定约束的活动步骤设置 `active_step.execution_site_required=true`、`active_step.execution_skill=onescience-runtime`。首次触发或换目标时刷新绑定，同一目标的其他步骤复用它。详见[执行站点与环境交接](execution_handoff_contract.md#执行站点与环境交接)。
 
 `research_campaign.trial_minimum_costs` 以步骤 ID 对应已采纳的正整数最低有效成本，使用父预算的单位。它引用专业规格所需的执行量，供新 Trainer 预留核验。用户声明的总上限及来源与算力估算和实际采纳的账本额度分别记录。
 
@@ -18,9 +18,11 @@
 
 ## 状态结构
 
-初始化 Task State 时记录宿主提供的 `task_filesystem`。独占的 `write_root` 与 `output_root` 一致，指向当前任务目录。家目录及公共 workspace 根不可作为独占任务目录。`read_only` 记录获准只读访问的绝对路径，`devices` 记录目标已分配的设备路径。任务要求绑定文件系统策略时设置 `task_filesystem_required: true`。 [任务文件访问规则](../SKILL.md#任务文件访问规则)
+先确定 `task_id` 和业务产物根 `output_root`。使用 `python <runtime>/scripts/task_paths.py --workspace <output_root> --task-id <task_id>` 解析并创建管理目录。用返回的 `task_state_path` 原子读写状态，已有文件先校验任务身份。新任务使用 `.onescience/tasks/<任务标识>/task_state.json`，历史任务按匹配的 `.onescience/task_state.json` 恢复。文件访问按[宿主与目标端权限](../SKILL.md#任务文件访问规则)执行。
 
-远端 Runsite 完成后，以同样的字段登记 `remote_task_filesystem`。它的 `write_root` 与 Runsite 回执中的实际远端工作目录一致，默认源自 `~/workspace/<任务名>`。本地和远端分别使用各自目标的绝对路径。子步骤、子进程和重试继承绑定，不能覆盖策略。
+返回的 `task_dir` 供 Runsite、Installer、Slurm 准备和 HPC 工具使用。站点配置和回执在 `<task_dir>/.onescience/` 下。业务代码、数据和本地 `local_work_dir` 可独立指定，远端工作目录来自 Runsite。SSH 使用站点绑定的端口和密钥路径。SCNet 可记录 `scnet_env` 绝对路径，密钥与令牌由凭证提供方保存。
+
+作业生命周期、恢复、预算、冻结和报告工具以 `output_root` 为 `--workspace`，按 `--task-id` 选取状态。账本操作在输入 JSON 传 `task_id`，恢复也可从唤醒事件读取身份。
 
 以下展示可用状态结构，按实际阶段记录；空的可选字段不要求预填。专家提案不保存 `confidence`，回退只有一份 `fallback`；旧状态中的冗余字段只作历史记录。
 
@@ -311,7 +313,7 @@ blocked -> planning       (当前规则复核后 blocker 已消除或可通过�
 | level_2_scope_affecting | 影响范围但不改变核心目标 | auto_with_log | 数据子集大小调整 |
 | level_3_goal_altering | 涉及核心目标变化或外部资源硬阻塞 | block_and_escalate | 数据替代方案选择 |
 
-当 level_3 决策被阻塞（blocked）时，orchestrator 写入 `.onescience/task_state.json`，包含决策选项和 fallback 配置。若 wallclock 超过 `level_3_fallback_timeout_seconds` 无人响应，自动使用 `fallback` 选项解除阻塞。
+当 level_3 决策被阻塞（blocked）时，orchestrator 写入 当前任务的 `task_state_path`，包含决策选项和 fallback 配置。若 wallclock 超过 `level_3_fallback_timeout_seconds` 无人响应，自动使用 `fallback` 选项解除阻塞。
 
 ## 探索预算
 
@@ -410,7 +412,7 @@ orchestrator 职责：
   - 旧状态兼容迁移后：`state_migrated`
   - 复核确认 blocker 已消除后：`blocker_cleared`
 - executor 可以通过 `execution_result.events` 回传其内部的子事件（如内部重试、内部修复），由 orchestrator 合并到 `Task State.events` 中。
-- `events` 中的内容写入 `.onescience/task_state.json`，归档时随 state 一起保存。
+- `events` 中的内容写入当前任务的 `task_state_path`，归档时随 state 一起保存。
 
 ### 报告交付与当前模型设计意图
 

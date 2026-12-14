@@ -58,7 +58,8 @@ class SlurmPreparationTests(unittest.TestCase):
                 self.assertEqual("training invoked" in result.stdout, launches)
 
     def test_selects_idle_candidate_and_renders_bound_conda_and_dcu_modules(self):
-        result = self.choose(self.busy + "\n" + self.idle, {"resource_requirements": {"device_memory_gib": 16}})
+        request = {"autonomous_mode": True, "resource_requirements": {"device_memory_gib": 16}}
+        result = self.choose(self.busy + "\n" + self.idle, request)
         self.assertEqual(result["job_cluster"]["partition"], "second")
         script = self.task / "run_job.slurm"
         preparation.render_dcu(script, {"runtime": self.runtime}, result, "train.py", ["--name", "with space"])
@@ -135,13 +136,33 @@ class SlurmPreparationTests(unittest.TestCase):
 
     def test_all_busy_returns_choices_and_selected_queue_can_wait(self):
         busy_nodes = self.busy + "\n" + self.idle.replace("State=IDLE", "State=ALLOCATED")
-        result = self.choose(busy_nodes)
-        self.assertEqual(result["next_action"], "choose_slurm_partition")
-        self.assertEqual([row["partition"] for row in result["candidates"]], ["first", "second"])
-        self.assertEqual(self.choose(busy_nodes, selected="first")["job_cluster"]["partition"], "first")
-        queued = self.choose(busy_nodes, request={"autonomous_mode": True})
-        self.assertEqual(queued["selection"]["available_nodes"], 0)
-        self.assertEqual(queued["job_cluster"]["partition"], "first")
+        for autonomous_mode in (False, True):
+            with self.subTest(autonomous_mode=autonomous_mode):
+                request = {"autonomous_mode": autonomous_mode}
+                result = self.choose(busy_nodes, request)
+                self.assertEqual(result["status"], "partial")
+                self.assertEqual(result["next_action"], "choose_slurm_partition")
+                self.assertEqual([row["partition"] for row in result["candidates"]], ["first", "second"])
+                self.assertEqual([row["available_nodes"] for row in result["candidates"]], [0, 0])
+
+                queued = self.choose(busy_nodes, request, selected="second")
+                self.assertEqual(queued["status"], "resolved")
+                self.assertEqual(queued["job_cluster"]["partition"], "second")
+                self.assertEqual(queued["selection"]["available_nodes"], 0)
+
+    def test_only_compatible_busy_queue_can_wait(self):
+        self.runtime["cluster"] = self.runtime["cluster"][:1]
+        result = self.choose(self.busy)
+        self.assertEqual(result["status"], "resolved")
+        self.assertEqual(result["job_cluster"]["partition"], "first")
+        self.assertEqual(result["selection"]["available_nodes"], 0)
+
+    def test_explicit_partition_can_wait_when_another_partition_has_capacity(self):
+        request = {"job_resources": {"partition": "first"}}
+        result = self.choose(self.busy + "\n" + self.idle, request)
+        self.assertEqual(result["status"], "resolved")
+        self.assertEqual(result["job_cluster"]["partition"], "first")
+        self.assertEqual(result["selection"]["available_nodes"], 0)
 
     def test_memory_cap_checks_the_requested_cpu_count(self):
         self.runtime["cluster"] = self.runtime["cluster"][1:]
@@ -217,6 +238,16 @@ class SlurmPreparationTests(unittest.TestCase):
             verify_slurm_queue(self.task, job, script.replace("#SBATCH -p second", "#SBATCH -p first"))
         verify_slurm_queue(self.task, job, script)
         self.assertEqual(job["slurm_partition"], "second")
+        with TemporaryDirectory() as directory:
+            work = Path(directory)
+            external = work / "job_resources.json"
+            external.write_bytes(resolution.read_bytes())
+            receipt = work / "installer.json"
+            receipt.write_bytes(preflight.read_bytes())
+            preparation.prepare(self.task, {}, resolution_path=external, preflight_path=receipt,
+                                script=work / script_path, entry="train.py")
+            verify_slurm_queue(self.task, {**job, "resource_resolution_path": str(external)},
+                               (work / script_path).read_text())
 
 
 if __name__ == "__main__":

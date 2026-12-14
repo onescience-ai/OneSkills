@@ -6,13 +6,18 @@ import sys
 
 runtime_scripts = Path(__file__).resolve().parents[2] / "onescience-runtime" / "scripts"
 sys.path.insert(0, str(runtime_scripts))
-from job_lifecycle import Journal, read, scoped
+from job_lifecycle import Journal, read
+from task_paths import read_task_state, task_state_path
 from job_backend import TERMINAL
 
 
-def resume(workspace, event=None):
+def resume(workspace, event=None, task_id=None):
     root = workspace.resolve(strict=True)
-    state = read(scoped(root, ".onescience/task_state.json"))
+    task_id = task_id or (event or {}).get("task_id")
+    state_path = task_state_path(root, task_id)
+    if event and not state_path.is_file():
+        return {"action": "ignore", "reason": "different_attempt"}
+    state = read_task_state(state_path, task_id)
     step = state.get("active_step") or {}
     if state.get("status") in {"complete", "complete_with_caveats"} or step.get("status") in {
         "done", "failed", "demo_pass", "unverified"
@@ -59,10 +64,11 @@ def resume(workspace, event=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", required=True, type=Path)
+    parser.add_argument("--task-id")
     parser.add_argument("--event", type=Path, help="optional host wake hint JSON")
     args = parser.parse_args()
     try:
-        print(json.dumps(resume(args.workspace, read(args.event) if args.event else None), ensure_ascii=False))
+        print(json.dumps(resume(args.workspace, read(args.event) if args.event else None, args.task_id), ensure_ascii=False))
         return 0
     except (KeyError, TypeError, ValueError, OSError) as error:
         print(str(error), file=sys.stderr)

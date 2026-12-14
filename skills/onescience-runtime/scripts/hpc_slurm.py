@@ -8,7 +8,7 @@ import shlex
 import shutil
 import sys
 
-from task_filesystem import normalize_policy
+from task_paths import bound_path
 
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -24,14 +24,8 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def fingerprint(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode()).hexdigest()
-
-
-def preparation(workspace, resolution_path, policy):
-    resolution_path = (workspace / resolution_path).resolve()
-    if not resolution_path.is_relative_to(workspace):
-        raise ValueError("HPC resource resolution must be inside the workspace")
+def preparation(workspace, resolution_path):
+    resolution_path = bound_path(workspace, resolution_path)
     resolution = load(resolution_path)
     cluster = resolution["job_cluster"]
     config = workspace / ".onescience/onescience.json"
@@ -42,20 +36,18 @@ def preparation(workspace, resolution_path, policy):
     verify_handoff(site, workspace, config)
     profile = site["execution_profile"]
     if (profile.get("run_site"), profile.get("execution_mode")) != ("local", "slurm"):
-        raise ValueError("the isolated HPC launcher requires a native local Slurm site")
+        raise ValueError("the HPC launcher requires a native local Slurm site")
     if resolution["status"] != "resolved" or resolution.get("binding", {}).get("site_config_sha256") != site["config_sha256"]:
         raise ValueError("HPC resources differ from the configured Slurm site")
     if (cluster["nodes"], cluster["gpus_per_node"], cluster["ntasks_per_node"]) != (1, 1, 1):
-        raise ValueError("the isolated HPC launcher requires a single node, task and DCU")
-    if policy.get("allocated_dcu") is not True or Path(policy["write_root"]) != workspace:
-        raise ValueError("the task policy must bind the Slurm-allocated DCU")
+        raise ValueError("the HPC launcher requires a single node, task and DCU")
     controls = workspace / CONTROL
     if controls.resolve() != controls or (workspace / INSTALL).resolve() != workspace / INSTALL:
         raise ValueError("HPC control files must be inside the task workspace")
     program = (workspace / INSTALL)
     installation = load(program)["hpc_runtime"]
     if installation["probe"]["kind"] != "hip":
-        raise ValueError("the isolated Slurm HPC launcher requires the declared HIP probe")
+        raise ValueError("the Slurm HPC launcher requires the declared HIP probe")
     for field, pattern in {
         "partition": r"[A-Za-z0-9_.-]+", "gpu_type": r"[A-Za-z0-9_-]+",
         "cpus_per_task": r"[1-9][0-9]*", "memory": r"[0-9]+[KMGTP]?",
@@ -73,44 +65,37 @@ def render(workspace, cluster, controls, program, action):
         f"--mem={cluster['memory']}", f"--time={cluster['time_limit']}",
     )
     command = ["/usr/bin/python3", "-B", str(controls / "hpc_launch.py"), action,
-               "--workspace", str(workspace), "--receipt", str(program),
-               "--policy", str(controls / "policy.json")]
-    if action == "probe":
-        command = ["/usr/bin/python3", "-I", str(controls / "task_filesystem.py"),
-                   "--policy-file", str(controls / "policy.json"), "--cwd", str(workspace), "--", *command]
+               "--workspace", str(workspace), "--receipt", str(program)]
     return "\n".join(["#!/bin/bash", *(f"#SBATCH {item}" for item in directives),
                       "set -eu", "exec " + shlex.join(command), ""])
 
 
 def scripts_to_bind():
     return (
-        SCRIPTS / "hpc_launch.py", SCRIPTS / "task_filesystem.py",
+        SCRIPTS / "hpc_launch.py",
         SCRIPTS.parents[1] / "onescience-installer/scripts/hpc_runtime.py",
     )
 
 
-def verify_submission(workspace, job, preflight, script):
-    policy = job["task_filesystem"]
-    cluster, controls, program = preparation(workspace, job["resource_resolution_path"], policy)
+def verify_submission(workspace, job, preflight, script, *, project=None):
+    resolution_path = (project or workspace) / job["resource_resolution_path"]
+    cluster, controls, program = preparation(workspace, resolution_path)
     if job["channel"] != "local_slurm" or Path(job["target"]["work_dir"]) != workspace:
-        raise ValueError("isolated HPC launch must use the bound local Slurm workspace")
+        raise ValueError("HPC launch must use the bound local Slurm workspace")
     evidence = (preflight or {}).get("hpc_runtime") or {}
     if (evidence.get("status") != "passed" or not evidence.get("job_id") or not evidence.get("node")
             or evidence.get("partition") != cluster["partition"]
-            or evidence.get("receipt_sha256") != sha256(program)
-            or evidence.get("policy_sha256") != fingerprint(policy)):
-        raise ValueError("a passed compute-node HPC preflight for this runtime and policy is required")
+            or evidence.get("receipt_sha256") != sha256(program)):
+        raise ValueError("a passed compute-node HPC preflight for this runtime is required")
     checks = evidence.get("checks") or {}
     probe = load(program)["hpc_runtime"]["probe"]
-    if any(checks.get(key) != "passed" for key in ("dynamic_loader", "filesystem_isolation", "rocblas")):
+    if any(checks.get(key) != "passed" for key in ("dynamic_loader", "rocblas")):
         raise ValueError("the compute-node HPC preflight did not pass its required checks")
     if checks.get("visible_devices") != probe["devices"] or checks.get("fft_sizes") != probe["fft_sizes"]:
         raise ValueError("the compute-node HPC preflight used different DCU or FFT requirements")
     for source in scripts_to_bind():
         if sha256(source) != sha256(controls / source.name):
             raise ValueError("the staged HPC launch code differs from the skill")
-    if normalize_policy(load(controls / "policy.json")) != policy:
-        raise ValueError("the staged HPC policy differs from the bound policy")
     if script != render(workspace, cluster, controls, program, "run"):
         raise ValueError("the HPC Slurm script differs from the preflight launch binding")
     return load(workspace / ".onescience/onescience.json")["runtime"]
@@ -122,13 +107,10 @@ def main():
     parser.add_argument("--resolution", required=True)
     args = parser.parse_args()
     workspace = args.workspace.resolve(strict=True)
-    state = load(workspace / ".onescience/task_state.json")
-    policy = normalize_policy(state["task_filesystem"])
-    cluster, controls, program = preparation(workspace, args.resolution, policy)
+    cluster, controls, program = preparation(workspace, args.resolution)
     controls.mkdir(parents=True, exist_ok=True)
     for source in scripts_to_bind():
         shutil.copy2(source, controls / source.name)
-    (controls / "policy.json").write_text(json.dumps(policy, sort_keys=True) + "\n", encoding="utf-8")
     for action in ("probe", "run"):
         path = controls / (action + ".slurm")
         path.write_text(render(workspace, cluster, controls, program, action), encoding="utf-8")

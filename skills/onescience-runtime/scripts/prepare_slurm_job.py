@@ -9,6 +9,7 @@ import sys
 
 from job_backend import command
 from job_lifecycle import parse_passed_preflight
+from task_paths import bound_path
 from job_resource_guard import accelerator_family, attach, verify_attachment
 from resolve_job_resources import FIELDS, quantity, resolve
 from environment_setup import deferred_input_files, render_overlay_setup, render_startup_guard
@@ -146,16 +147,16 @@ def choose(runtime, request, identity, work_dir, selected=None):
             continue
         exclusive = accelerator_family(cluster["gpu_type"]) == "dcu"
         slots = available_nodes(rows, cluster, exclusive)
-        choice = {**cluster, "available_nodes": slots}
-        if slots >= cluster["nodes"] or selected == cluster["partition"]:
-            return {**result, "exclusive": exclusive, "selection": choice}
-        choices.append(choice)
+        selection = {**cluster, "available_nodes": slots}
+        result = {**result, "exclusive": exclusive, "selection": selection}
+        if slots >= cluster["nodes"]:
+            return result
+        choices.append(result)
+    if len(choices) == 1:
+        return choices[0]
     if choices:
-        if request.get("autonomous_mode") is True:
-            choice = choices[0]
-            result = next(row for row in compatible if row["job_cluster"]["partition"] == choice["partition"])
-            return {**result, "exclusive": accelerator_family(choice["gpu_type"]) == "dcu", "selection": choice}
-        return {"status": "partial", "next_action": "choose_slurm_partition", "candidates": choices}
+        return {"status": "partial", "next_action": "choose_slurm_partition",
+                "candidates": [choice["selection"] for choice in choices]}
     return {"status": "conflict", "reason": "compatible_slurm_partitions_not_accepting_jobs"}
 
 
@@ -252,7 +253,7 @@ def prepare(task_dir, request, selected=None, script=None, entry=None, arguments
     mode = (runtime.get("environment") or {}).get("mode", "direct")
     field = "overlay" if mode == "overlay" else "conda"
     if hpc_runtime and script is not None:
-        raise ValueError("render isolated HPC jobs with hpc_slurm.py")
+        raise ValueError("render HPC jobs with hpc_slurm.py")
     if not hpc_runtime and not runtime.get(field):
         return {"status": "partial", "next_action": "onescience-installer",
                 "installer_reason": "task_environment_binding", "config_path": str(config_path)}
@@ -279,9 +280,7 @@ def prepare(task_dir, request, selected=None, script=None, entry=None, arguments
                           "request_sha256": json_digest(request)}
     launch_inputs = None
     if resolution_path is not None:
-        resolution_path = (task_dir / resolution_path).resolve()
-        if not resolution_path.is_relative_to(task_dir):
-            raise ValueError("resource resolution must be inside the task directory")
+        resolution_path = bound_path(task_dir, resolution_path)
         raw = resolution_path.read_bytes()
         result = json.loads(raw)
         if result.get("binding") != resolution_binding or result.get("status") != "resolved":
@@ -308,9 +307,7 @@ def prepare(task_dir, request, selected=None, script=None, entry=None, arguments
     if result["status"] == "resolved" and "job_cluster" in result:
         result["binding"] = resolution_binding
     if result["status"] == "resolved" and script is not None:
-        script = (task_dir / script).resolve()
-        if not script.is_relative_to(task_dir):
-            raise ValueError("rendered script must be inside the task directory")
+        script = bound_path(task_dir, script)
         if mode == "overlay" or receipt.get("site_digest_version") == 2:
             verified = verify_environment(helpers, task_dir, runsite_snapshot=snapshot)
         environment_sha256 = verified["binding"][f"{field}_sha256"] if verified else None
@@ -323,9 +320,7 @@ def prepare(task_dir, request, selected=None, script=None, entry=None, arguments
         if launch_inputs is not None and preflight_path is None:
             raise ValueError("rendering a saved resolution requires the Installer preflight receipt")
         if preflight_path is not None:
-            preflight_path = (task_dir / preflight_path).resolve()
-            if not preflight_path.is_relative_to(task_dir):
-                raise ValueError("Installer preflight must be inside the task directory")
+            preflight_path = bound_path(task_dir, preflight_path)
             raw_preflight = preflight_path.read_bytes()
             preflight_sha = hashlib.sha256(raw_preflight).hexdigest()
             preflight = parse_passed_preflight(raw_preflight)
@@ -385,11 +380,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--task-dir", type=Path, required=True)
     parser.add_argument("--input", type=Path, required=True)
-    parser.add_argument("--selected-partition")
+    parser.add_argument("--selected-partition", help="Resume with the partition selected by the user")
     parser.add_argument("--script", type=Path)
     parser.add_argument("--resolution", type=Path, help="Reuse the resolved resources without another queue query")
     parser.add_argument("--preflight-receipt", type=Path)
-    parser.add_argument("--hpc-runtime", action="store_true", help="resolve resources for the isolated HPC launcher")
+    parser.add_argument("--hpc-runtime", action="store_true", help="resolve resources for the HPC launcher")
     parser.add_argument("--entry")
     parser.add_argument("--entry-arg", action="append", default=[])
     args = parser.parse_args()

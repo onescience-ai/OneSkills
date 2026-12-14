@@ -32,9 +32,9 @@ curl -f -C - -o dcu-vasp642-25Aug2026-dtk2604-all.tar.gz "$PACKAGE_URL"
 
 单 DCU 或多 DCU 用 `--dcus N`；多 DCU 每 MPI 进程绑定一个 DCU。依赖非空 `WAVECAR`、`CHGCAR` 的重启算例要注意它们在重跑时会被归档。用 `squeue`、`sacct`、`slurm-作业号.out` 和 `OUTCAR` 跟踪与检查；只有终态正常、退出码 0、无 VASP 致命错误且最终结果满足用户期望，才能报告验证通过。`sbatch` 接收、HIP 初始化、FFT 规划或 `DAV` 迭代都只是中间状态。
 
-## DTK 26.04 构建的隔离运行验证
+## DTK 26.04 构建的运行库验证
 
-105 原子硼结构 HSE06 算例在 DCU 上曾依次暴露动态依赖、设备枚举、架构数据、FFT 内核和栈空间问题。复现时使用正式作业的隔离入口验证以下要求。
+105 原子硼结构 HSE06 算例在 DCU 上曾依次暴露动态依赖、设备枚举、架构数据、FFT 内核和栈空间问题。复现时使用正式作业的运行入口验证以下要求。
 
 - HIP 动态加载 `libamd_comgr.so`、`libhsa-runtime64.so` 和 `libhydmi.so`。暂存时保留对应版本文件及无版本别名。设备枚举还需要当前账号的 NSS 信息、已分配的设备和必要的只读内核接口。该站点补充 `/sys/dev/char` 后，`hipGetDeviceCount` 返回一张卡。
 - MKL 动态加载同版本的 `libmkl_def.so.1`。设备报告的 `gfx_target_version=90306` 对应 `gfx936`，该构建需要匹配的 `rocblas/library_gpu5/` 数据。

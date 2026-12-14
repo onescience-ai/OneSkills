@@ -31,7 +31,7 @@ MACE 原语用于材料原子体系的机器学习势函数规划：当任务目
 - 数据契约：输入文件格式、字段名、单位、元素表和划分策略。
 - 模型超参：cutoff、层数、通道数、角动量、相关阶数、径向基设置。
 - 训练配置：loss 权重、batch size、学习率、EMA/SWA、早停和评估间隔。
-- 运行方式：demo YAML、直接训练命令、dry-run 检查结果和输出目录策略。
+- 运行方式为所选入口、对应配置、启动目录、解析检查结果和输出目录。
 - 验证计划：能量 MAE、力 MAE、stress/virial 检查、MD 稳定性和部署 smoke test。
 - 风险清单：字段不匹配、单位错配、cutoff 不兼容、元素缺失、内存不足和下游不稳定。
 
@@ -40,13 +40,13 @@ portable 分支逐项交付文件身份/配置、原生导入和 strict 状态�
 # procedure
 1. 确认任务是否是原子尺度势函数问题，并判断需要 energy-only、energy-force、energy-force-stress 还是偶极扩展。
 2. 检查 extxyz/xyz 数据字段，明确 `energy_key`、`forces_key`、`stress_key` 或 `virials_key`，抽样核对单位和 shape。
-3. 建立元素表和原子参考能策略：小规模可从 `isolated` 或显式 E0s 开始，跨 DFT 设置时避免盲用 `average`。
+3. 建立元素表和原子参考能策略。按所用入口核对如何读取孤立原子参考能、提供显式 `E0s` 或通过 `average` 从训练集拟合。跨 DFT 设置时核对参考能口径。
 4. 选择训练路线：
    - 数据少或体系接近预训练覆盖范围：使用 `foundation_model` 微调。
    - 数据量充足或体系差异大：从头训练并显式搜索 `r_max`、`num_channels`、`max_L`。
-5. 设定模型结构：先用 demo 稳定配置作为 baseline，再按精度和显存调整通道数、角动量和 interaction 层数。
+5. 选取与训练任务和当前入口相符的基线配置，再按精度和显存调整通道数、角动量和 interaction 层数。
 6. 设定 loss 权重：力主导任务提高 `forces_weight`，含晶胞力学任务加入并核验 `stress_weight`。
-7. 运行 `run.sh --dry-run`，检查数据文件、环境变量、launcher、输出目录和最终训练命令。
+7. 按 [使用说明](usage.md#launch) 选择入口。已有 OneScience 安装时，核对原生 CLI 或平铺 YAML 的参数解析。使用源码 demo 时，核对匹配的 `run.sh`、配套 YAML 和展开后的训练命令，两种方式均检查启动目录、输入可读性和输出位置。
 8. 执行短训练 smoke test，确认 forward、loss、checkpoint 和评估表正常。
 9. 完整训练后用测试集、异常构型和下游 MD/relaxation 评估模型。
 10. 若要部署到 LAMMPS 或 ASE，单独验证导出模型与原训练模型在同一 batch 上输出一致。
@@ -58,7 +58,7 @@ portable 分支逐项交付文件身份/配置、原生导入和 strict 状态�
 - 数据字段和单位必须在训练、验证、评估、部署中保持一致。
 - 含应力训练时必须明确 stress 与 virial 的转换关系、符号和体积归一化。
 - 大体系训练受边数主导，不能只按原子数估算显存。
-- 多卡训练应通过项目 demo 入口生成命令，先 dry-run 再提交。
+- 多卡训练沿用所选入口支持的启动方式，并核对进程数、每进程设备和数据路径。
 - `compute_hessian` 和逐原子 stress 只在必要时开启。
 
 所选 portable 的元素顺序、cutoff、head、原子参考能、scale/shift 与 strict 语义不可为通过加载而放宽。不用 EMT 或其他权重替代所选模型；独立标签和正式结构不齐时 MD 准入阻塞，2 ps 测试也不证明同位素科学效应。

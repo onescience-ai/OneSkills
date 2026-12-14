@@ -25,7 +25,7 @@ SCNET_KEYS = ("SCNET_ACCESS_KEY", "SCNET_SECRET_KEY", "SCNET_USER", "SCNET_REGIO
 
 def default_scnet_env_path() -> Path:
     """返回默认 SCnet 环境文件路径。"""
-    return Path.home() / ".scnet-chat.env"
+    return Path(os.environ.get("ONESCIENCE_SCNET_ENV") or "~/.scnet-chat.env").expanduser()
 
 
 def parse_scnet_env(path: Path) -> dict[str, str]:

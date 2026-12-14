@@ -6,6 +6,7 @@ SCNet Chat 全局配置文件
 """
 
 from pathlib import Path
+import hashlib
 import os
 from functools import lru_cache
 
@@ -14,7 +15,8 @@ from functools import lru_cache
 # =============================================================================
 
 # 配置文件路径（~/.scnet-chat.env）
-CONFIG_PATH = Path.home() / ".scnet-chat.env"
+DEFAULT_ENV_PATH = Path.home() / ".scnet-chat.env"
+CONFIG_PATH = Path(os.environ.get("ONESCIENCE_SCNET_ENV") or DEFAULT_ENV_PATH).expanduser()
 
 
 def get_cache_path(config_path: Path = CONFIG_PATH) -> Path:
@@ -34,6 +36,11 @@ def get_cache_path(config_path: Path = CONFIG_PATH) -> Path:
                             break
         except Exception:
             pass
+    task_config = os.environ.get("ONESCIENCE_CONFIG_PATH")
+    if task_config or config_path != DEFAULT_ENV_PATH:
+        scope = [str(config_path.resolve()), username or "", str(Path(task_config).resolve()) if task_config else ""]
+        key = hashlib.sha256("\0".join(scope).encode()).hexdigest()
+        return Path.home() / f".scnet-chat-cache-{key}.json"
     if not username:
         return Path.home() / ".scnet-chat-cache.json"
     return Path.home() / f".scnet-chat-cache-{username}.json"

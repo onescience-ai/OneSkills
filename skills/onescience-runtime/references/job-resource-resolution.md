@@ -46,5 +46,6 @@ python3 scripts/prepare_slurm_job.py --task-dir "$task_dir" --input "$request" \
 
 - `next_action=onescience-runsite` 时，将缺失的任务配置或站点回执交编排器派发 Runsite。返回后继续原步骤。
 - `next_action=onescience-installer` 时，将缺失的 `runtime.conda` 交编排器派发 Installer，写回同一任务配置后重新读取。
-- 兼容且已启用的队列当前都忙时，资源输入的 `autonomous_mode=true` 沿 Runsite 顺序选取首个兼容队列等待调度。交互流程返回 `next_action=choose_slurm_partition` 与 `candidates`，选定后用 `--selected-partition` 恢复。保留原任务、步骤、尝试与资源需求。
+- 首次解析按 Runsite 的候选顺序检查兼容且已启用的队列，优先选择当前资源足够的队列。用户明确指定分区时，通过 `job_resources.partition` 传递约束。Runsite 的默认队列用于排序。
+- 所有兼容且已启用的队列都缺资源时，只有一个候选可直接提交排队。有多个候选时，交互模式和自主模式都返回 `next_action=choose_slurm_partition` 与 `candidates`。等用户选择后才传 `--selected-partition` 恢复，沿用原任务、步骤、尝试与资源需求。
 - `status=resolved` 时，使用同一份 JSON 作为提交的 `resource_resolution_path`。渲染校验站点、请求与预检回执，沿用已选定队列。Runtime 回执记录申请资源，Slurm 账本提供 `AllocTRES` 时同时记录实际分配。实时资源查询失败或静态资源冲突时按返回的 `reason` 处理。

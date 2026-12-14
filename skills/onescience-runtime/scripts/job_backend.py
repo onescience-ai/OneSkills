@@ -73,6 +73,9 @@ if action == "run":
     try:
         if not cancelled:
             argv = json.loads(sys.argv[5]) if len(sys.argv) > 5 else ["bash", "--", sys.argv[3]]
+            if len(sys.argv) > 6:
+                os.environ["ONESCIENCE_JOB_WORK_DIR"] = os.getcwd()
+                os.environ["ONESCIENCE_JOB_LOG_DIR"] = os.path.abspath(sys.argv[6])
             if limit:
                 argv = ["timeout", "--signal=KILL", f"{limit}s", *argv]
             child = subprocess.Popen(argv, start_new_session=bool(limit))
@@ -118,17 +121,21 @@ else:
 '''
 
 
+def ssh_options(target):
+    options = ["ssh", "-o", "BatchMode=yes"]
+    if target.get("ssh_port"):
+        options.extend(["-p", str(target["ssh_port"])])
+    if target.get("ssh_identity_file"):
+        options.extend(["-i", target["ssh_identity_file"]])
+    return options
+
+
 def command(target, argv, *, stdin=None, cwd=False):
     if target.get("host"):
         invocation = shlex.join(argv)
         if cwd:
             invocation = "cd " + shlex.quote(target["work_dir"]) + " && " + invocation
-        argv = ["ssh", "-o", "BatchMode=yes"]
-        if target.get("ssh_port"):
-            argv.extend(["-p", str(target["ssh_port"])])
-        if target.get("ssh_identity_file"):
-            argv.extend(["-i", target["ssh_identity_file"]])
-        argv.extend([target["host"], invocation])
+        argv = [*ssh_options(target), target["host"], invocation]
     try:
         return subprocess.run(
             argv, input=stdin, text=True, capture_output=True, timeout=25,
@@ -145,21 +152,6 @@ def directory(job):
 
 def prepare(job):
     target = job["target"]
-    if policy := job.get("task_filesystem"):
-        control = r"""
-import pathlib, sys
-root = pathlib.Path(sys.argv[1]).resolve(strict=True)
-assert root == pathlib.Path(sys.argv[1]), "task filesystem root must be canonical"
-for name in sys.argv[2:]:
-    path = pathlib.Path(name).absolute()
-    resolved = path.resolve()
-    if (resolved != root and root not in resolved.parents) or resolved != path:
-        raise ValueError("job path escapes the workspace or traverses a symbolic link")
-"""
-        verified = command(target, ["python3", "-I", "-c", control, policy["write_root"],
-                                    target["work_dir"], directory(job), log_path(job), target["script"]], cwd=True)
-        if not verified or verified.returncode:
-            raise ValueError("task job paths failed filesystem boundary validation")
     ready = command(target, ["mkdir", "-p", directory(job), log_path(job)], cwd=True)
     script = command(target, ["cat", "--", target["script"]], cwd=True)
     if not ready or ready.returncode or not script or script.returncode:
@@ -217,49 +209,18 @@ def campaign_elapsed(job):
 
 def log_path(job):
     if job["target"].get("host"):
-        return "logs"
+        return job.get("remote_log_dir", "logs")
     return job.get("local_log_dir", "logs")
-
-
-def isolated_command(job, argv):
-    policy = job.get("task_filesystem")
-    if policy is None:
-        return argv
-    source = Path(__file__).with_name("task_filesystem.py").read_text(encoding="utf-8")
-    python = sys.executable if job["channel"] == "local_direct" else "/usr/bin/python3"
-    return [python, "-I", "-c", source, "--policy", json.dumps(policy), "--cwd",
-            job["target"]["work_dir"], "--", *argv]
-
-
-def check_isolated_submission(job, script):
-    if "task_filesystem" not in job:
-        return
-    if job["channel"] == "scnet_mcp":
-        raise ValueError("SCNet requires a provider that enforces the task filesystem policy")
-    if job["channel"].endswith("slurm"):
-        allowed = {"-p", "--partition", "-N", "--nodes", "--gres", "--cpus-per-task", "--ntasks-per-node",
-                   "-J", "--job-name", "--mem", "-o", "--output", "-e", "--error", "--exclusive", "--time", "-t"}
-        for directive in slurm_directives(script):
-            words = shlex.split(directive.removeprefix("#SBATCH "), comments=True)
-            if not words:
-                continue
-            option, separator, argument = words[0].partition("=")
-            args = [argument, *words[1:]] if separator else words[1:]
-            if option not in allowed or len(args) != (0 if option == "--exclusive" else 1) or any(
-                value.startswith("-") or value == ":" for value in args
-            ):
-                raise ValueError(f"unsupported Slurm directive for isolated task: {option}")
-            if option in {"-N", "--nodes"} and args != ["1"]:
-                raise ValueError("multi-node Slurm requires a launcher that isolates every worker")
 
 
 def submit(job, script):
     target = job["target"]
     marker = job["marker"]
-    workload = isolated_command(job, ["/bin/bash", "--", target["script"]])
+    workload = ["/bin/bash", "--", target["script"]]
     if job["channel"].endswith("direct"):
         args = ["python3" if target.get("host") else sys.executable, "-c", PROCESS,
-                "run", directory(job), target["script"], str(job.get("campaign_limit_seconds") or 0), json.dumps(workload)]
+                "run", directory(job), target["script"], str(job.get("campaign_limit_seconds") or 0),
+                json.dumps(workload), log_path(job)]
         stdout = f"{log_path(job)}/{marker}.out"
         stderr = f"{log_path(job)}/{marker}.err"
         if target.get("host"):
@@ -291,9 +252,7 @@ def submit(job, script):
         submit_args.extend([f"--output={log_path(job)}/%j.out", f"--error={log_path(job)}/%j.err"])
     if limit:
         submit_args.extend([f"--time={limit}", "--no-requeue"])
-    if "task_filesystem" in job:
-        submit_args.extend(["--nodes=1", "--input=/dev/null"])
-    if limit or "task_filesystem" in job or job.get("slurm_partition"):
+    if limit or job.get("slurm_partition"):
         submit_args = ["bash", "-c", 'for option in "${!SBATCH_@}"; do unset "$option"; done; exec "$@"',
                        "oneskills-sbatch", *submit_args]
     reply = command(target, submit_args, stdin=wrapper, cwd=True)

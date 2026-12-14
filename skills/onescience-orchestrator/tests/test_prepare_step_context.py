@@ -21,19 +21,45 @@ SPEC.loader.exec_module(context)
 
 
 class ExecutionSiteTest(unittest.TestCase):
-    def test_filesystem_binding_reaches_non_runtime_steps(self):
-        policy = {"write_root": "/work/task", "read_only": ["/data/reference"]}
+    def test_legacy_policies_are_not_projected_or_required(self):
+        policy = {"write_root": "/work", "read_only": ["/data/reference"]}
         state = {"task_id": "task", "user_goal": "prepare data", "output_root": "/work/task",
-                 "task_filesystem": policy}
-        step = {"step_id": "prep", "execution_skill": "onescience-data-standardizer", "step_goal": "prepare"}
-        self.assertEqual(context.prepare(state, step)["step_handoff"]["task_filesystem"], policy)
-        with self.assertRaisesRegex(ValueError, "cannot override"):
-            context.prepare(state, {**step, "inputs": {"task_filesystem": {"write_root": "/work"}}})
+                 "task_filesystem": policy, "task_filesystem_required": True}
+        step = {"step_id": "prep", "execution_skill": "onescience-data-standardizer", "step_goal": "prepare",
+                "task_filesystem": policy, "inputs": {"remote_task_filesystem": policy, "data": "/data"}}
+        for current in (state, {**state, "task_filesystem": None}):
+            prepared = context.prepare(current, step)["step_handoff"]
+            self.assertNotIn("task_filesystem", prepared)
+            self.assertEqual(prepared["inputs"], {"data": "/data"})
+            self.assertEqual(prepared["output_root"], "/work/task")
 
     def test_config_is_required_and_reused_until_the_target_changes(self):
+        self.check_site_binding(shared=False)
+
+    def test_verified_site_in_shared_workspace(self):
+        self.check_site_binding(shared=True)
+
+    def test_shared_state_cannot_inherit_another_task_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            other = context.task_state_path(workspace, "other", initialize=True)
+            own = context.task_state_path(workspace, "own", initialize=True)
+            state = {"task_id": "own", "output_root": directory, "user_goal": "prepare data"}
+            step = {"step_id": "prepare", "execution_skill": "onescience-coder", "step_goal": "prepare"}
+            prepared = context.prepare(state, step)["step_handoff"]
+            self.assertEqual(prepared["task_state_path"], str(own))
+            with self.assertRaisesRegex(ValueError, "different task"):
+                context.prepare({**state, "task_state_path": str(other)}, step)
+            with self.assertRaisesRegex(ValueError, "different task"):
+                context.prepare(state, {**step, "task_context": {"task_dir": str(other.parent)}})
+
+    def check_site_binding(self, *, shared):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        task = Path(directory.name)
+        workspace = Path(directory.name)
+        task = workspace
+        if shared:
+            task = context.task_state_path(workspace, "sites", initialize=True).parent
         installer_path = SCRIPT.parents[2] / "onescience-installer/scripts/task_environment.py"
         installer_spec = importlib.util.spec_from_file_location("task_environment", installer_path)
         installer = importlib.util.module_from_spec(installer_spec)
@@ -47,7 +73,7 @@ class ExecutionSiteTest(unittest.TestCase):
                                verify=False, inspect=False)
         facts = {"deployment": "unknown", "source": "unit test", "host": "local1", "slurm": False,
                  "cpu_arch": "x86_64", "cpu_count": 2, "memory_gib": 4}
-        state = {"task_id": "sites", "user_goal": "prepare inputs and run locally on CPU", "output_root": str(task)}
+        state = {"task_id": "sites", "user_goal": "prepare inputs and run locally on CPU", "output_root": str(workspace)}
 
         def prepare_step(step_id, skill):
             state["active_step"] = {"step_id": step_id, "execution_site_required": True}

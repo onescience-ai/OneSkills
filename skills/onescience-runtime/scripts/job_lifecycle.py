@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shlex
 import sys
 import tempfile
 import time
@@ -14,7 +15,8 @@ from uuid import uuid4
 
 import job_backend as backend
 import job_resource_guard as resource_guard
-from task_filesystem import normalize_policy
+from task_paths import (bound_path, component, path_reference, read_task_state, scoped,
+                        site_workspace, task_state_path)
 
 from experiment_admission import verify_submission
 
@@ -68,19 +70,6 @@ def exclusive_file_lock(path):
         yield
 
 
-def component(value):
-    if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}", value):
-        return value
-    return "id-" + hashlib.sha256(value.encode()).hexdigest()
-
-
-def scoped(root, path):
-    candidate = (root / path).resolve()
-    if not candidate.is_relative_to(root):
-        raise ValueError("path escapes the workspace")
-    return candidate
-
-
 def relative_output(value):
     path = PurePosixPath(value)
     if path.is_absolute() or ".." in path.parts or not path.parts:
@@ -89,13 +78,14 @@ def relative_output(value):
 
 
 def read_resource_resolution(workspace, path):
-    path = scoped(workspace, path)
+    path = bound_path(workspace, path)
     raw = path.read_bytes()
-    return str(path.relative_to(workspace)), hashlib.sha256(raw).hexdigest(), json.loads(raw)
+    return path_reference(workspace, path), hashlib.sha256(raw).hexdigest(), json.loads(raw)
 
 
 def verify_slurm_queue(workspace, job, script, *, runtime=None, resolution_snapshot=None):
-    config = scoped(workspace, ".onescience/onescience.json")
+    root = site_workspace(workspace, task_state_path(workspace, job.get("task_id")))
+    config = scoped(root, ".onescience/onescience.json")
     if not job["channel"].endswith("slurm") or not config.is_file():
         return
     if runtime is None:
@@ -135,12 +125,13 @@ def parse_passed_preflight(raw, expected_sha256=None):
 def read_passed_preflight(workspace, binding):
     if not isinstance(binding, dict) or not binding.get("path"):
         raise ValueError("a bound Installer preflight receipt is required")
-    return parse_passed_preflight(scoped(workspace, binding["path"]).read_bytes(), binding.get("sha256") or "")
+    return parse_passed_preflight(bound_path(workspace, binding["path"]).read_bytes(), binding.get("sha256") or "")
 
 
 def verify_accelerator_preflight(workspace, job, spec, *, preflight=None):
-    state_path = scoped(workspace, ".onescience/task_state.json")
-    state = read(state_path) if state_path.is_file() else {}
+    state_path = task_state_path(workspace, job["task_id"])
+    task_dir = site_workspace(workspace, state_path)
+    state = read_task_state(state_path, job["task_id"]) if state_path.is_file() else {}
     kind = spec.get("accelerator_kind")
     verify_site = False
     overlay_digest = None
@@ -166,10 +157,10 @@ def verify_accelerator_preflight(workspace, job, spec, *, preflight=None):
             from task_environment import read_runsite_snapshot, runsite_helpers, verify_environment
 
             helpers = runsite_helpers()
-            snapshot = read_runsite_snapshot(helpers, workspace)
+            snapshot = read_runsite_snapshot(helpers, task_dir)
             site = snapshot[2]
             config_snapshot = snapshot[3]
-            verified = verify_environment(helpers, workspace, runsite_snapshot=snapshot)
+            verified = verify_environment(helpers, task_dir, runsite_snapshot=snapshot)
             if verified["binding"] != state.get("execution_site"):
                 raise ValueError("Task State does not match the written Runsite and Installer configuration")
             overlay_digest = verified["binding"].get("overlay_sha256")
@@ -180,14 +171,14 @@ def verify_accelerator_preflight(workspace, job, spec, *, preflight=None):
     if kind not in {None, "cpu", "dcu", "gpu"}:
         raise ValueError("invalid accelerator requirement")
     if site is None:
-        site = read(scoped(workspace, ".onescience/runsite_result.json"))
-        config = scoped(workspace, site["config_path"])
+        site = read(scoped(task_dir, ".onescience/runsite_result.json"))
+        config = scoped(task_dir, site["config_path"])
         runsite = Path(__file__).resolve().parents[2] / "onescience-runsite/scripts"
         if str(runsite) not in sys.path:
             sys.path.insert(0, str(runsite))
         from auto_runsite import verify_handoff
 
-        config_snapshot = verify_handoff(site, workspace, config)
+        config_snapshot = verify_handoff(site, task_dir, config)
     target = site["execution_target"]
     if kind is not None and target.get("accelerator_kind") != kind:
         raise ValueError("submit on the required accelerator through Runsite")
@@ -204,6 +195,14 @@ def verify_accelerator_preflight(workspace, job, spec, *, preflight=None):
             raise ValueError("submit to the verified Runsite region")
     if job["channel"] != expected_channel:
         raise ValueError("execution channel differs from the verified Runsite")
+    if expected_channel.startswith("ssh"):
+        ssh = config_snapshot["runtime"].get("ssh") or {}
+        for key, saved in (("ssh_port", ssh.get("port")), ("ssh_identity_file", ssh.get("identity_file"))):
+            if saved and job["target"].get(key) != saved:
+                raise ValueError(f"{key} differs from the verified Runsite")
+    remote_dir = target.get("remote_work_dir")
+    if remote_dir and job["target"]["work_dir"] != remote_dir:
+        raise ValueError("remote work directory differs from the verified Runsite")
     versioned = site.get("site_digest_version") == 2 and verify_site
     if versioned:
         mode = target.get("environment_mode", "direct")
@@ -320,9 +319,9 @@ class Journal:
         if len(recorded) > 1:
             raise ValueError("runtime step has records in multiple directories")
         step_dir = recorded[0] if recorded else self.legacy_step
-        state_path = scoped(self.root, ".onescience/task_state.json")
+        state_path = task_state_path(self.root, self.key["task_id"])
         if not recorded and state_path.is_file():
-            state = read(state_path)
+            state = read_task_state(state_path, self.key["task_id"])
             active = state.get("active_step") or {}
             if state.get("task_id") == self.key["task_id"] and active.get("step_id") == self.key["step_id"]:
                 if "round_index" in active:
@@ -357,34 +356,12 @@ class Journal:
         job["updated_at"] = now()
         write(self.path, job)
 
-    def filesystem_policy(self, spec, target, channel):
-        state_path = scoped(self.root, ".onescience/task_state.json")
-        state = read(state_path) if state_path.is_file() else {}
-        if state.get("task_id") != self.key["task_id"] or "task_filesystem" not in state:
-            if state.get("task_id") == self.key["task_id"] and state.get("task_filesystem_required") is True:
-                raise ValueError("the task requires a bound filesystem policy")
-            if "task_filesystem" in spec:
-                raise ValueError("task filesystem policy must be bound in Task State")
-            return None
-        local_policy = normalize_policy(state["task_filesystem"])
-        if Path(local_policy["write_root"]).resolve(strict=True) != self.root:
-            raise ValueError("task filesystem root differs from the task workspace")
-        if channel.startswith("local"):
-            policy = local_policy
-        else:
-            policy = normalize_policy(state.get("remote_task_filesystem"))
-            if policy["write_root"] != target["work_dir"]:
-                raise ValueError("remote task filesystem root differs from the bound work directory")
-        if "task_filesystem" in spec and normalize_policy(spec["task_filesystem"]) != policy:
-            raise ValueError("submission cannot override the task filesystem policy")
-        return policy
-
     def new(self, spec, *, resolution_snapshot=None):
         channel = spec["channel"]
         owner = spec.get("owner", "onescience-runtime")
         if channel not in CHANNELS or owner not in OWNERS:
             raise ValueError("unsupported runtime channel or owner")
-        local = scoped(self.root, spec["local_work_dir"])
+        local = (self.root / Path(spec["local_work_dir"]).expanduser()).resolve()
         if not local.is_dir():
             raise ValueError("local work directory not found")
         target = spec["target"]
@@ -418,7 +395,7 @@ class Journal:
         if owner != "onescience-runtime" and not resume:
             raise ValueError("the business owner's manifest reference is required")
         if resume:
-            resume = str(scoped(self.root, resume).relative_to(self.root))
+            resume = path_reference(self.root, bound_path(self.root, resume))
         if owner != "onescience-runtime" and not (self.root / resume).is_file():
             raise ValueError("persist the business manifest before submission")
         budget = spec.get("budget", {})
@@ -451,10 +428,16 @@ class Journal:
                   "budget": budget, "parent": parent, "requested_job_name": spec.get("job_name"),
                   "configuration_fingerprint": spec.get("configuration_fingerprint")}
         existing = self.load() if self.path.is_file() else None
+        state_path = task_state_path(self.root, self.key["task_id"])
+        state = read_task_state(state_path, self.key["task_id"]) if state_path.is_file() else {}
+        if channel == "scnet_mcp" and target["provider"] == "scnet-chat":
+            reference = (existing if existing else state).get("scnet_env")
+            if reference:
+                if not isinstance(reference, str) or not Path(reference).is_absolute():
+                    raise ValueError("scnet_env must be an absolute credential file reference")
+                fields["scnet_env"] = reference
         if existing is None or "local_log_dir" in existing:
-            state_path = scoped(self.root, ".onescience/task_state.json")
-            state = read(state_path) if state_path.is_file() else {}
-            default = state.get("task_layout", {}).get("logs", "logs") if state.get("task_id") == self.key["task_id"] else "logs"
+            default = state.get("task_layout", {}).get("logs", "logs")
             suffix = self.path.parent.relative_to(self.root / ".onescience")
             if suffix.parts[0] != "runtime":
                 suffix = Path(suffix.parts[0], *suffix.parts[2:])
@@ -462,7 +445,7 @@ class Journal:
                 suffix = Path(*suffix.parts[1:])
             configured = spec.get("local_log_dir")
             log_path = configured or (existing["local_log_dir"] if existing else Path(default) / suffix)
-            fields["local_log_dir"] = str(scoped(self.root, log_path))
+            fields["local_log_dir"] = str(bound_path(self.root, log_path))
         if "campaign_admission" in spec:
             fields["campaign_admission"] = spec["campaign_admission"]
         for key in ("preflight_receipt", "accelerator_kind"):
@@ -470,17 +453,13 @@ class Journal:
                 fields[key] = spec[key]
         if "launch_script_path" in spec and channel == "scnet_mcp":
             fields["launch_script_path"] = relative_output(spec["launch_script_path"])
-        if policy := self.filesystem_policy(spec, target, channel):
-            fields["task_filesystem"] = policy
-        state_path = scoped(self.root, ".onescience/task_state.json")
-        state = read(state_path) if state_path.is_file() else {}
         active = state.get("active_step") or {}
         hpc_required = (state.get("task_id") == self.key["task_id"]
                         and active.get("step_id") == self.key["step_id"]
                         and active.get("hpc_runtime_required") is True)
         if hpc_required or spec.get("hpc_runtime") is True:
-            if channel != "local_slurm" or not fields.get("task_filesystem") or not spec.get("resource_resolution_path"):
-                raise ValueError("isolated HPC requires a policy and resolved local Slurm allocation")
+            if channel != "local_slurm" or not spec.get("resource_resolution_path"):
+                raise ValueError("HPC requires a resolved local Slurm allocation")
             fields["hpc_runtime"] = True
         if spec.get("resource_resolution_path"):
             path, digest, resolution = resolution_snapshot or read_resource_resolution(
@@ -489,8 +468,14 @@ class Journal:
             guard_hashes = {} if fields.get("hpc_runtime") else resource_guard.verify_attachment(script, resolution)
             fields.update(resource_resolution_path=path, resource_resolution_sha256=digest,
                           resource_guard_hashes=guard_hashes)
-        fingerprint = hashlib.sha256(json.dumps(fields, sort_keys=True, allow_nan=False).encode()).hexdigest()
+        # Existing attempts hashed their historical policy as part of the coordinates.
+        fingerprint_fields = fields
+        if existing and "task_filesystem" in existing:
+            fingerprint_fields = {**fields, "task_filesystem": existing["task_filesystem"]}
+        fingerprint = hashlib.sha256(json.dumps(fingerprint_fields, sort_keys=True, allow_nan=False).encode()).hexdigest()
         marker = "osk-" + uuid4().hex
+        if channel.startswith("ssh"):
+            fields["remote_log_dir"] = f"logs/{marker}"
         name = re.sub(r"[^A-Za-z0-9_.-]", "-", str(spec.get("job_name") or self.key["step_id"]))[:48].strip("-")
         return {**self.key, **fields, "fingerprint": fingerprint, "marker": marker,
                 "job_name": f"{name}-{marker}" if name else marker, "created_at": now(),
@@ -527,7 +512,6 @@ class Journal:
                 runtime = verify_accelerator_preflight(self.root, job, spec, preflight=preflight)
             if job["channel"] == "scnet_mcp":
                 verify_launch_script(job)
-                backend.check_isolated_submission(job, "")
                 job["submission_state"] = "submitting"
                 self.record_baseline(job)
                 self.save(job)
@@ -536,10 +520,10 @@ class Journal:
             if job.get("hpc_runtime"):
                 from hpc_slurm import verify_submission as verify_hpc_submission
 
-                runtime = verify_hpc_submission(self.root, job, preflight, script)
+                task_dir = site_workspace(self.root, task_state_path(self.root, self.key["task_id"]))
+                runtime = verify_hpc_submission(task_dir, job, preflight, script, project=self.root)
             else:
                 verify_launch_script(job, script)
-            backend.check_isolated_submission(job, script)
             verify_slurm_queue(self.root, job, script, runtime=runtime, resolution_snapshot=resolution_snapshot)
             if maximum is not None:
                 if job["channel"] == "local_direct":
@@ -628,16 +612,17 @@ class Journal:
         artifacts_ok = True
         if remote:
             pending = names if job["sync_status"] != "complete" else []
-            for name in ["logs/", *pending]:
-                destination = logs if name == "logs/" else scoped(local, name)
+            log_source = backend.log_path(job).rstrip("/") + "/"
+            for name in [log_source, *pending]:
+                destination = logs if name == log_source else scoped(local, name)
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 source = f"{remote}:{job['target']['work_dir'].rstrip('/')}/{name}"
-                receiver = destination if name == "logs/" else destination.parent
+                receiver = destination if name == log_source else destination.parent
                 result = backend.command({}, ["rsync", "-rt", "--partial-dir=.onescience-partial",
-                                               "--protect-args", "-e", "ssh -o BatchMode=yes", source,
+                                               "--protect-args", "-e", shlex.join(backend.ssh_options(job["target"])), source,
                                                str(receiver) + "/"])
                 transferred = result is not None and result.returncode == 0
-                if name == "logs/":
+                if name == log_source:
                     logs_ok = transferred
                 else:
                     artifacts_ok = artifacts_ok and transferred
@@ -651,7 +636,7 @@ class Journal:
                 }:
                     signature = self.file_signature(path)
                     if signature:
-                        filename = str(path.relative_to(self.root)) if "local_log_dir" in job else str(Path("logs") / path.name)
+                        filename = path_reference(self.root, path) if "local_log_dir" in job else str(Path("logs") / path.name)
                         files[filename] = {
                             "file_identity": signature[:2], "offset": signature[2]
                         }
@@ -665,7 +650,7 @@ class Journal:
 
     def log_directory(self, job):
         if "local_log_dir" in job:
-            return scoped(self.root, job["local_log_dir"])
+            return bound_path(self.root, job["local_log_dir"])
         if self.path.parent.parent != self.legacy_step:
             return scoped(self.path.parent, "logs")
         return scoped(Path(job["local_work_dir"]), "logs")
@@ -751,6 +736,8 @@ class Journal:
                     "log_state": job["log_state"], "sync_status": job["sync_status"],
                     "identity": job["identity"], "synced_logs": sorted(job["logs"]),
                     "local_log_dir": str(self.log_directory(job))}
+        if job.get("scnet_env"):
+            evidence["scnet_env"] = job["scnet_env"]
         for field in ("requested_resources", "allocated_tres"):
             if field in job:
                 evidence[field] = job[field]

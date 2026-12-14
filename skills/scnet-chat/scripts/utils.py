@@ -6,6 +6,7 @@
 
 import json
 import sys
+import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
@@ -84,6 +85,19 @@ def print_info(text: str):
 def get_cached_cache_path() -> Path:
     """获取缓存路径（结果会被缓存，避免重复读取配置文件）"""
     return get_cache_path()
+
+
+def write_cache(path: Path, cache: Dict[str, Any]):
+    """Atomically replace the token cache with a private file."""
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+            temporary = Path(stream.name)
+            json.dump(cache, stream, ensure_ascii=False, indent=2)
+        temporary.replace(path)
+    finally:
+        if temporary:
+            temporary.unlink(missing_ok=True)
 
 
 def load_cache(auto_init: bool = True) -> Optional[Dict[str, Any]]:

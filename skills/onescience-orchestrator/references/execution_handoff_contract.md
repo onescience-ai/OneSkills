@@ -24,13 +24,13 @@ Runsite 成功后，向依赖该站点的步骤传递同一回执的 `config_pat
 
 步骤需要现成的软件能力时，由步骤负责人交接所需操作、候选入口和适用条件，由 Installer 在已绑定的实际运行环境中核验。步骤负责人依据回执判断是否满足要求，编排器派发复用已验证入口，或按所选实现确认的缺项续接依赖补齐。用户明确要求新建或修改的产物，仍按原步骤的交付要求派发和验收。
 
-1. 在已授权的任务根选站。传递来源已确定的资源、已有站点约束和已知资源需求。让 Runsite 用 `runsite_config.py auto --task-dir <任务根> --input <请求文件>` 写出任务级配置和回执。训练和推理从原运行请求将同一份 `resource_requirements` 传给 Runsite 和 Runtime。只有用户在请求中明确要求 CPU 执行时，才传 `accelerator_kind: cpu` 和 `user_cpu_request: cpu`。用户同时明确要求在本机用 CPU 直跑时，传 `run_site: local`、`accelerator_kind: cpu` 和 `user_cpu_request: local_cpu`。用户未指定设备时省略 CPU 选择字段，由 Runsite 自动选站。
+1. 在已授权的任务根选站。传递来源已确定的资源、已有站点约束和已知资源需求。让 Runsite 用 `runsite_config.py auto --task-dir <task_dir> --input <请求文件>` 写出任务级配置和回执。训练和推理从原运行请求将同一份 `resource_requirements` 传给 Runsite 和 Runtime。只有用户在请求中明确要求 CPU 执行时，才传 `accelerator_kind: cpu` 和 `user_cpu_request: cpu`。用户同时明确要求在本机用 CPU 直跑时，传 `run_site: local`、`accelerator_kind: cpu` 和 `user_cpu_request: local_cpu`。用户未指定设备时省略 CPU 选择字段，由 Runsite 自动选站。
    Overlay 有有效首选或唯一可用 Base 时，沿用 Runsite 自动绑定的 Base。收到 `choose_base_environment` 时，用宿主单选工具展示回执中的 Base 候选，将用户选中的 `base_environment` 加入原选站请求，由 Runsite 复验并绑定。收到 `choose_environment_mode` 时，同样使用回执中的候选，将用户选择的 `environment_mode` 与适用的 `base_environment` 加入原请求。选择 `direct` 时清除请求中的 Base 字段。宿主缺少交互工具时保存并返回 `partial` 回执及候选，等待调用方传回选择。收到 `resolve_environment_profiles` 时，补齐站点能力或按原约束另选站点。
 2. Runsite 返回 `partial` 时沿其 `next_action` 续接选站。首次或换目标收到 `success` 后，用现有 `auto --verify` 只读核对任务配置、请求和回执，再以 `installer_reason=task_environment_binding` 派发 Installer，交接 `config_path`、`execution_target`、`target_identity`、`site_facts`、回执和业务依赖。Installer 在已绑定的目标环境完成探测，通过后复用，确认缺包后按原环境模式补齐。代码或数据就绪后再做依赖于具体入口和输入的预检，已有适用预检可复用。
    Installer 返回待选择状态时，按其 [环境选择流程](../../onescience-installer/references/direct/task-environment-binding.md#探测与选择) 处理 `next_action`。若交互由编排器承接，使用宿主工具收集绝对路径，通过 `inputs.selected_conda_prefix` 交回同一个 Installer 步骤复验。文件交接下将待选结果作为 `partial` 保存，在 `observation` 中记录 `next_action` 和 `candidates`，待调用方传入路径后恢复。
-   Runtime 返回 `next_action=choose_slurm_partition` 时，用宿主交互工具展示 `candidates` 里的队列及本次作业参数。用户选定后把分区名作为 `selected_partition` 交回同一个 Runtime 步骤，沿用原尝试提交排队。文件交接下保存待选回执和候选，等待调用方传回选择。
+   首次提交原生 Slurm 作业时，由 Runtime 比较兼容队列。用户明确指定的分区用 `job_resources.partition` 传递。Runsite 的默认队列用于排序。Runtime 返回 `next_action=choose_slurm_partition` 时，交互模式和自主模式都通过宿主交互工具展示 `candidates` 里的队列、可用节点数及本次作业参数。用户选定后才把分区名作为 `selected_partition` 交回同一个 Runtime 步骤，沿用原尝试提交排队。文件交接下保存待选回执和候选，等待调用方传回选择。
    收到 `next_action=onescience-runsite`、`purpose=installer_ssh` 时，保留原任务、站点身份、授权与恢复点，按 [Installer 专用 SSH 配置](../../onescience-runsite/references/remote_runsite.md#installer-专用-ssh-配置) 派发 Runsite。用宿主工具显示 `choose_remote_target` 或 `ask_ssh_connection`。无交互工具时回传可恢复的 `partial`，附候选或表单字段。成功后把配置路径及 SSH 验证回执交回原 Installer 步骤，刷新后续环境绑定使用的 Runsite 回执。
-3. Installer 用 `task_environment.py bind` 增量写回目标环境，回读配置和回执。编排器将输出的 `binding` 原样登记为 `Task State.execution_site`。配置路径固定为 `<任务根>/.onescience/onescience.json`。写入失败或回读失败时，保留原业务步骤等待修复。
+3. Installer 用 `task_environment.py bind` 增量写回目标环境，回读配置和回执。编排器将输出的 `binding` 原样登记为 `Task State.execution_site`。配置路径固定为 `<task_dir>/.onescience/onescience.json`。写入失败或回读失败时，保留原业务步骤等待修复。
 4. 准备目标站点资源或运行新业务入口前，设置 `active_step.execution_site_required=true`，用 `prepare_step_context.py` 装配 Runtime 交接。脚本核验执行方、Task State、磁盘配置和回执，并补齐站点字段。已存在的作业观察或取消沿原运行记录。
 5. 同任务后续步骤复用有效的绑定。切换站点、分区、调度方式或接入渠道时，按原尝试确认提交状态后重新选站并绑定环境。站点仍有效而环境或入口变化时，只补相应环境核验。配置或回执缺失时，从原任务和站点请求补齐，保留原作业身份。
 
@@ -77,7 +77,7 @@ executor 优先在原生独立上下文中完成当前步骤；原生执行接�
 
 纯 HPC 安装用已确认的目标和安装目录派发 Installer，缺少远端连接时按 `purpose=installer_ssh` 续接。含正式作业的任务沿选站流程绑定执行目标，在入口缺失时于 Runtime 预检前增加 Installer 依赖步骤。两条路径沿用 `step_handoff`，传入 `inputs.install_intent=hpc_software`、已召回的 `inputs.hpc_software_resource`、目标与目录约束，以及用户明确指定的 `inputs.package_url`（如有）。显式安装传 `inputs.hpc_install_scope=standalone`，任务目录准备传 `inputs.hpc_install_scope=task`。需要共享 Python 环境的其他步骤各自携带环境绑定。 [HPC 安装流程](../../onescience-installer/references/hpc/install-hpc-software.md)
 
-具名 HPC 软件在任务目录隔离下运行时，检查所选构建的 `isolated_runtime` 声明及已有依赖回执。入口已存在而隔离运行库尚未准备时仍派发 Installer，传递已选构建、站点核验并获授权的组件来源和任务文件系统策略。VASP DTK 26.04 的首版覆盖本地原生单节点、单任务、单 DCU Slurm。将 `hpc_runtime_required: true` 写入对应 active_step，并在构建 Task State 策略时选择 `allocated_dcu: true`。依赖准备、节点探测与正式执行回到同一业务步骤。 [HPC 隔离运行](../../onescience-installer/references/hpc/isolated-runtime.md)
+具名 HPC 软件需要构建声明的 `isolated_runtime` 运行库时，核对依赖回执。缺少依赖时派发 Installer，传递已选构建与站点核验的组件来源。VASP DTK 26.04 使用本地原生单节点、单任务、单 DCU Slurm。将 `hpc_runtime_required: true` 写入对应 active_step。依赖准备、节点探测与正式执行回到同一业务步骤。[HPC 运行库与节点验收](../../onescience-installer/references/hpc/isolated-runtime.md)
 
 Installer 返回安装成功及验证通过后，将 `install_result` 引用登记到原业务步骤，把安装回执中的入口路径和环境初始化方式绑定到 Runtime 的入口及业务依赖。继续原 Runtime 预检，适用的既有预检回执可复用。下载授权、软件来源或目标适配条件缺失时，记录 Installer 回执和恢复点，补齐后续接原步骤。已绑定的作业按原作业记录续接。
 

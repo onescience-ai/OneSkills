@@ -4,7 +4,8 @@ MACE 可从标注构型训练能量和力，也可沿用基础势的参数适配
 
 ## 训练入口
 
-- OneScience 内置实现的训练模块为 `onescience.utils.mace.cli.run_train`，可用 `python -m onescience.utils.mace.cli.run_train` 启动。在已绑定的环境中用 Installer 的 `--import onescience.utils.mace.cli.run_train` 核验，确认入口适配本次数据和训练要求后复用。
+- 已安装 OneScience 时，使用 `python -m onescience.utils.mace.cli.run_train` 和该版本声明的 CLI 参数。若入口支持 `--config`，使用与 CLI 参数对应的平铺 YAML。在目标环境核验模块导入和参数解析。
+- 持有 OneScience 源码仓库的 MACE demo 时，使用同版本的 `run.sh` 及其配套 YAML。`launch` 和 `train_args` 由包装器处理。两种方式的配置和路径示例见 [使用说明](usage.md#launch)。
 - 上游实现的训练模块为 `mace.cli.run_train`，由 `mace-torch` 提供。该发行包也提供 `mace_run_train` 命令。选用上游实现并确认缺包时，按[资源获取规则](spec.md#resource_acquisition)补装。
 
 ## 监督目标与从零训练

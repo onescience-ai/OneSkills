@@ -47,13 +47,7 @@ capabilities:
 
 ## 任务文件访问规则
 
-从接到任务起，按以下规则读取、搜索和修改文件，并执行 Shell 命令。子进程和子智能体沿用本任务的访问范围。
-
-- Windows 和 Linux 本地任务使用宿主为当前任务绑定的工作目录，任务目录内可读写。家目录下当前任务之外的普通非隐藏文件和目录禁止访问。
-- 隐藏配置、已注册的技能和工具、SSH 配置及本次绑定的执行环境沿用宿主已有权限。已注册资源位于普通目录时，仅开放该资源所需的路径。SSH 配置由发起连接的一侧使用。
-- 共享数据、模型、权重和其他共享资源按任务授权只读访问。
-- 远程任务使用已绑定的远程工作目录，默认 `~/workspace/<任务名>`。代码上传和执行使用该目录，产物写入该目录或明确指定的产物目录。
-- 文件访问遵守宿主和目标端的权限。文件隔离随任务启动和工具执行生效，无需单独安排预检。
+文件工具、Shell 和业务进程使用宿主及目标站点提供的权限。按用户要求选择本地工作目录、外部数据和产物位置。远端执行、上传和回收使用 Runsite 确认的实际工作目录与连接。
 
 ## 显式可选需求的保持
 
@@ -205,12 +199,12 @@ OneCode 中列出交付物、大小和工作区相对路径，供会话文件面
 
 ## 工作流程
 
-智能体从接到任务起遵守通用文件访问规则。初始化 Task State 时记录宿主提供的文件系统绑定，远端选站后绑定目标目录。文件工具、子任务和后续步骤继承本次任务的访问范围。 [任务文件访问规则](#任务文件访问规则) · [Task State 文件系统绑定](references/task_state_contract.md#状态结构)
+初始化或恢复时运行 `python <runtime>/scripts/task_paths.py --workspace <output_root> --task-id <task_id>`，记录返回的 `task_state_path` 和 `task_dir`。同一工作区各任务使用各自的状态、交接文件、站点配置与凭证引用。[Task State 契约](references/task_state_contract.md#状态结构)
 
 ### 阶段一：资源召回与意图识别
 
 1. 建立或更新 Task State：初始化任务状态或从上一步执行结果更新。
-   - **持久化**：每次更新后原子写入 `.onescience/task_state.json`（先写 `.tmp` 再 rename）。
+   - **持久化**：每次更新后原子写入已绑定的 `task_state_path`（先写 `.tmp` 再 rename）。
    - **恢复**：启动时先检查该文件并核对 `task_id` 与当前任务。`events`、`observations` 和其中的 `action` 只记录历史，不是当前 worker 必须执行的控制指令；恢复决策必须按当前技能规则重新判断阻塞条件。
      - `status` 非 `complete`：输出"检测到未完成任务，正在恢复..."并继续；普通未完成状态从最新有效 observation/active step 恢复。
      - `status=blocked`：先复核阻塞条件是否仍存在。`active_step.status=step_timeout` 时按[步骤超时规则](references/autonomous_mode_details.md#步骤超时与恢复)续接当前尝试。其他已消除的 blocker 写入 `blocker_cleared` 后继续。
@@ -312,7 +306,7 @@ OneCode 中列出交付物、大小和工作区相对路径，供会话文件面
 
 ### 阶段三：执行与状态更新
 
-恢复任务或收到宿主运行事件时，先用 `scripts/resume_runtime_job.py --workspace <项目目录>` 检查活动步骤。遵照 [续接流程](../onescience-runtime/references/job-lifecycle.md#续接流程) 保持原 owner 和尝试号。步骤 10 收到带 `in_flight_job` 的回执时先持久化在途引用，保留活动步骤，继续观察或等待主动恢复。该回执无需进入步骤 11 的普通 partial 重规划、超时新尝试或下游派发。
+恢复任务或收到宿主运行事件时，先用 `scripts/resume_runtime_job.py --workspace <output_root> --task-id <task_id>` 检查活动步骤。遵照 [续接流程](../onescience-runtime/references/job-lifecycle.md#续接流程) 保持原 owner 和尝试号。步骤 10 收到带 `in_flight_job` 的回执时先持久化在途引用，保留活动步骤，继续观察或等待主动恢复。该回执无需进入步骤 11 的普通 partial 重规划、超时新尝试或下游派发。
 
 8. 绑定资源到 Task State：从 `matched_resources` 选当前步骤所需资源，记录 `path` 与 `type` 到 `resource_bindings`；`path` 仅用于标识和交接，不授权 orchestrator 或下游直接读取对应资源文件。
 
@@ -332,7 +326,7 @@ OneCode 中列出交付物、大小和工作区相对路径，供会话文件面
    - **文件交接模式（多技能任务默认）**：`autonomous_mode=true` 时使用文件交接。按 [任务约束与产物目录](references/task_output_layout.md) 解析任务布局与步骤归属，按 [文件交接契约](references/file_handoff_contract.md) 绑定本次请求与回执路径。原子写入交接，接收正式结果后把 observation/artifacts/events 写回 Task State。
    - `step_type=orchestrator_step`：只有当本轮完整 executor 台账证明该步骤不属于任何 executor 已声明负责的原子动作、也不是 executor-owned 步骤的业务子动作、且仅属编排辅助/状态维护/资源绑定/只读检查/下载/handoff 组装时，才由 orchestrator 用自身工具执行，并自行生成 `execution_result` 后同样进入 observation。
 
-10. 记录执行结果并更新状态：所有结果先进入 `observation`；只把 `execution_result` 的状态、`result_identity`、`artifacts`、`observation` 和 `events` 写回 Task State，技能正文、references、内部工具日志和完整执行转录只存在于独立执行上下文或非持久化 `active_skill_context`，不写回状态；更新 `completed_steps`、`current_phase`、`active_step` 与 `global_plan` 步骤状态；写入 `observation_recorded` event；原子写入 `.onescience/task_state.json`。
+10. 记录执行结果并更新状态：所有结果先进入 `observation`；只把 `execution_result` 的状态、`result_identity`、`artifacts`、`observation` 和 `events` 写回 Task State，技能正文、references、内部工具日志和完整执行转录只存在于独立执行上下文或非持久化 `active_skill_context`，不写回状态；更新 `completed_steps`、`current_phase`、`active_step` 与 `global_plan` 步骤状态；写入 `observation_recorded` event；原子写入已绑定的 `task_state_path`。
     代码交付按 `required_outputs` 核对实际路径、文件存在/非空、职责和验证状态；技能加载成功、
     agent 退出码为 0、仅有规格或空目录都不能代替源码交付。缺文件则回 coder 继续，不把提取
     回执或静态检查计数当作代码完成证据。

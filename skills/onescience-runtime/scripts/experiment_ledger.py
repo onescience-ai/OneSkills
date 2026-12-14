@@ -14,6 +14,7 @@ from campaign_rounds import (development_contract, identity, open_round, record_
 
 from job_backend import TERMINAL
 from job_lifecycle import Journal, exclusive_file_lock, read, scoped, write
+from task_paths import read_task_state, task_state_path
 
 
 def reserve(workspace, state, candidate, planned_steps=None):
@@ -132,12 +133,10 @@ def snapshot(workspace, state, request):
 
 def update(workspace, action, request):
     root = workspace.resolve(strict=True)
-    state_path = scoped(root, ".onescience/task_state.json")
-    lock = scoped(root, ".onescience/experiment-ledger.lock")
+    state_path = task_state_path(root, request.get("task_id"))
+    lock = state_path.with_name("experiment-ledger.lock")
     with exclusive_file_lock(lock):
-        state = read(state_path)
-        if request.get("task_id", state["task_id"]) != state["task_id"]:
-            raise ValueError("request task differs from the current Task State")
+        state = read_task_state(state_path, request.get("task_id"))
         verify_selection_freeze(root, state)
         if action == "open_round":
             path = ledger_path(root, state["task_id"])

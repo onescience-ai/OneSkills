@@ -49,7 +49,7 @@ import compat
 from utils import (
     Colors, print_header, print_section, print_item,
     print_success, print_warning, print_error, print_info,
-    load_cache, get_cached_cache_path
+    load_cache, get_cached_cache_path, write_cache
 )
 
 # 导入配置文件
@@ -420,9 +420,7 @@ class JobAPI:
                     if cluster.get('clusterName') == 'ac':
                         cluster['token'] = new_token
                         break
-                cache_path = get_cached_cache_path()
-                with open(cache_path, 'w', encoding='utf-8') as f:
-                    json.dump(self.cache, f, ensure_ascii=False, indent=2)
+                write_cache(get_cached_cache_path(), self.cache)
             except Exception:
                 pass
             return True

@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 
 # 默认配置文件路径
-DEFAULT_ENV_PATH = Path.home() / ".scnet-chat.env"
+DEFAULT_ENV_PATH = Path(os.environ.get("ONESCIENCE_SCNET_ENV") or "~/.scnet-chat.env").expanduser()
 
 # 配置项映射：环境变量名 -> 配置键名
 CONFIG_MAPPING = {
@@ -209,6 +209,9 @@ def load_config(config_path=None, verbose=True):
         dict: 配置字典
     """
     config = {}
+
+    if os.environ.get("ONESCIENCE_SCNET_ENV"):
+        return load_env_file(DEFAULT_ENV_PATH)
 
     # 优先从 onescience.json 读取
     config_from_json = load_from_onescience_json()

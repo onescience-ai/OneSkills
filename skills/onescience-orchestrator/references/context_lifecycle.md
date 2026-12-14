@@ -27,7 +27,7 @@
 可使用安装目录内的脚本做确定性投影，不必把完整状态读入模型：
 
 ```bash
-python "<orchestrator_dir>/scripts/prepare_step_context.py" --task-state ".onescience/task_state.json" --handoff "<bound_handoff_request>" --output "<prepared_handoff_path>"
+python "<orchestrator_dir>/scripts/prepare_step_context.py" --task-state "<task_state_path>" --handoff "<bound_handoff_request>" --output "<prepared_handoff_path>"
 ```
 
 原子写出完整 JSON 交接；stdout 只返回文件引用、SHA-256 和大小，目标技能读取该 JSON。

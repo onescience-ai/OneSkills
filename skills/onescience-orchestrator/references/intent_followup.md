@@ -75,20 +75,20 @@ python "<orchestrator_dir>/scripts/check_professional_feedback.py" \
 
 检查返回 `freeze_eligible` 或 `freeze_fallback` 后，持久化其对应的开发评测、候选、参照、诊断与提案引用，再提交冻结产物和登记确认访问。回退时冻结的是提案给出的合格回退权重。评测、诊断或权重身份变化后重新检查。过期、拒绝或缺证的提案交原规划方核对。回退选择与停止价值由专家给出。
 
-每批结算后，在 `research_campaign.development_gate` 绑定当前协议与正式开发评测，过期提案仅保留在历史。运行 `check_professional_feedback.py review-development --workspace <任务根>`，使用回执的 `settled_trials` 和预算事实，结合[历轮证据交接](research_campaign.md#开发反馈与历轮证据)组织复核。采纳提案后更新门禁中的提案引用，随复核提交提案所绑定的当前诊断。专业提案在 `pre_freeze.settled_trials` 绑定当前已结算试验。有可行后续步骤时将回执的 `plan_fragment` 融入计划并继续调度，随后重新核对。跨开发批次沿同一协议和账本累计预算。批次结束或达到局部试验上限时进入复核。
+每批结算后，在 `research_campaign.development_gate` 绑定当前协议与正式开发评测，过期提案仅保留在历史。运行 `check_professional_feedback.py review-development --workspace <output_root> --task-id <task_id>`，使用回执的 `settled_trials` 和预算事实，结合[历轮证据交接](research_campaign.md#开发反馈与历轮证据)组织复核。采纳提案后更新门禁中的提案引用，随复核提交提案所绑定的当前诊断。专业提案在 `pre_freeze.settled_trials` 绑定当前已结算试验。有可行后续步骤时将回执的 `plan_fragment` 融入计划并继续调度，随后重新核对。跨开发批次沿同一协议和账本累计预算。批次结束或达到局部试验上限时进入复核。
 
 晋级或回退后通过下列命令提交冻结回执。提案提供 `planning_details.direction_decision.selected_model: {path, sha256}`。需要诊断时，给复核和冻结命令附加 `--development-diagnostic` 与 `--diagnostic-sha256`。用首轮契约核对覆盖，训练规格符合性沿已采纳评测协议检查。
 
 ```bash
 python "<orchestrator_dir>/scripts/check_professional_feedback.py" commit-freeze \
-  --workspace "<task_workspace>" --output ".onescience/freeze-initial.json"
+  --workspace "<task_workspace>" --task-id "<task_id>" --output ".onescience/freeze-initial.json"
 ```
 
 命令以最新回执校验逐项判据与文件散列。仅晋级或回退会写冻结文件。成功后将返回的 `freeze_receipt` 和 `selection_frozen: true` 一起写回 Task State，然后由 Runtime 登记确认样本访问。适配本地入口时，开发评分与冻结使用独立入口；最终确认 runner 只在校验冻结回执和 `record_access` 放行后打开确认数据。确认使用冻结的候选、参照和协议。现有固定训练入口按原交付契约执行。
 
 停止提案在 `direction_decision.stop` 提供 `scope`（`factor`、`round` 或 `objective`）、`assessment_sha256`、`pending_criteria`、`reason` 和 `evidence` 引用。预算型 `reason_kind=budget` 附 `minimum_next_cost`、`budget_unit`，由账本核对。可行性型 `no_effective_action` 附 `examined_routes` 和各自的去向。授权、资源或证据受限时用 `constraint`，引用具体事实。
 
-确认后在 `research_campaign.confirmation_evaluation` 绑定正式结果。未达项的后继专业判断引用该评测，有目标级停止依据时在 `stop_proposal` 绑定其提案。核对原始要求的覆盖、必需交付及适用的证据门禁后，运行 `check_professional_feedback.py close-campaign --workspace <任务根>`。工具校验冻结身份、原确认判据和停止范围。若返回续接动作，按当前意图重选下一步。报告交付回执只记录报告步骤状态。
+确认后在 `research_campaign.confirmation_evaluation` 绑定正式结果。未达项的后继专业判断引用该评测，有目标级停止依据时在 `stop_proposal` 绑定其提案。核对原始要求的覆盖、必需交付及适用的证据门禁后，运行 `check_professional_feedback.py close-campaign --workspace <output_root> --task-id <task_id>`。工具校验冻结身份、原确认判据和停止范围。若返回续接动作，按当前意图重选下一步。报告交付回执只记录报告步骤状态。
 
 prepare_step_context.py可用context_selection投影：intent_aspect_keys选择当前相关方面，latest_observation=true仅带最新正式观察，campaign_round=true带当前round_id/protocol/selection_frozen。工具只投影当前事实，不识别意图、不选择技能或裁决科研条件；传入的current_intent/latest_observation/current_round过期时拒绝交接，需从当前Task State重建。专家规划仍使用planner_contract.md的输入；执行handoff可使用已选上下文。
 

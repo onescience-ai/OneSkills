@@ -97,9 +97,9 @@ status 取值：
 
 ```
 1. 将当前完整 Task State（含 events、global_plan_version、observations 等全部字段）序列化为 JSON
-2. 先写入临时文件 .onescience/task_state.json.tmp
+2. 先在 `task_state_path` 所在目录写入本次更新的唯一临时文件
 3. 确保内容完整写入（flush/fsync）
-4. 原子重命名：将 .tmp 文件 rename 为 .onescience/task_state.json
+4. 原子重命名：将临时文件替换到 `task_state_path`
 ```
 
 ### 读取 result
@@ -111,7 +111,7 @@ status 取值：
 2. 读取 <handoff_dir>/<step_id>/<attempt>/result.yaml
 3. Parse execution_result（含 attempt、failure_category、events 字段）
 4. 只将状态、result_identity、artifacts、observation 和 events 写入 Task State；完整日志和大文本保留在文件产物中
-5. 原子写入 .onescience/task_state.json
+5. 原子写入 `task_state_path`
 ```
 
 ### 历史交接

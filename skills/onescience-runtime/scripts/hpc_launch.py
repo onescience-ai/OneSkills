@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 
-from hpc_runtime import contains, digest, fingerprint, read, scoped, verify
+from hpc_runtime import contains, digest, read, scoped, verify
 
 
 def initialize(workspace, receipt, runtime):
@@ -62,15 +62,7 @@ def hip_probe(spec):
     return {"visible_devices": count.value, "rocblas": "passed", "fft_sizes": spec["fft_sizes"]}
 
 
-def perform_probe(workspace, receipt, policy, exe, environment):
-    if policy["write_root"] != str(workspace):
-        raise ValueError("HPC probe workspace differs from its filesystem policy")
-    allowed = [Path(path) for path in policy["read_only"]]
-    hidden = [path for path in receipt["sources"].values()
-              if not any(contains(root, Path(path)) for root in allowed)]
-    subprocess.run([sys.executable, "-I", "-c",
-                    "import os, sys; sys.exit(any(os.path.exists(p) for p in sys.argv[1:]))", *hidden],
-                   check=True)
+def perform_probe(workspace, receipt, exe, environment):
     traced = subprocess.run([exe], env={**environment, "LD_TRACE_LOADED_OBJECTS": "1"},
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, check=False)
     if traced.returncode or "not found" in traced.stdout or "=>" not in traced.stdout:
@@ -96,7 +88,6 @@ def main():
     parser.add_argument("action", nargs="?", choices=("probe", "run"))
     parser.add_argument("--workspace", type=Path)
     parser.add_argument("--receipt", type=Path)
-    parser.add_argument("--policy", type=Path)
     parser.add_argument("--hip-check")
     args = parser.parse_args()
     try:
@@ -105,7 +96,6 @@ def main():
             return
         workspace = args.workspace.resolve(strict=True)
         receipt = read(args.receipt)["hpc_runtime"]
-        policy = read(args.policy)
         if not os.environ.get("SLURM_JOB_ID") or not os.environ.get("SLURM_JOB_PARTITION"):
             raise ValueError("HPC verification requires a Slurm compute-node allocation")
         runtime = verify(workspace, receipt)
@@ -113,7 +103,7 @@ def main():
         environment = initialize(workspace, receipt, runtime)
         if args.action == "run":
             os.execve(exe, [str(exe)], environment)
-        evidence = perform_probe(workspace, receipt, policy, exe, environment)
+        evidence = perform_probe(workspace, receipt, exe, environment)
         print(json.dumps({
             "hpc_runtime": {
                 "status": "passed",
@@ -121,8 +111,7 @@ def main():
                 "partition": os.environ["SLURM_JOB_PARTITION"],
                 "job_id": os.environ["SLURM_JOB_ID"],
                 "node": os.uname().nodename,
-                "policy_sha256": fingerprint(policy),
-                "checks": {**evidence, "dynamic_loader": "passed", "filesystem_isolation": "passed"},
+                "checks": {**evidence, "dynamic_loader": "passed"},
             },
         }))
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:

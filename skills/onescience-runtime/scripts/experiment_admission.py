@@ -7,6 +7,7 @@ import shutil
 
 from campaign_rounds import (INITIAL_ROUND, RUNTIME_OWNERS, conflicts, development_contract, identity,
                              round_for, validate_rounds, verify_selection_freeze)
+from task_paths import read_task_state, task_state_path
 
 ACTIVE = {"reserved", "submitted", "running", "collecting"}
 TERMINAL = {"failed", "completed", "pruned", "released"}
@@ -195,8 +196,8 @@ def receipt(task_id, record):
 def verify_submission(workspace, job):
     binding = job["budget"].get("campaign")
     supplied = job.get("campaign_admission")
-    path = project_path(workspace, ".onescience/task_state.json")
-    state = read(path) if path.is_file() else {}
+    path = task_state_path(workspace, job["task_id"])
+    state = read_task_state(path, job["task_id"]) if path.is_file() else {}
     if (state.get("task_id") == job["task_id"]
             and state.get("execution_flags", {}).get("execution_allowed") is False):
         raise ValueError("task execution is not authorized")
