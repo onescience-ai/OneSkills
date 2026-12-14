@@ -380,6 +380,8 @@ def main():
     overlay.add_argument("--allow-base-only", action="store_true")
     overlay.add_argument("--install", action="store_true")
     overlay.add_argument("--package", action="append", default=[])
+    overlay.add_argument("--repair-from", type=Path, help="Repair dependencies reported by this Overlay probe")
+    overlay.add_argument("--repair-package", action="append", default=[], metavar="MODULE=SPEC")
     overlay.add_argument("--import", dest="imports", action="append", default=[])
     overlay.add_argument("--defer-login-library", action="append", dest="login_libraries", default=[])
     for action in ("bind", "verify"):
@@ -411,11 +413,21 @@ def main():
             print(json.dumps(result, ensure_ascii=False), file=sys.stderr)
             return 1
         elif args.action == "overlay":
-            from overlay_environment import probe_overlay
+            from overlay_environment import probe_overlay, repair_overlay
 
-            result = probe_overlay(runsite_helpers(), args.task_dir.resolve(strict=True),
-                                   install=args.install, allow_base_only=args.allow_base_only,
-                                   packages=args.package, imports=args.imports, login_libraries=args.login_libraries)
+            site = runsite_helpers()
+            task_dir = args.task_dir.resolve(strict=True)
+            if args.repair_from:
+                if args.install or args.package or args.imports or args.allow_base_only:
+                    raise ValueError("--repair-from uses the imports and Base policy from the probe report")
+                report = json.loads(args.repair_from.read_text(encoding="utf-8"))
+                result = repair_overlay(site, task_dir, report, args.repair_package,
+                                        login_libraries=args.login_libraries)
+            else:
+                if args.repair_package:
+                    raise ValueError("--repair-package requires --repair-from")
+                result = probe_overlay(site, task_dir, install=args.install, allow_base_only=args.allow_base_only,
+                                       packages=args.package, imports=args.imports, login_libraries=args.login_libraries)
         else:
             site = runsite_helpers()
             task_dir = args.task_dir.resolve(strict=True)

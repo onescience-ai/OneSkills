@@ -343,8 +343,6 @@ preflight_result:
 
 ## 8. 硬门禁
 
-文件系统策略由 Task State 绑定。对新业务执行，在实际目标、环境和作业分配核验隔离启动器，以受控文件验证工作区可读写、授权外部输入只读和其他路径拒绝。把验证结果交 Runtime。 [任务文件系统隔离](../../../onescience-runtime/references/task_filesystem.md)
-
 - 预检验证阶段：可直接执行所有检测命令，不需要用户确认。
 - 检测完成后只报告结果；若需进入安装/修复分支，仍需获得用户明确同意（遵循 installer 主流程的硬门禁规则）。
 - `run_site=remote` 时，所有 Installer 检测通过任务级 SSH 连接执行。

@@ -26,7 +26,7 @@ python3 "$installer_scripts/hpc_package.py" vasp --resource "$hpc_software_resou
 3. 按所选构建的原语或 profile 验证包布局、可执行入口和初始化文件。VASP 6.4.2 DCU 检查 `env.sh` 与所选 `bin/vasp_*`，GROMACS 检查对应变体的 `bin/gmx` 或 `bin/gmx_mpi`。含 wheel 的构建按原语核对 wheel 与解释器，再由配置了 Python 环境的步骤处理安装或使用。需要计算节点才能完成的检查交给 Runtime，保留具体待验项。
 4. 通过 `execution_result` 返回 `install_result` 和原恢复位置。独立安装同时给出按该软件初始化环境的命令。站点通道故障、缺少构建或下载地址、下载失败、校验失败各自记录具体原因。
 
-所选构建声明 `isolated_runtime`，且业务步骤绑定了任务内运行库时，按[隔离运行库准备](isolated-runtime.md)补齐依赖并登记回执。包布局验收后，节点运行状态仍由独立预检确认。
+业务步骤要运行声明了 `isolated_runtime` 的构建，并且已绑定任务内运行库时，按[运行库准备与节点验收](isolated-runtime.md)补齐依赖并登记回执。Runtime 在实际计算节点验收该构建依赖的库和设备。
 
 安装回执包含 `software_name`、`software_version`、`build`、`target_identity`、`install_dir`、`download_state`、`extract_state`、`verify_state`、`install_state` 和 `next_action`。实际取得归档时记录 `archive_path`、`archive_size_bytes`、`archive_sha256` 和来源标识。已验证入口时写入绝对路径及环境初始化方式。
 

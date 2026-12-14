@@ -110,6 +110,12 @@ Runtime 决定当前运行职责内的命令、通道操作和基础诊断；需
 
 用户请求或 handoff 明确要求训练监控时，先读取 `references/training_monitoring.md`，通过 resource 获取公共接口与验收知识；沿用当前运行治理和 installer 预检，不修改训练代码。普通训练不主动新增监控。仅查看或只读诊断既有数据时只执行获准的只读分支，不因下文默认运行流程启动训练、汇总、安装或改写配置；数据、作业、代码接入和展示状态分别报告。
 
+## 任务文件系统绑定
+
+按 Task State 中的本地或远端策略启动业务进程。直接运行和单节点 Slurm 作业都通过隔离启动器启动脚本及其子进程。启动器无法应用已绑定策略时退出。托管 SCNet 与多节点 Slurm 在目标通道能对所有工作进程执行相同策略时才可承接受隔离任务。
+
+上传、调度连接和产物回收使用任务已绑定的目录与连接。业务进程按策略读取外部数据和运行环境，缓存、临时文件和日志写入任务目录。历史作业的查询、取消和回收沿用其原始记录。 [Task State 文件系统绑定](../onescience-orchestrator/references/task_state_contract.md#状态结构) · [任务文件访问规则](../onescience-orchestrator/SKILL.md#任务文件访问规则)
+
 ## 执行流程
 
 先按当前动作分流：`inputs.ledger_action=reserve|settle|snapshot|open_round|record_access` 读取[预算账本](references/experiment-ledger.md)，只执行 Runtime 内部记账动作，不进入 discover/preflight、不启动训练或提交作业。其它运行、观察和监控动作继续下文。账本不再作为独立技能派发。
@@ -139,8 +145,6 @@ Runtime 决定当前运行职责内的命令、通道操作和基础诊断；需
 - `./references/discover.md`
 
 ### 2. preflight
-
-新任务的文件权限以 Task State 绑定为准。启动脚本、任务命令和子进程使用同一隔离边界。预检核对目标能执行该策略，再进入提交。 [任务文件系统隔离](references/task_filesystem.md)
 
 Slurm 作业先按 [作业资源契约](references/contract.md#slurm-作业资源) 合并本次申请参数，再交给 installer 预检；估算只补未指定参数，不改站点配置。
 

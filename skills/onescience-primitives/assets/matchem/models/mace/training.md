@@ -2,6 +2,11 @@
 
 MACE 可从标注构型训练能量和力，也可沿用基础势的参数适配新参考数据。原始分子基准与 MACE-MP-0 多头回放采用不同配方。网络和数据接口见[模型规格](spec.md)与[使用说明](usage.md)。
 
+## 训练入口
+
+- OneScience 内置实现的训练模块为 `onescience.utils.mace.cli.run_train`，可用 `python -m onescience.utils.mace.cli.run_train` 启动。在已绑定的环境中用 Installer 的 `--import onescience.utils.mace.cli.run_train` 核验，确认入口适配本次数据和训练要求后复用。
+- 上游实现的训练模块为 `mace.cli.run_train`，由 `mace-torch` 提供。该发行包也提供 `mace_run_train` 命令。选用上游实现并确认缺包时，按[资源获取规则](spec.md#resource_acquisition)补装。
+
 ## 监督目标与从零训练
 
 ### 由能量梯度监督原子力
@@ -18,13 +23,13 @@ MACE 可从标注构型训练能量和力，也可沿用基础势的参数适配
 | 验证损失平台调度 | patience 50，乘数 0.8 | 验证损失停滞时降低学习率 |
 | EMA | 0.99 | 验证与最终模型使用平滑权重 |
 
-这些值来自原论文的分子训练。原生 `v0.3.13` 参数解析器的全局默认权重为能量 1、力 100、应力 1，只有启用相应损失项时才会消费对应参数。
+这些值来自原论文的分子训练。上游 `v0.3.13` 参数解析器的全局默认权重为能量 1、力 100、应力 1，只有启用相应损失项时才会消费对应参数。
 
 ## 基础势微调
 
 ### 多头回放与标签参考
 
-在原生 `v0.3.13` 中用 `mace_run_train`（`mace.cli.run_train`）加载 `foundation_model`，通过 `train_file`、`pt_train_file` 和可选 `heads` 配置目标域与回放域。多头模式共享表示，分头管理标签与 `E0s`，并将训练损失切到 `universal`。对 `small`、`medium`、`large` 之外的底模，未提供 `pt_train_file` 会关闭多头路径。将底模生成的伪标签用于约束底模行为时，原域物理精度仍需由独立真标签检验。分别核对各头元素覆盖、标签键、DFT 口径及参考能，参考口径兼容时才复用底模 `E0s`。从多头产物导出单头时，按目标头名称核对能量和力。
+在上游 `v0.3.13` 中用 `mace_run_train`（`mace.cli.run_train`）加载 `foundation_model`，通过 `train_file`、`pt_train_file` 和可选 `heads` 配置目标域与回放域。多头模式共享表示，分头管理标签与 `E0s`，并将训练损失切到 `universal`。对 `small`、`medium`、`large` 之外的底模，未提供 `pt_train_file` 会关闭多头路径。将底模生成的伪标签用于约束底模行为时，原域物理精度仍需由独立真标签检验。分别核对各头元素覆盖、标签键、DFT 口径及参考能，参考口径兼容时才复用底模 `E0s`。从多头产物导出单头时，按目标头名称核对能量和力。
 
 ### 回放采样与实际默认值
 

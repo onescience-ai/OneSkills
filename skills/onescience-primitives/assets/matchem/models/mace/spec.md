@@ -250,13 +250,14 @@ AtomicData 图字段
 
 # resource_acquisition
 
-运行 MACE 前，orchestrator 必须按本契约**预检并主动获取**以下外部资源（库/权重），
-不得只在文件系统里 `find` 用户产物后就停滞；任一 `on_missing: fetch` 项缺失时应先尝试获取，
-获取失败再按 `degrade_to` 降级或标记 BLOCKED。所有 `sha256` 标 `待核验` 者须在首次成功下载后回填。
+根据本次选定的入口和操作预检所需资源。训练入口及适用条件见[训练知识](training.md#训练入口)。
+仅在选用上游 MACE 时核验 `mace` 导入及 `mace-torch` 包。基础势权重和 LAMMPS 插件按入口实际需要获取。
+适用的 `on_missing: fetch` 项确认缺失时尝试获取，失败后按 `degrade_to` 降级或标记 BLOCKED。
+所有 `sha256` 标 `待核验` 者须在首次成功下载后回填。
 
 ```yaml
 resource_acquisition:
-  - dep: mace-torch                       # MACE 运行库（PyPI 官方包，非同名占位包）
+  - dep: mace-torch                       # 仅适用于上游 MACE 入口
     kind: tool
     source:
       - {provider: pypi, id: mace-torch}

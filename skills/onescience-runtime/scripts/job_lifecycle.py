@@ -521,13 +521,6 @@ class Journal:
             if (not ready or spec.get("preflight_passed", True) is not True
                     or spec.get("blocking_reason") not in {None, "", "none"}):
                 raise ValueError("a passed preflight for the selected target is required")
-            if job.get("task_filesystem") and job["channel"].endswith("slurm"):
-                state_path = scoped(self.root, ".onescience/task_state.json")
-                if read(state_path).get("task_filesystem_required") is True:
-                    isolation = (preflight or {}).get("filesystem_isolation") or {}
-                    if (isolation.get("status") != "passed"
-                            or isolation.get("policy") != job["task_filesystem"]):
-                        raise ValueError("the compute-node preflight must verify the bound filesystem policy")
             maximum = verify_submission(self.root, job)
             runtime = None
             if not job.get("hpc_runtime"):

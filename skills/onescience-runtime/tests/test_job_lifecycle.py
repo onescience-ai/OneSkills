@@ -59,6 +59,19 @@ class JobLifecycleTests(unittest.TestCase):
                 self.job.submit({**self.spec, "task_filesystem": {"write_root": str(self.work.resolve())}})
         submit.assert_not_called()
 
+    def test_slurm_uses_bound_policy_without_separate_isolation_preflight(self):
+        state = self.root / ".onescience/task_state.json"
+        state.parent.mkdir()
+        policy = {"write_root": str(self.root.resolve()), "read_only": [], "devices": []}
+        write(state, {"task_id": "task", "task_filesystem_required": True, "task_filesystem": policy})
+        (self.work / "run.sh").write_text("#!/bin/bash\n#SBATCH --nodes=1\nexit 0\n")
+        with patch.object(backend, "submit", return_value={"job_id": "123", "cluster": None}) as submit:
+            with patch.object(self.job, "refresh", side_effect=lambda record: (record, False)):
+                record, _ = self.job.submit({**self.spec, "channel": "local_slurm"})
+        self.assertEqual(record["task_filesystem"], policy)
+        self.assertEqual(record["submission_state"], "submitted")
+        submit.assert_called_once()
+
     def test_deferred_compute_checks_require_the_same_preflight_in_the_launch_receipt(self):
         script = self.work / "run_job.slurm"
         script.write_text("exit 0\n")

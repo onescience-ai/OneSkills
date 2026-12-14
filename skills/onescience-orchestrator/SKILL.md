@@ -45,6 +45,16 @@ capabilities:
     - 模型训练
 ---
 
+## 任务文件访问规则
+
+从接到任务起，按以下规则读取、搜索和修改文件，并执行 Shell 命令。子进程和子智能体沿用本任务的访问范围。
+
+- Windows 和 Linux 本地任务使用宿主为当前任务绑定的工作目录，任务目录内可读写。家目录下当前任务之外的普通非隐藏文件和目录禁止访问。
+- 隐藏配置、已注册的技能和工具、SSH 配置及本次绑定的执行环境沿用宿主已有权限。已注册资源位于普通目录时，仅开放该资源所需的路径。SSH 配置由发起连接的一侧使用。
+- 共享数据、模型、权重和其他共享资源按任务授权只读访问。
+- 远程任务使用已绑定的远程工作目录，默认 `~/workspace/<任务名>`。代码上传和执行使用该目录，产物写入该目录或明确指定的产物目录。
+- 文件访问遵守宿主和目标端的权限。文件隔离随任务启动和工具执行生效，无需单独安排预检。
+
 ## 显式可选需求的保持
 
 用户明确要求训练监控接入、查看曲线或采集诊断时，先读取 `references/optional_monitoring_handoff.md`，按资源知识与现有 executor 能力纳入当前计划、handoff 和验收；未要求监控的普通训练不主动增加接入。具体 API、指标公式和插入点由 resource 提供，不新增领域硬编码或监控 expert。
@@ -195,7 +205,7 @@ OneCode 中列出交付物、大小和工作区相对路径，供会话文件面
 
 ## 工作流程
 
-创建新任务时，在 Task State 绑定任务文件系统策略。数据准备、实现、执行、评估、报告、文件工具和子任务均沿用该绑定。派发前核对宿主或目标通道实际具备隔离能力。 [任务文件系统隔离](../onescience-runtime/references/task_filesystem.md)
+智能体从接到任务起遵守通用文件访问规则。初始化 Task State 时记录宿主提供的文件系统绑定，远端选站后绑定目标目录。文件工具、子任务和后续步骤继承本次任务的访问范围。 [任务文件访问规则](#任务文件访问规则) · [Task State 文件系统绑定](references/task_state_contract.md#状态结构)
 
 ### 阶段一：资源召回与意图识别
 
@@ -279,7 +289,8 @@ OneCode 中列出交付物、大小和工作区相对路径，供会话文件面
   1. 训练数据或权重的来源已确定，即将在目标站点查询缓存、复制或下载。
   2. 已有入口或生成的代码即将执行。数据处理、训练、推理、评估及其他业务执行都适用。
   3. 执行中需要换站、换分区或换调度／接入通道。
-- **首次或换目标时**，依次正式派发 Runsite 和 Installer。Runsite 确定站点和运行目录并实际写出 `<任务目录>/.onescience/onescience.json`。Installer 按所选环境模式在该目标完成环境发现或准备，验证成功后增量写入同一文件。编排器回读配置和两份回执，将验证后的引用绑定到 Task State。同一任务的后续步骤沿用有效绑定。已有作业的观察、取消与恢复沿原作业记录，换通道前先核实原尝试的提交状态。详见[执行站点与环境交接](references/execution_handoff_contract.md#执行站点与环境交接)。
+- CPU 执行仅根据用户明确指定生成 `user_cpu_request`。主机 CPU 核数、内存和当前 shell 可见设备用于估算或探测，设备未指定时由 Runsite 自动选站。自主模式沿用用户的设备和站点约束。
+- **首次或换目标时**，Runsite 写出任务配置并返回 `success`，经现有 `auto --verify` 核验后，再派发 Installer。Runsite 返回 `partial` 时按 `next_action` 续接选站。Installer 默认在选定 Base + Overlay 中探测业务依赖，通过即复用，确认缺项后按该环境模式补齐并复验。编排器将验证后的配置和两份回执绑定到 Task State，后续步骤复用有效绑定。已有作业的观察、取消与恢复沿原作业记录，换通道前先核实原尝试的提交状态。详见[执行站点与环境交接](references/execution_handoff_contract.md#执行站点与环境交接)。
 - HPC 安装步骤使用 Installer 的站点与安装交接。仅安装软件时按指定目标和路径处理，缺少远端连接时续接 Installer 专用 SSH。 [HPC 软件准备](references/execution_handoff_contract.md#任务目录中的-hpc-软件准备)
 
 7. **【强制】向前端输出 Global Plan**（无论走步骤 5 还是 6）。列出主要阶段、已知依赖与数据流，以及 executor inventory 摘要和相关能力结论。对已细化的步骤列出序号、目标、执行方式、预期产物和预计耗时，并给出 `next_step` 的执行细节。executor_step 写明技能和选择依据，orchestrator_step 写明工具和职责依据。对进入时再规划的阶段写明阶段目标，步骤数和耗时随细化更新。已初始化 tier contract 时，按 `references/tier_completion_contract.md` 输出任务分层概览。输出后按已授权的范围继续推进。
@@ -342,7 +353,7 @@ OneCode 中列出交付物、大小和工作区相对路径，供会话文件面
     - `partial`：记录已完成部分/缺失项/残余风险/`next_recommendation`，写 `step_partial` event；**若为验证类步骤且含子项 FAIL，执行 D 层级联回退**——上游已标 PASS 的 step 回退为 `UNVERIFIED` 或 `PARTIAL`，写 `validation_rollback` event（含回退清单与 FAIL 明细），回退后禁止在报告中保留被回退 step 的 PASS 判定与正面结论；然后回规划阶段细化/拆分/补前置，同循环继续。
     - `failed`：记录失败证据，写 `step_failed` event；有原尝试终态证据的科研试验先执行[计划内结算](references/research_campaign.md)，不在结算前自动重试。其余验证类判 FAIL 同样级联回退，`scientific` 类不得自动重试掩盖；按 `failure_category` 分策略（transient→退避重试；code→委托 coder；environment→委托 installer；scientific→携正式证据回专业规划、不无改动重跑；dependency→组织可补依赖并续接原owner，真实不可消除阻断才blocked；platform→阻塞重试 1 次；unknown→先诊断），细则见 `references/autonomous_mode_details.md` 7a；超重试上限进 blocked。
     - `step_timeout`：写 `step_timed_out` event，按[步骤超时规则](references/autonomous_mode_details.md#步骤超时与恢复)处理当前尝试。
-    - `blocked`：**先过 provision 前置门禁**——按 `resource_acquisition` 分类缺失项：`acquirable`（可 pip/conda 安装、可公开下载的数据/权重、可达镜像）不得 blocked，库缺失改判 `environment` 走 installer 自动安装、数据/权重缺失改判 `data` 走 retry_re_fetch 自动下载；仅 `hard_blocked`（需 API Key、商业许可证如 VASP/Gaussian、不可达私有资源、超算力硬约束）才允许 blocked，且 blocked 前必须先完成并落盘交付当前范围内可获得的部分。若适用可视化交付契约，按该契约核对图和报告。记录已交付部分和硬阻塞项。可重规划消除则继续，否则保持 blocked 等待外部条件。
+    - `blocked`：按 `resource_acquisition` 分类缺失项。可补齐的环境问题先续接 Runsite 或 Installer，依据已验证目标上的依赖探测结果复用环境、补装缺失包或诊断导入失败。可下载的数据或权重缺失按 `data` 走 retry_re_fetch。仍有 `hard_blocked`（例如需 API Key、许可证、私有资源或额外算力）时，先交付当前范围内可获得的部分，再记录阻断和所缺条件。适用时核对可视化交付。
 
 11.1 **tier_check 子流程**（仅 `tiered_completion_contract` 已初始化时执行）：
 

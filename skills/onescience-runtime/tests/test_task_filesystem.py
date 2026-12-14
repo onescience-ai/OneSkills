@@ -53,6 +53,25 @@ class TaskFilesystemTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "provider"):
             job_backend.check_isolated_submission({**job, "channel": "scnet_mcp"}, "")
 
+    def test_allocated_dcu_launch_supplies_account_without_hpc_directory(self):
+        if not shutil.which("bwrap", path="/usr/bin:/bin"):
+            self.skipTest("Bubblewrap is unavailable")
+        policy = {**self.policy, "allocated_dcu": True}
+        check = (
+            "import os, pathlib, pwd, sys; "
+            "assert pwd.getpwuid(os.getuid()).pw_dir == sys.argv[1]; "
+            "assert not pathlib.Path('/etc/passwd').stat().st_mode & 0o222 "
+            "or os.statvfs('/etc/passwd').f_flag & os.ST_RDONLY"
+        )
+        argv = [
+            "task_filesystem.py", "--policy", json.dumps(policy), "--cwd", str(self.root),
+            "--", "/usr/bin/python3", "-I", "-c", check, str(self.root / ".task-scratch"),
+        ]
+        with patch.object(task_filesystem, "allocated_dcu_devices", return_value=[]):
+            with patch.object(sys, "argv", argv):
+                self.assertEqual(task_filesystem.main(), 0)
+        self.assertFalse((self.root / ".onescience" / "hpc").exists())
+
     def test_real_launch_isolates_files_or_refuses_to_start(self):
         if not shutil.which("bwrap", path="/usr/bin:/bin"):
             self.skipTest("Bubblewrap is unavailable")

@@ -1,5 +1,6 @@
 """Launch a task command with a private mount namespace and explicit file access."""
 import argparse
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 
 
 SYSTEM_DIRS = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64")
@@ -106,7 +108,7 @@ def safe_read_mount(path, root, home):
     return source
 
 
-def launcher(policy, cwd, argv, *, allow_control=False):
+def launcher(policy, cwd, argv, *, allow_control=False, passwd_fd=None):
     policy = normalize_policy(policy)
     root = Path(policy["write_root"])
     home = Path.home().resolve()
@@ -135,6 +137,14 @@ def launcher(policy, cwd, argv, *, allow_control=False):
         path = Path(name)
         if path.exists() and not within(home, path.resolve()):
             command.extend(("--ro-bind", name, name))
+    scratch = root / ".task-scratch"
+    scratch.mkdir(mode=0o700, exist_ok=True)
+    if scratch.is_symlink() or not scratch.is_dir():
+        raise ValueError("invalid task temporary directory")
+    if policy.get("allocated_dcu"):
+        command.extend(("--bind", str(scratch), "/tmp"))
+    elif within(root, "/tmp"):
+        command.extend(("--dir", "/tmp"))
     for item in policy["read_only"]:
         path = Path(item)
         source = safe_read_mount(path, root, home)
@@ -148,10 +158,9 @@ def launcher(policy, cwd, argv, *, allow_control=False):
     if policy.get("allocated_dcu"):
         devices = allocated_dcu_devices()
         sys_paths.extend(("/sys/dev/char", "/sys/module/hycu/version"))
-        passwd_file = root / ".onescience" / "hpc" / "passwd"
-        if passwd_file.resolve() != passwd_file or not passwd_file.is_file():
-            raise ValueError("isolated DCU launch requires the task-local passwd entry")
-        command.extend(("--ro-bind", str(passwd_file), "/etc/passwd"))
+        if passwd_fd is None:
+            raise ValueError("isolated DCU launch requires a read-only account record")
+        command.extend(("--ro-bind-data", str(passwd_fd), "/etc/passwd"))
         if Path("/usr/local").is_dir():
             command.extend(("--tmpfs", "/usr/local"))
     if devices:
@@ -164,8 +173,6 @@ def launcher(policy, cwd, argv, *, allow_control=False):
                 or not stat.S_ISCHR(node.stat().st_mode)):
             raise ValueError(f"invalid accelerator device: {node}")
         command.extend(("--dev-bind", item, item))
-    if within(root, "/tmp"):
-        command.extend(("--dir", "/tmp"))
     command.extend(("--bind", str(root), str(root), "--chdir", str(work)))
     # Runtime records and the launch policy remain under the control plane.
     for name in (".onescience", ".onescience-jobs"):
@@ -175,12 +182,6 @@ def launcher(policy, cwd, argv, *, allow_control=False):
                 raise ValueError(f"invalid task control directory: {control}")
             if not allow_control:
                 command.extend(("--ro-bind", str(control), str(control)))
-    scratch = root / ".task-scratch"
-    scratch.mkdir(mode=0o700, exist_ok=True)
-    if scratch.is_symlink() or not scratch.is_dir():
-        raise ValueError("invalid task temporary directory")
-    if policy.get("allocated_dcu"):
-        command.extend(("--bind", str(scratch), "/tmp"))
     for name, value in {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
         "TMPDIR": str(scratch),
@@ -216,8 +217,22 @@ def main():
         payload = args.policy_file.read_text() if args.policy_file else args.policy
         if not command:
             raise ValueError("missing sandbox command")
-        argv = launcher(json.loads(payload), args.cwd, command, allow_control=args.control)
-        return subprocess.run(argv, env={"PATH": "/usr/bin:/bin"}, close_fds=True).returncode
+        policy = normalize_policy(json.loads(payload))
+        with ExitStack() as files:
+            passwd_fd = None
+            if policy.get("allocated_dcu"):
+                import pwd
+
+                user = pwd.getpwuid(os.getuid())
+                account_home = Path(policy["write_root"]) / ".task-scratch"
+                account = f"{user.pw_name}:x:{user.pw_uid}:{user.pw_gid}::{account_home}:/bin/sh\n"
+                passwd = files.enter_context(tempfile.TemporaryFile())
+                passwd.write(os.fsencode(account))
+                passwd.seek(0)
+                passwd_fd = passwd.fileno()
+            argv = launcher(policy, args.cwd, command, allow_control=args.control, passwd_fd=passwd_fd)
+            descriptors = () if passwd_fd is None else (passwd_fd,)
+            return subprocess.run(argv, env={"PATH": "/usr/bin:/bin"}, pass_fds=descriptors).returncode
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"task filesystem isolation: {error}", file=sys.stderr)
         return 125

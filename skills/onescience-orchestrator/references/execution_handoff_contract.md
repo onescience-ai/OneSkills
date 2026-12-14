@@ -22,9 +22,11 @@ Runsite 成功后，向依赖该站点的步骤传递同一回执的 `config_pat
 
 将用户明确选择的环境模式和 Base 投影为 `environment_mode` 和 `base_environment`，必要时附站点已核验的环境配置。新执行缺省使用 Overlay。用户明确选择直接安装时传 `environment_mode=direct`。继续同一次执行时传 `resume_environment=true` 或原来的模式和 Base。Runsite 核定后，Installer 和 Runtime 使用同一环境回执。
 
+步骤需要现成的软件能力时，由步骤负责人交接所需操作、候选入口和适用条件，由 Installer 在已绑定的实际运行环境中核验。步骤负责人依据回执判断是否满足要求，编排器派发复用已验证入口，或按所选实现确认的缺项续接依赖补齐。用户明确要求新建或修改的产物，仍按原步骤的交付要求派发和验收。
+
 1. 在已授权的任务根选站。传递来源已确定的资源、已有站点约束和已知资源需求。让 Runsite 用 `runsite_config.py auto --task-dir <任务根> --input <请求文件>` 写出任务级配置和回执。训练和推理从原运行请求将同一份 `resource_requirements` 传给 Runsite 和 Runtime。只有用户在请求中明确要求 CPU 执行时，才传 `accelerator_kind: cpu` 和 `user_cpu_request: cpu`。用户同时明确要求在本机用 CPU 直跑时，传 `run_site: local`、`accelerator_kind: cpu` 和 `user_cpu_request: local_cpu`。用户未指定设备时省略 CPU 选择字段，由 Runsite 自动选站。
    Overlay 有有效首选或唯一可用 Base 时，沿用 Runsite 自动绑定的 Base。收到 `choose_base_environment` 时，用宿主单选工具展示回执中的 Base 候选，将用户选中的 `base_environment` 加入原选站请求，由 Runsite 复验并绑定。收到 `choose_environment_mode` 时，同样使用回执中的候选，将用户选择的 `environment_mode` 与适用的 `base_environment` 加入原请求。选择 `direct` 时清除请求中的 Base 字段。宿主缺少交互工具时保存并返回 `partial` 回执及候选，等待调用方传回选择。收到 `resolve_environment_profiles` 时，补齐站点能力或按原约束另选站点。
-2. Runsite 成功并通过 `auto --verify` 后，以 `installer_reason=task_environment_binding` 派发 Installer，交接 `config_path`、`execution_target`、`target_identity`、`site_facts` 及回执引用。目标环境的依赖探测、镜像查询和安装从此处开始。代码或数据就绪后再做依赖于具体入口和输入的预检，已有适用预检可复用。
+2. Runsite 返回 `partial` 时沿其 `next_action` 续接选站。首次或换目标收到 `success` 后，用现有 `auto --verify` 只读核对任务配置、请求和回执，再以 `installer_reason=task_environment_binding` 派发 Installer，交接 `config_path`、`execution_target`、`target_identity`、`site_facts`、回执和业务依赖。Installer 在已绑定的目标环境完成探测，通过后复用，确认缺包后按原环境模式补齐。代码或数据就绪后再做依赖于具体入口和输入的预检，已有适用预检可复用。
    Installer 返回待选择状态时，按其 [环境选择流程](../../onescience-installer/references/direct/task-environment-binding.md#探测与选择) 处理 `next_action`。若交互由编排器承接，使用宿主工具收集绝对路径，通过 `inputs.selected_conda_prefix` 交回同一个 Installer 步骤复验。文件交接下将待选结果作为 `partial` 保存，在 `observation` 中记录 `next_action` 和 `candidates`，待调用方传入路径后恢复。
    Runtime 返回 `next_action=choose_slurm_partition` 时，用宿主交互工具展示 `candidates` 里的队列及本次作业参数。用户选定后把分区名作为 `selected_partition` 交回同一个 Runtime 步骤，沿用原尝试提交排队。文件交接下保存待选回执和候选，等待调用方传回选择。
    收到 `next_action=onescience-runsite`、`purpose=installer_ssh` 时，保留原任务、站点身份、授权与恢复点，按 [Installer 专用 SSH 配置](../../onescience-runsite/references/remote_runsite.md#installer-专用-ssh-配置) 派发 Runsite。用宿主工具显示 `choose_remote_target` 或 `ask_ssh_connection`。无交互工具时回传可恢复的 `partial`，附候选或表单字段。成功后把配置路径及 SSH 验证回执交回原 Installer 步骤，刷新后续环境绑定使用的 Runsite 回执。

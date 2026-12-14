@@ -36,7 +36,9 @@ Windows 可使用 `python`。训练或推理选站使用 `--input`。`--inspect`
 
 在目标资源准备和入口预检前选站，把目标运行目录和 `shared_roots` 交给资源准备。数据与模型根分别按目标站点显式配置、目标环境、对应站点默认值解析。回执记录路径、来源和目标身份。本地挂载 OneStore 时使用 `assets/runsite_profiles/onestore.json`。SSH 可从站点连接配置或远端环境取得。平台候选可带同一目标的 `env_vars`、`target_env`、`default_env_vars`。
 
-平台探测按 `provider_status.mcp` 和 `provider_status.scnet` 记录 `checked` 或 `unavailable`。`remote_candidates[]` 中每项含 `access_mode`、`available`、`slurm`、`source`、`target_identity`、`partitions`，可附站点工作根 `base_dir` 和该平台账号的家目录 `home_dir`，以及 `cpu_arch`、`modules`、站点 `cluster` 默认值及 `scnet` 连接配置。平台身份使用 `kind=scnet`、`region`、`cluster`。分区包含 `partition`、`gpu_type`，已测得时附 `nodes`、`gpus_per_node`、`device_memory_gib`。收到 `probe_remote` 且 `missing_fields` 含 `home_dir` 时，由同一平台通道按目标身份查询真实家目录。如通道无法解析家目录或提供绝对工作根，将该目标标为不可用后继续选站。
+平台探测按 `provider_status.mcp` 和 `provider_status.scnet` 分别记录 `checked` 或 `unavailable`，以对应通道的实际能力和查询结果为依据。尚未核对的通道省略该项。`remote_candidates[]` 中每项含 `access_mode`、`available`、`slurm`、`source`、`target_identity`、`partitions`，可附站点工作根 `base_dir` 和该平台账号的家目录 `home_dir`，以及 `cpu_arch`、`modules`、站点 `cluster` 默认值及 `scnet` 连接配置。平台身份使用 `kind=scnet`、`region`、`cluster`。分区包含 `partition`、`gpu_type`，已测得时附 `nodes`、`gpus_per_node`、`device_memory_gib`。收到 `probe_remote` 且 `missing_fields` 含 `home_dir` 时，由同一平台通道按目标身份查询真实家目录。如通道无法解析家目录或提供绝对工作根，将该目标标为不可用后继续选站。
+
+回执中的 `local_slurm_queries` 保留本地 Slurm 命令的结果。结合 `local_selection_reason` 判断本地候选未确认的原因。`unsupported_request_fields` 列出识别到的无效约束字段。站点约束用 `run_site` 表达，CPU 意图用上面的用户请求字段表达。
 
 ## 环境选择
 

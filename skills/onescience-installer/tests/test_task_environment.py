@@ -178,7 +178,9 @@ class OverlayWorkflowTests(unittest.TestCase):
                 'case "$2" in\n'
                 '  detect) test -d "$location";;\n'
                 '  create) mkdir -p "$location";;\n'
-                '  install) shift 3; for package; do touch "$location/$package.py"; done;;\n'
+                '  install) shift 3; for package; do\n'
+                '    echo "$package" >> "$location/install.log"; touch "$location/$package.py";\n'
+                '  done;;\n'
                 'esac\n'
             )
             launcher = """import runpy, subprocess, sys
@@ -244,10 +246,40 @@ runpy.run_path(script, run_name="__main__")
                     base_only = json.loads(subprocess.check_output([*cmd, "--allow-base-only"], text=True))
                     self.assertEqual(base_only["status"], "success", base_only)
                     self.assertIs(base_only["overlay"]["use_overlay"], False)
-                    result = subprocess.check_output(
-                        [*cmd, "--install", "--package", "overlay_test_dependency",
-                         "--import", "overlay_test_dependency"], text=True,
-                    )
+                    subprocess.check_output([*cmd, "--install"], text=True)
+                    overlay_dir = root / name
+                    (overlay_dir / "broken_dependency.py").write_text('raise ImportError("ABI mismatch")\n')
+                    (overlay_dir / "broken_transitive.py").write_text('import overlay_transitive_test_missing\n')
+                    for module, detail in (("broken_dependency", "ABI mismatch"),
+                                           ("broken_transitive", "overlay_transitive_test_missing")):
+                        broken = json.loads(subprocess.check_output([*cmd, "--import", module], text=True))
+                        self.assertEqual(broken["reason"], "overlay_import_failed")
+                        self.assertIn(detail, broken["probe"]["import_failures"][0]["detail"])
+                    dependencies = task / "dependencies.json"
+                    dependencies.write_text(subprocess.check_output(
+                        [*cmd, "--import", "overlay_test_dependency"], text=True,
+                    ))
+                    missing_package = json.loads(dependencies.read_text())
+                    self.assertEqual(missing_package["reason"], "overlay_dependencies_missing")
+                    self.assertFalse((overlay_dir / "install.log").exists())
+                    repair = [*cmd, "--repair-from", str(dependencies),
+                              "--repair-package", "overlay_test_dependency=overlay_test_dependency"]
+                    saved_receipt = task / ".onescience/runsite_result.json"
+                    verified_site = saved_receipt.read_text()
+                    saved_receipt.write_text(json.dumps({**json.loads(verified_site), "status": "partial"}))
+                    stopped = subprocess.run(repair, text=True, capture_output=True)
+                    self.assertNotEqual(stopped.returncode, 0)
+                    self.assertFalse((overlay_dir / "install.log").exists())
+                    saved_receipt.write_text(verified_site)
+                    dependencies.write_text(json.dumps({**missing_package, "runsite_request_sha256": "stale"}))
+                    stale_probe = subprocess.run(repair, text=True, capture_output=True)
+                    self.assertNotEqual(stale_probe.returncode, 0)
+                    self.assertIn("does not match the current Runsite binding", stale_probe.stderr)
+                    self.assertFalse((overlay_dir / "install.log").exists())
+                    dependencies.write_text(json.dumps(missing_package))
+                    subprocess.check_output(repair, text=True)
+                    result = subprocess.check_output(repair, text=True)
+                    self.assertEqual((overlay_dir / "install.log").read_text(), "overlay_test_dependency\n")
                     probe = task / "probe.json"
                     probe.write_text(result)
                     bind = cli(SCRIPT, "bind", "--task-dir", str(task), "--probe-report", str(probe))

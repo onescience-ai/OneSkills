@@ -18,7 +18,9 @@
 
 ## 状态结构
 
-新任务在首次派发前登记 task_filesystem。其 write_root 与 output_root 一致。远端 Runsite 完成后附 remote_task_filesystem，其 write_root 与绑定的远端工作目录一致。两份对象的 read_only 和 devices 记录相应目标的已授权绝对路径。子步骤继承绑定。 [任务文件系统隔离](../../onescience-runtime/references/task_filesystem.md)
+初始化 Task State 时记录宿主提供的 `task_filesystem`。独占的 `write_root` 与 `output_root` 一致，指向当前任务目录。家目录及公共 workspace 根不可作为独占任务目录。`read_only` 记录获准只读访问的绝对路径，`devices` 记录目标已分配的设备路径。任务要求绑定文件系统策略时设置 `task_filesystem_required: true`。 [任务文件访问规则](../SKILL.md#任务文件访问规则)
+
+远端 Runsite 完成后，以同样的字段登记 `remote_task_filesystem`。它的 `write_root` 与 Runsite 回执中的实际远端工作目录一致，默认源自 `~/workspace/<任务名>`。本地和远端分别使用各自目标的绝对路径。子步骤、子进程和重试继承绑定，不能覆盖策略。
 
 以下展示可用状态结构，按实际阶段记录；空的可选字段不要求预填。专家提案不保存 `confidence`，回退只有一份 `fallback`；旧状态中的冗余字段只作历史记录。
 

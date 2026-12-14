@@ -4,9 +4,9 @@
 
 ## 创建、装包和验证
 
-1. 整理待安装包的规格和要验证的 Python 模块名。每项包用一个 `--package`，每个业务模块用一个 `--import`。仅创建空的个人 Overlay 时省略 `--package`。包名与导入名可以不同，例如 `PyYAML` 对应 `yaml`。
-2. 调用 `task_environment.py overlay --install`。Installer 在目标站点核对实际账号，初始化选定的 Base，再查询固定名称的 Overlay。缺失时调用站点的 `create` 并复查，已有时直接加载。随后使用站点的 `install` 将指定包安装到个人 Overlay，在加载同一 Base 与 Overlay 的 Python 中验证导入。远端操作使用任务绑定的 Installer SSH 连接。
-3. 确认探测回执为 `status=success` 且 `overlay.use_overlay=true` 后调用 `bind`。脚本把 Base、账号、Overlay 名称和已验证的 Python 写入任务 `.onescience/onescience.json` 的 `runtime.overlay`，并返回 `binding`。将绑定和安装结果交给编排器，从原预检步骤恢复。
+1. 自动补装使用 `overlay --repair-from <探测回执>` 和对应的 `--repair-package MODULE=SPEC`。Installer 核对回执和 Runsite 绑定，复查回执中的全部业务模块，只安装仍缺失且有对应包规格的依赖。复查可以直接返回可复用的环境或具体导入错误。
+2. 显式创建或安装使用 `overlay --install`。每项包用一个 `--package`，每个待验证模块用一个 `--import`。创建空 Overlay 时省略包参数。Installer 在目标站点核对账号，按需创建并激活固定名称的 Overlay，使用站点安装命令装包并在同一环境复验导入。远端操作使用任务绑定的 Installer SSH 连接。
+3. 确认回执为 `status=success` 后调用 `bind`。脚本将已验证的环境写入任务 `.onescience/onescience.json` 的 `runtime.overlay`，并返回 `binding`。将结果交给编排器，从原预检步骤恢复。
 
 ## 补装依赖示例
 
@@ -15,18 +15,27 @@
 ```bash
 installer_dir="/path/to/onescience-installer"
 task_dir="/path/to/task"
-probe_report="$task_dir/.onescience/environment/overlay_install.json"
+probe_report="$task_dir/.onescience/environment/overlay_probe.json"
+repair_report="$task_dir/.onescience/environment/overlay_repair.json"
 
 mkdir -p -- "$task_dir/.onescience/environment"
 python3 "$installer_dir/scripts/task_environment.py" overlay \
-  --task-dir "$task_dir" --install --package PyYAML --import yaml > "$probe_report"
+  --task-dir "$task_dir" --import yaml > "$probe_report"
 ```
 
-确认回执通过后写回配置。
+当探测回执为 `overlay_dependencies_missing` 时补装。
+
+```bash
+python3 "$installer_dir/scripts/task_environment.py" overlay \
+  --task-dir "$task_dir" --repair-from "$probe_report" \
+  --repair-package yaml=PyYAML > "$repair_report"
+```
+
+将成功的探测或补装回执写回配置。以下使用补装回执。
 
 ```bash
 python3 "$installer_dir/scripts/task_environment.py" bind \
-  --task-dir "$task_dir" --probe-report "$probe_report"
+  --task-dir "$task_dir" --probe-report "$repair_report"
 ```
 
 创建、装包或导入失败时保留探测回执中的 `reason` 和 `detail`，交给编排器处理。SSH 连接缺项按[运行站点交接](../runsite-handoff.md)恢复。修正后继续使用同一个个人 Overlay，按尚未满足的依赖重新执行安装。

@@ -24,7 +24,7 @@ preflight 是提交新作业前的门禁。Runtime 核对编排器绑定的环�
 
 具名 HPC 软件是任务的执行入口时，业务依赖包含实际可执行路径、环境初始化方式及适用的 `install_result` 引用。沿用本次站点与作业资源核对预检回执，复用安装时也核对回执对该入口和环境的适用性。
 
-带 `hpc_runtime_required` 的单节点 Slurm 入口按[HPC 隔离运行](../../onescience-installer/references/hpc/isolated-runtime.md)提交独立节点探测。正式作业只接受与安装回执、资源及任务隔离策略匹配的节点预检证据。
+带 `hpc_runtime_required` 的单节点 Slurm 入口按[具名 HPC 软件的运行库准备与节点验收](../../onescience-installer/references/hpc/isolated-runtime.md)检查构建指定的库和设备。正式作业核对节点验收回执与本次安装、资源和文件权限绑定。
 
 ## 2. 委托 Installer 执行环境就绪预检
 

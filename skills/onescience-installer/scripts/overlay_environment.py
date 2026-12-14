@@ -8,6 +8,31 @@ import subprocess
 from uuid import uuid4
 
 
+OVERLAY_IMPORT_PROBE = """
+import json
+import os
+import sys
+
+libraries = json.loads(sys.argv[1])
+deferred = []
+failures = []
+for module in sys.argv[3:]:
+    try:
+        pending = check_import(module, libraries)
+    except Exception as exc:
+        missing = isinstance(exc, ModuleNotFoundError) and exc.name == module
+        failures.append({"module": module, "kind": "missing_module" if missing else "import_error",
+                         "detail": f"{type(exc).__name__}: {exc}"})
+    else:
+        if pending:
+            deferred.append(pending)
+print("ONESCIENCE_OVERLAY=" + json.dumps({
+    "python": os.path.abspath(sys.executable), "use_overlay": sys.argv[2] == "0",
+    "deferred_imports": deferred, "import_failures": failures,
+}))
+"""
+
+
 def command_for(argv, name, base, packages=()):
     command = []
     for token in argv:
@@ -18,7 +43,8 @@ def command_for(argv, name, base, packages=()):
     return shlex.join(command)
 
 
-def probe_overlay(site, task_dir, *, install=False, allow_base_only=False, packages=(), imports=(), login_libraries=()):
+def probe_overlay(site, task_dir, *, install=False, allow_base_only=False, packages=(), imports=(), login_libraries=(),
+                  required_probe=None):
     from environment_mode import BASE_ACTIVATORS, overlay_activation_command, overlay_module_setup, overlay_shell_setup
     from task_environment import IMPORT_CHECK, read_runsite_snapshot, run_remote
 
@@ -38,6 +64,11 @@ def probe_overlay(site, task_dir, *, install=False, allow_base_only=False, packa
     if login_libraries and not login_node:
         raise ValueError("shared libraries can only be deferred on a verified local Slurm login node")
     base, name = environment["base_environment"], environment["overlay_name"]
+    facts = {"site_config_sha256": receipt["config_sha256"], "environment_mode": "overlay",
+             "environment_selection_sha256": receipt.get("environment_selection_sha256"),
+             "runsite_request_sha256": receipt.get("request_sha256")}
+    if required_probe is not None and any(required_probe.get(key) != value for key, value in facts.items()):
+        raise ValueError("Overlay probe does not match the current Runsite binding")
     profile = environment["overlay_profile"]
     if login_node:
         login_libraries = list(dict.fromkeys([*profile.get("login_libraries", []), *login_libraries]))
@@ -45,14 +76,20 @@ def probe_overlay(site, task_dir, *, install=False, allow_base_only=False, packa
                "overlay_name": name, "use_overlay": False, "activation_script": BASE_ACTIVATORS[base]}
     previous = runtime.get("overlay") or {}
     revision = None
+    installer_path = config_path.parent / "environment" / "installer_result.json"
     if install:
         revision = uuid4().hex
-        installer_path = config_path.parent / "environment" / "installer_result.json"
         site.write_json(installer_path, {"status": "partial", "reason": "overlay_install_started",
                                         "overlay_revision": revision,
                                         "environment_selection_sha256": receipt.get("environment_selection_sha256")})
-    elif all(previous.get(key) == binding[key] for key in ("account", "base_environment", "overlay_name")):
-        revision = previous.get("revision")
+    else:
+        if all(previous.get(key) == binding[key] for key in ("account", "base_environment", "overlay_name")):
+            revision = previous.get("revision")
+        if installer_path.is_file():
+            current = json.loads(installer_path.read_text(encoding="utf-8"))
+            if (current.get("reason") == "overlay_install_started"
+                    and current.get("environment_selection_sha256") == facts["environment_selection_sha256"]):
+                revision = current.get("overlay_revision")
     standalone = profile.get("detect_without_base", False)
     base_source = overlay_activation_command(base)
     overlay_source = overlay_activation_command(base, name)
@@ -79,14 +116,7 @@ def probe_overlay(site, task_dir, *, install=False, allow_base_only=False, packa
     if packages:
         script.append(command_for(profile["install"], name, base, packages))
     imports = list(dict.fromkeys(imports))
-    python_probe = IMPORT_CHECK + (
-        "import json, os, sys\n"
-        "libraries = json.loads(sys.argv[1])\n"
-        "deferred = [pending for module in sys.argv[3:] if (pending := check_import(module, libraries))]\n"
-        "print('ONESCIENCE_OVERLAY=' + json.dumps({"
-        "'python': os.path.abspath(sys.executable), 'use_overlay': sys.argv[2] == '0', "
-        "'deferred_imports': deferred}))"
-    )
+    python_probe = IMPORT_CHECK + OVERLAY_IMPORT_PROBE
     script.append(shlex.join(["python", "-B", "-c", python_probe, json.dumps(login_libraries)])
                   + ' "$overlay_present" ' + shlex.join(imports))
     program = "\n".join(script) + "\n"
@@ -99,17 +129,22 @@ def probe_overlay(site, task_dir, *, install=False, allow_base_only=False, packa
     if result.returncode:
         return {"status": "failed", "reason": "overlay_operation_failed",
                 "detail": result.stderr.strip()[-1000:]}
-    facts = {"site_config_sha256": receipt["config_sha256"], "environment_mode": "overlay",
-             "environment_selection_sha256": receipt.get("environment_selection_sha256"),
-             "skill_source": {"path": str(Path(__file__).resolve()),
-                              "sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}}
+    facts["skill_source"] = {"path": str(Path(__file__).resolve()),
+                             "sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
     for line in reversed(result.stdout.splitlines()):
         if line == "ONESCIENCE_OVERLAY_MISSING":
             return {"status": "missing", **facts, "overlay_name": name}
         if line.startswith("ONESCIENCE_OVERLAY="):
             observed = json.loads(line.removeprefix("ONESCIENCE_OVERLAY="))
-            deferred = observed.get("deferred_imports", [])
-            observed.pop("deferred_imports", None)
+            deferred = observed.pop("deferred_imports", [])
+            failures = observed.pop("import_failures", [])
+            if failures:
+                missing_only = all(item["kind"] == "missing_module" for item in failures)
+                reason = "overlay_dependencies_missing" if missing_only else "overlay_import_failed"
+                return {"status": "missing" if missing_only else "failed", "reason": reason, **facts,
+                        "probe": {**observed, "modules": imports, "import_failures": failures,
+                                  "deferred_imports": deferred}, "overlay_name": name,
+                        "allow_base_only": allow_base_only}
             if deferred:
                 binding["deferred_imports"] = deferred
             if revision is not None:
@@ -118,3 +153,31 @@ def probe_overlay(site, task_dir, *, install=False, allow_base_only=False, packa
                     "probe": {"status": "success", "python": observed["python"], "modules": list(imports),
                               "deferred_imports": deferred}}
     return {"status": "failed", "reason": "overlay_probe_evidence_missing"}
+
+
+def repair_overlay(site, task_dir, report, package_specs, *, login_libraries=()):
+    if report.get("status") != "missing" or report.get("reason") != "overlay_dependencies_missing":
+        raise ValueError("Automatic Overlay repair requires a probe reporting missing dependencies")
+    probe = report["probe"]
+    reported_missing = {item["module"] for item in probe["import_failures"] if item["kind"] == "missing_module"}
+    packages = {}
+    for entry in package_specs:
+        module, _, package = entry.partition("=")
+        if module not in reported_missing or module in packages or not package or package.startswith("-"):
+            raise ValueError("Each --repair-package must map a distinct reported missing module to a package")
+        packages[module] = package
+    if not packages:
+        raise ValueError("Automatic Overlay repair requires at least one --repair-package MODULE=SPEC")
+
+    imports = probe["modules"]
+    fresh = probe_overlay(site, task_dir, imports=imports, login_libraries=login_libraries,
+                          allow_base_only=report.get("allow_base_only") is True, required_probe=report)
+    if fresh.get("reason") != "overlay_dependencies_missing":
+        return fresh
+    remaining = {item["module"] for item in fresh["probe"]["import_failures"]}
+    selected_packages = list(dict.fromkeys(packages[module] for module in imports
+                                           if module in remaining and module in packages))
+    if not selected_packages:
+        return fresh
+    return probe_overlay(site, task_dir, install=True, packages=selected_packages, imports=imports,
+                         login_libraries=login_libraries, required_probe=fresh)

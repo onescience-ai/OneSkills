@@ -17,6 +17,25 @@ import runsite_config
 
 
 class LocalHardwareTests(unittest.TestCase):
+    def test_slurm_query_records_why_output_is_unavailable(self):
+        probes = [
+            (FileNotFoundError(), {"status": "command_missing"}),
+            (subprocess.TimeoutExpired("sinfo", 8), {"status": "timeout", "timeout_seconds": 8}),
+            (subprocess.CompletedProcess([], 1, "", "controller unavailable\n"),
+             {"status": "failed", "exit_code": 1, "detail": "controller unavailable"}),
+            (subprocess.CompletedProcess([], 0, "", ""), {"status": "empty"}),
+        ]
+        for response, expected in probes:
+            with self.subTest(expected=expected), patch.dict(os.environ, {}, clear=True), \
+                 patch.object(auto_runsite.shutil, "which", return_value="/usr/bin/sbatch"), \
+                 patch.object(auto_runsite, "local_sdk_overlay_profiles", return_value={}), \
+                 patch.object(auto_runsite.subprocess, "run", side_effect=[
+                     subprocess.CompletedProcess([], 0, "", ""), response,
+                 ]):
+                facts = auto_runsite.local_facts(slurm_only=True)
+            self.assertEqual(facts["local_slurm_queries"]["sinfo"], expected)
+            self.assertFalse(facts["slurm"])
+
     def test_dcu_memory_accepts_mib_and_byte_fields(self):
         for label, total, used in (("MiB", "65520", "16368"), ("B", 65520 * 1024**2, 16368 * 1024**2)):
             with self.subTest(unit=label), patch.dict(os.environ, {"ROCR_VISIBLE_DEVICES": "1"}, clear=True), \
@@ -294,6 +313,28 @@ class AutoRunsiteTests(unittest.TestCase):
         self.spec = {"execution_mode": "slurm"}
         self.assertEqual(self.choose(facts)["execution_target"]["partition"], "gpu")
 
+    def test_unspecified_device_uses_local_accelerator_partition_without_visible_devices(self):
+        self.spec["resource_requirements"]["cpu_fallback_supported"] = True
+        self.spec["policy"] = {"allow_remote": False}
+        facts = {**self.local, "deployment": "login", "devices": {}}
+        selected = self.choose(facts)
+        self.assertEqual(selected["execution_profile"]["execution_mode"], "slurm")
+        self.assertEqual(selected["execution_target"]["accelerator_kind"], "gpu")
+        self.assertEqual(selected["unsupported_request_fields"], [
+            "resource_requirements.cpu_fallback_supported", "policy.allow_remote",
+        ])
+
+    def test_partial_remote_discovery_keeps_local_slurm_timeout(self):
+        query = {"sinfo": {"status": "timeout", "timeout_seconds": 8}}
+        facts = {**self.local, "deployment": "unknown", "slurm": False, "devices": {},
+                 "local_slurm_queries": query}
+        result = self.choose(facts)
+        self.assertEqual((result["status"], result["next_action"], result["access_mode"]),
+                         ("partial", "probe_remote", "mcp"))
+        self.assertEqual(result["local_slurm_queries"], query)
+        self.assertEqual(result["local_selection_reason"], "no_local_slurm_or_sufficient_compute_allocation")
+        self.assertFalse(self.config.exists())
+
     def test_cli_writes_and_recovers_a_verified_handoff(self):
         request = self.task / "request.json"
         request.write_text(json.dumps(self.spec))
@@ -440,7 +481,10 @@ class AutoRunsiteTests(unittest.TestCase):
              patch.object(auto_runsite.platform, "system", return_value="Linux"), \
              patch.object(auto_runsite.socket, "gethostname", return_value="login2"), \
              patch.object(auto_runsite.shutil, "which", return_value="/usr/bin/sbatch"), \
-             patch.object(auto_runsite, "command", side_effect=["n1\nn2", "", "gpu*|gpu:a100:4|up|8", ""]), \
+             patch.object(auto_runsite, "command_result", side_effect=[
+                 ("n1\nn2", {"status": "success"}), ("", {"status": "empty"}),
+                 ("gpu*|gpu:a100:4|up|8", {"status": "success"}), ("", {"status": "empty"}),
+             ]), \
              patch.object(auto_runsite, "device_memory", return_value=[32]) as probe:
             self.assertEqual(auto_runsite.local_facts()["deployment"], "login")
             probe.assert_called_once_with("dcu", use_allocation=False)

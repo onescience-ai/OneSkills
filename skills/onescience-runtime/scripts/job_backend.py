@@ -251,11 +251,6 @@ def check_isolated_submission(job, script):
                 raise ValueError(f"unsupported Slurm directive for isolated task: {option}")
             if option in {"-N", "--nodes"} and args != ["1"]:
                 raise ValueError("multi-node Slurm requires a launcher that isolates every worker")
-    if job["channel"].endswith("direct"):
-        probe = command(job["target"], isolated_command(job, ["/usr/bin/true"]), cwd=True)
-        if not probe or probe.returncode:
-            detail = probe.stderr.strip() if probe else "probe could not start"
-            raise ValueError(f"task filesystem isolation unavailable: {detail}")
 
 
 def submit(job, script):

@@ -2,9 +2,7 @@
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
-import pwd
 import re
 import shlex
 import shutil
@@ -128,9 +126,6 @@ def main():
     policy = normalize_policy(state["task_filesystem"])
     cluster, controls, program = preparation(workspace, args.resolution, policy)
     controls.mkdir(parents=True, exist_ok=True)
-    user = pwd.getpwuid(os.getuid())
-    account = f"{user.pw_name}:x:{user.pw_uid}:{user.pw_gid}::{workspace}/.task-scratch:/bin/sh\n"
-    (controls / "passwd").write_text(account, encoding="utf-8")
     for source in scripts_to_bind():
         shutil.copy2(source, controls / source.name)
     (controls / "policy.json").write_text(json.dumps(policy, sort_keys=True) + "\n", encoding="utf-8")

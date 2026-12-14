@@ -59,7 +59,7 @@ capabilities:
 
 # OneScience Installer
 
-收到 Runsite 回执时，通过 `config_path` 读取任务配置，按回执绑定的目标匹配环境预检和 `runtime.conda` 写回。站点切换后重新验证新目标。
+收到已验证的 Runsite 回执后，通过 `config_path` 读取任务配置，在绑定目标上探测、复用或补齐环境，并按环境模式写回。Runsite 返回 `partial` 时由编排器续接选站。站点切换后重新验证新目标。
 
 ## 任务环境检查的职责边界
 
@@ -71,7 +71,7 @@ capabilities:
 
 先按下文识别安装意图。收到 `inputs.install_intent=hpc_software`，或用户明确要求安装具名 HPC 软件时，直接进入 [HPC 软件安装](references/hpc/install-hpc-software.md)。本地使用任务指定的站点与目录，远端使用任务绑定的 SSH。纯 HPC 安装只解析站点和安装路径，跳过 Python Base 和 Conda 发现。 [运行站点交接](references/runsite-handoff.md)
 
-OneScience 和 Python 包安装按 Runsite 绑定的 `runtime.environment.mode` 路由。`overlay` 使用 [个人 Overlay 检测与预检](references/overlay/environment.md) 或 [个人 Overlay 安装工作流](references/overlay/install-overlay.md)。`direct` 继续下文.
+OneScience 和 Python 包安装按 Runsite 绑定的 `runtime.environment.mode` 路由。默认 `overlay`，在选定 Base + Overlay 中先用 [检测与预检](references/overlay/environment.md) 核对业务依赖，确认缺包后进入 [个人 Overlay 安装工作流](references/overlay/install-overlay.md)。显式选择 `direct` 时继续下文。
 
 1. 从 handoff 获取任务目录与本次操作的执行位置。远程操作读取 `<任务目录>/.onescience/onescience.json` 的 `runtime.ssh`。本地操作沿用站点配置。
 2. 所有远程分支通过 `scripts/task_environment.py run-remote --task-dir <任务目录>` 执行。任务配置不存在、SSH 字段不完整或连接待修正时，按 [运行站点交接](references/runsite-handoff.md) 请求 Runsite。收到回执后重读同一文件并恢复原步骤。
@@ -126,10 +126,10 @@ OneScience 和 Python 包安装按 Runsite 绑定的 `runtime.environment.mode` 
 
 - 环境检测阶段（`detect-existing-onescience.md`）：可直接执行检测命令，不需要用户确认；检测完成后只报告结果，不得自动创建环境或安装包。
 - 创建 Conda 环境、安装 OneScience、安装 Python 包前：必须获得用户明确同意。
-  - **autonomous_mode 例外**：当上游 `step_handoff.execution_flags.autonomous_mode` 为 `true` 时，安装确认自动通过，不向用户提问。但安装失败后仍需报告失败原因，不得静默跳过。若安装过程涉及不可逆操作（如覆盖已有 conda 环境），仍需返回 `status: blocked` 说明风险，不得直接覆盖。
+  - **autonomous_mode 例外**：自动补装依据已验证目标环境的探测回执，沿用绑定的环境模式和既有授权。`autonomous_mode: true` 时可自动补齐确认的缺项并复验。显式安装请求沿已授权的安装分支。安装失败应返回原因，覆盖已有 Conda 环境等不可逆操作仍需独立授权。
 - 远程环境探测、软件安装、包安装、安装验证、环境预检和远程路径探测一律通过 SSH 在配置的目标服务器上执行。禁止使用 SCNet MCP、`scnet-chat`、队列提交或本地 shell 执行这些操作，包括作为回退。业务作业的 `access_mode` 用于作业执行。
 - `onescience` 始终由 bootstrap 分支安装。GPU/DCU 按对应 extra 安装，探测规则见上文。没有适用 CPU extra 时，按[任务级运行环境](references/direct/task-environment-binding.md)选择 CPU 兼容的依赖与基础发行包。
-- `runtime.conda` 缺失时先走 `detect-existing-onescience.md`。逐一探测目标侧可见的 Conda 环境，以 `onescience` 和 `torch` 的安装记录及交接的业务依赖为据。当前账号无合格候选时选可访问的共享环境。被选中的候选组只有一个时直接复用，多个时由宿主发起单选。复验后将环境名称、绝对路径和激活命令写回任务 `onescience.json` 的 `runtime.conda`。确认无可用环境后按授权进入安装分支。
+- `direct` 模式下 `runtime.conda` 缺失时先走 `detect-existing-onescience.md`。逐一探测目标侧可见的 Conda 环境，以 `onescience` 和 `torch` 的安装记录及交接的业务依赖为据。当前账号无合格候选时选可访问的共享环境。被选中的候选组只有一个时直接复用，多个时由宿主发起单选。复验后将环境名称、绝对路径和激活命令写回任务 `onescience.json` 的 `runtime.conda`。确认无可用环境后按授权进入安装分支。
   - **autonomous_mode 例外**：当 `autonomous_mode: true` 且 `runtime.conda` 缺失、目标环境无 `onescience` 时，自动创建 conda 环境并安装 onescience（使用 `install_domains.json` 中与任务领域匹配的默认 extra），不向用户提问。
 - 已有 `runtime.conda.enabled=true` 时，后续 Conda 路径必须使用记录的 `env_name` 和 `activate_script`。
 - 已有 `runtime.conda.enabled=false` 时，默认按当前环境路径处理；除非用户明确同意，否则不要创建 Conda 环境。

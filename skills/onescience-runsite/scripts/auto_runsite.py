@@ -84,12 +84,23 @@ def resolve_shared_roots(runtime, identity, target=None):
     return {"target_identity": identity, "roots": roots}
 
 
-def command(*argv):
+def command_result(*argv):
     try:
         result = subprocess.run(argv, capture_output=True, text=True, timeout=8)
-        return result.stdout.strip() if result.returncode == 0 else ""
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
+    except FileNotFoundError:
+        return "", {"status": "command_missing"}
+    except subprocess.TimeoutExpired:
+        return "", {"status": "timeout", "timeout_seconds": 8}
+    except OSError as exc:
+        return "", {"status": "execution_error", "detail": str(exc)[-600:]}
+    if result.returncode:
+        return "", {"status": "failed", "exit_code": result.returncode, "detail": result.stderr.strip()[-600:]}
+    output = result.stdout.strip()
+    return output, {"status": "success" if output else "empty"}
+
+
+def command(*argv):
+    return command_result(*argv)[0]
 
 
 def read_text(path):
@@ -285,27 +296,34 @@ def local_facts(accelerator_kind=None, *, slurm_only=False):
         return {"deployment": "windows", "source": "platform.system"}
     host = socket.gethostname().split(".")[0]
     job_nodes = os.environ.get("SLURM_JOB_NODELIST") or os.environ.get("SLURM_NODELIST")
-    allocated = command("scontrol", "show", "hostnames", job_nodes).splitlines() if job_nodes else []
-    node = command("scontrol", "show", "node", "-o", host)
+    queries = {}
+    allocated = []
+    if job_nodes:
+        hostnames, queries["scontrol_hostnames"] = command_result("scontrol", "show", "hostnames", job_nodes)
+        allocated = hostnames.splitlines()
+    node, queries["scontrol_node"] = command_result("scontrol", "show", "node", "-o", host)
     on_node = (os.environ.get("SLURMD_NODENAME") or f"NodeName={host} " in node + " "
                or any(name.split(".")[0] == host for name in allocated))
     partition_output = ""
     if shutil.which("sbatch"):
-        partition_output = command("sinfo", "--noheader", "--format=%P|%G|%a|%D")
+        partition_output, queries["sinfo"] = command_result("sinfo", "--noheader", "--format=%P|%G|%a|%D")
+    else:
+        queries["sinfo"] = {"status": "skipped", "reason": "sbatch_unavailable"}
     slurm = bool(partition_output)
     in_job = os.environ.get("SLURM_JOB_ID") or os.environ.get("SLURM_JOBID")
     uncertain_allocation = bool(in_job and not on_node and not node and not allocated)
     deployment = "compute" if on_node else "login" if slurm and not uncertain_allocation else "unknown"
     facts = {"deployment": deployment,
              "source": "local Slurm and device queries", "host": host, "slurm": slurm, "system": system,
-             "cpu_arch": platform.machine(), **host_capacity(use_allocation=bool(on_node or uncertain_allocation))}
+             "cpu_arch": platform.machine(), "local_slurm_queries": queries,
+             **host_capacity(use_allocation=bool(on_node or uncertain_allocation))}
     if system == "Linux":
         facts["overlay_profiles"] = local_sdk_overlay_profiles()
     if uncertain_allocation:
         facts["allocation_probe"] = "Slurm node or job host query returned no evidence"
     if slurm:
         site_policy = read_text(Path("/public/slurm_share/etc/luaconfig/partDefMemPerCpuConf"))
-        details = command("scontrol", "-o", "show", "partition")
+        details, queries["scontrol_partition"] = command_result("scontrol", "-o", "show", "partition")
         username = os.environ.get("USER")
         account = ""
         if username and shutil.which("sacctmgr") and re.search(r"(?:Allow|Deny)Accounts=(?!ALL\b|\(null\))\S+", details):
@@ -573,6 +591,16 @@ def select_site(task_dir, config_path, spec, facts, seed, previous_handoff=None)
     deployment = facts["deployment"]
     record = {"config_path": str(config_path), "deployment": deployment, "task_dir": str(task_dir),
               "deployment_evidence": facts["source"]}
+    if "local_slurm_queries" in facts:
+        record["local_slurm_queries"] = facts["local_slurm_queries"]
+    unsupported = []
+    if "cpu_fallback_supported" in requirements:
+        unsupported.append("resource_requirements.cpu_fallback_supported")
+    policy = spec.get("policy")
+    if isinstance(policy, dict):
+        unsupported.extend(f"policy.{key}" for key in ("allow_local", "allow_remote") if key in policy)
+    if unsupported:
+        record["unsupported_request_fields"] = unsupported
     if "local_hardware" in facts:
         record["local_hardware"] = facts["local_hardware"]
     if "allocation_probe" in facts:
@@ -609,10 +637,13 @@ def select_site(task_dir, config_path, spec, facts, seed, previous_handoff=None)
             direct_kind = from_request
     if not use_remote and not direct_kind and facts.get("slurm"):
         partition = choose_partition(facts.get("partitions", []), site_defaults, request, per_card)
+    if not use_remote and not direct_kind and not partition:
+        if facts.get("slurm"):
+            record["local_selection_reason"] = "no_compatible_local_accelerator_partition"
+        else:
+            record["local_selection_reason"] = "no_local_slurm_or_sufficient_compute_allocation"
     if not use_remote and not direct_kind and not partition and spec.get("run_site") == "local":
-        reason = ("no_compatible_local_accelerator_partition" if facts.get("slurm")
-                  else "no_local_slurm_or_sufficient_compute_allocation")
-        return {**record, "status": "blocked", "reason": reason}
+        return {**record, "status": "blocked", "reason": record["local_selection_reason"]}
     if use_remote or not (direct_kind or partition):
         target, partition, pending = select_remote(spec, runtime, request, per_card, record)
         if pending:
