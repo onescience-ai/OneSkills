@@ -15,11 +15,15 @@ IMPORT_CHECK = r"""
 import importlib
 import re
 
-def check_import(module, login_libraries):
+def check_import(module, login_libraries, exempt_libraries=()):
     try:
         importlib.import_module(module)
     except (ImportError, OSError) as exc:
         missing = re.match(r"^([^/:\s]+): cannot open shared object file\b", str(exc))
+        if missing and missing[1] in exempt_libraries:
+            if str(exc)[missing.end():] not in ("", ": No such file or directory"):
+                raise
+            return {"module": module, "missing_library": missing[1], "reason": "login_node_library_exemption"}
         if not missing or missing[1] not in login_libraries:
             raise
         return {"module": module, "missing_library": missing[1]}

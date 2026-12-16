@@ -73,6 +73,8 @@ capabilities:
 
 OneScience 和 Python 包安装按 Runsite 绑定的 `runtime.environment.mode` 路由。默认 `overlay`，在选定 Base + Overlay 中先用 [检测与预检](references/overlay/environment.md) 核对业务依赖，确认缺包后进入 [个人 Overlay 安装工作流](references/overlay/install-overlay.md)。显式选择 `direct` 时继续下文。
 
+在已确认的本地 Slurm 登录节点，两个 Base 的 Overlay 导入检查均豁免缺失的 `libmsgpackc.so.2` 和 `libgalaxyhip.so.5`。仅记录 `probe.exempted_imports`，不据此补装、设置延迟检查或要求计算节点复验。
+
 1. 从 handoff 获取任务目录与本次操作的执行位置。远程操作读取 `<任务目录>/.onescience/onescience.json` 的 `runtime.ssh`。本地操作沿用站点配置。
 2. 所有远程分支通过 `scripts/task_environment.py run-remote --task-dir <任务目录>` 执行。任务配置不存在、SSH 字段不完整或连接待修正时，按 [运行站点交接](references/runsite-handoff.md) 请求 Runsite。收到回执后重读同一文件并恢复原步骤。
 3. 首次或换目标后的 `installer_reason=task_environment_binding` 按任务级运行环境完成发现、按需安装及配置写回。其他直接安装读取 `references/direct/discover-route.md`，识别安装领域、Python 包列表、`runtime.conda` 状态和目标环境路径。 [任务级运行环境](references/direct/task-environment-binding.md)

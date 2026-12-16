@@ -8,27 +8,32 @@ import subprocess
 from uuid import uuid4
 
 
+LOGIN_EXEMPT_LIBRARIES = ("libmsgpackc.so.2", "libgalaxyhip.so.5")
+
 OVERLAY_IMPORT_PROBE = """
 import json
 import os
 import sys
 
-libraries = json.loads(sys.argv[1])
+libraries, exemptions = json.loads(sys.argv[1])
+exempted = []
 deferred = []
 failures = []
 for module in sys.argv[3:]:
     try:
-        pending = check_import(module, libraries)
+        pending = check_import(module, libraries, exemptions)
     except Exception as exc:
         missing = isinstance(exc, ModuleNotFoundError) and exc.name == module
         failures.append({"module": module, "kind": "missing_module" if missing else "import_error",
                          "detail": f"{type(exc).__name__}: {exc}"})
     else:
-        if pending:
+        if pending and pending.get("reason") == "login_node_library_exemption":
+            exempted.append(pending)
+        elif pending:
             deferred.append(pending)
 print("ONESCIENCE_OVERLAY=" + json.dumps({
     "python": os.path.abspath(sys.executable), "use_overlay": sys.argv[2] == "0",
-    "deferred_imports": deferred, "import_failures": failures,
+    "exempted_imports": exempted, "deferred_imports": deferred, "import_failures": failures,
 }))
 """
 
@@ -117,7 +122,8 @@ def probe_overlay(site, task_dir, *, install=False, allow_base_only=False, packa
         script.append(command_for(profile["install"], name, base, packages))
     imports = list(dict.fromkeys(imports))
     python_probe = IMPORT_CHECK + OVERLAY_IMPORT_PROBE
-    script.append(shlex.join(["python", "-B", "-c", python_probe, json.dumps(login_libraries)])
+    policy = json.dumps([login_libraries, LOGIN_EXEMPT_LIBRARIES if login_node else ()])
+    script.append(shlex.join(["python", "-B", "-c", python_probe, policy])
                   + ' "$overlay_present" ' + shlex.join(imports))
     program = "\n".join(script) + "\n"
     if execution["run_site"] == "local":
@@ -137,13 +143,14 @@ def probe_overlay(site, task_dir, *, install=False, allow_base_only=False, packa
         if line.startswith("ONESCIENCE_OVERLAY="):
             observed = json.loads(line.removeprefix("ONESCIENCE_OVERLAY="))
             deferred = observed.pop("deferred_imports", [])
+            exempted = observed.pop("exempted_imports", [])
             failures = observed.pop("import_failures", [])
             if failures:
                 missing_only = all(item["kind"] == "missing_module" for item in failures)
                 reason = "overlay_dependencies_missing" if missing_only else "overlay_import_failed"
                 return {"status": "missing" if missing_only else "failed", "reason": reason, **facts,
                         "probe": {**observed, "modules": imports, "import_failures": failures,
-                                  "deferred_imports": deferred}, "overlay_name": name,
+                                  "deferred_imports": deferred, "exempted_imports": exempted}, "overlay_name": name,
                         "allow_base_only": allow_base_only}
             if deferred:
                 binding["deferred_imports"] = deferred
@@ -151,7 +158,7 @@ def probe_overlay(site, task_dir, *, install=False, allow_base_only=False, packa
                 binding["revision"] = revision
             return {"status": "success", **facts, "overlay": {**binding, **observed},
                     "probe": {"status": "success", "python": observed["python"], "modules": list(imports),
-                              "deferred_imports": deferred}}
+                              "deferred_imports": deferred, "exempted_imports": exempted}}
     return {"status": "failed", "reason": "overlay_probe_evidence_missing"}
 
 

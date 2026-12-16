@@ -223,6 +223,8 @@ Slurm 作业优先消费上游 `resource_requirements`，按本次 `job_cluster`
 
 ### 4.3 计算节点专属库缺失的处理
 
+Overlay 模式先应用[登录节点豁免规则](../overlay/environment.md)：已豁免的导入不计入以下延迟检查，不要求计算节点复验。Direct 模式不适用此豁免。
+
 在 Slurm 登录节点用已绑定的 Python 和 module 复现错误。若导入已安装的 `torch` 或业务模块时，动态加载器明确报告缺少目标站点确认只在计算节点提供的库（如某些 DCU 站点的 `libgalaxyhip.so.5`），仅推迟受影响的导入。保留原错误，记录 `missing_libs_on_login_node` 和 `deferred_imports`，并完成其余登录节点检查。普通 Python 缺包、module 加载失败、ABI 错误以及未确认属于节点差异的缺库均按常规失败处理。
 
 设置 `deferred_lib_checks=true` 后，把待验的模块交给 Runtime。在目标计算节点按作业相同的环境初始化复验导入，或确认 Runtime 能在业务入口前执行失败即退出的导入检查。复验或启动检查的安排尚未落实时返回 `partial`。

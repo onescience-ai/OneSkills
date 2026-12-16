@@ -1,6 +1,8 @@
 # 个人 Overlay 的检测、复用和预检
 
-本地 Slurm 站点确认共享库只在计算节点提供时，在 Runsite 的 `overlay_profile.login_libraries` 维护精确库名。Installer 在已确认的 Slurm 登录节点应用配置，也支持用 `--defer-login-library <精确库名>` 传入本次已核验的站点例外。Installer 在环境绑定中记录受影响的导入。Runtime 在相同 Overlay 下重新导入这些模块后启动业务入口。
+在已确认的本地 Slurm 登录节点，`onescience` 和 `flagos-onescience` 均正常导入业务模块。仅因缺失 `libmsgpackc.so.2` 或 `libgalaxyhip.so.5` 导致的导入异常按通过处理，记录到 `probe.exempted_imports`。即使旧配置或命令行指定延迟检查，也不为这两项设置 `deferred_imports` 或 `deferred_lib_checks`，不补装、不在计算节点重复导入验证。权限、ABI 和其他导入错误不豁免。
+
+其他确认只在计算节点提供的共享库仍通过 `overlay_profile.login_libraries` 或 `--defer-login-library <精确库名>` 配置。Installer 在环境绑定中记录待验证的导入，Runtime 在相同 Overlay 下复验这些模块后启动业务入口。
 
 按任务的 Runsite 回执使用已选站点和 Base。本流程同时支持 OneScience 和 FlagOS-OneScience。任务账号由 Runsite 绑定，Installer 在目标进程核对该账号。只查询该账号和所选 Base 对应的个人 Overlay。
 

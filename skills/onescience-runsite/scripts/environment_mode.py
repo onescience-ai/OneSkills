@@ -30,7 +30,6 @@ def local_sdk_overlay_profiles():
         "install": ["bash", "-c", 'shift; exec python -m pip install "$@"', "overlay-install",
                     "{overlay_name}", "{packages}"],
         "sdk_dirs": {key: os.environ[key] for key in SDK_OVERLAY_DIRS if os.environ.get(key)},
-        "login_libraries": ["libmsgpackc.so.2"],
         "detect_without_base": True,
         "activate_creates_overlay": True,
         "defer_compute_checks": True,

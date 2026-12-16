@@ -132,6 +132,55 @@ class PackageDiscoveryTests(unittest.TestCase):
 
 
 class OverlayWorkflowTests(unittest.TestCase):
+    def test_overlay_login_exemptions_do_not_schedule_runtime_imports(self):
+        site = installer.runsite_helpers()
+        scripts = SCRIPT.parents[2] / "onescience-runtime" / "scripts"
+        with patch.object(sys, "path", [str(SCRIPT.parent), str(scripts), *sys.path]):
+            from environment_mode import BASE_ACTIVATORS
+            from environment_setup import render_overlay_setup
+            from overlay_environment import probe_overlay
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            errors = {
+                "msgpack_fixture": "libmsgpackc.so.2",
+                "hip_fixture": "libgalaxyhip.so.5",
+                "other_fixture": "libgalaxyhip.so.6",
+                "denied_fixture": "libmsgpackc.so.2",
+            }
+            for module, library in errors.items():
+                detail = "Permission denied" if module == "denied_fixture" else "No such file or directory"
+                (root / f"{module}.py").write_text(
+                    f'raise ImportError("{library}: cannot open shared object file: {detail}")\n')
+            activate = root / "activate.sh"
+            activate.write_text("cd \"$(dirname \"${BASH_SOURCE[0]}\")\"\n")
+            receipt = {"execution_target": {"modules": []}, "deployment": "login", "config_sha256": "test",
+                       "execution_profile": {"run_site": "local", "execution_mode": "slurm"}}
+            runtime = {}
+            snapshot = (root / "config.json", None, receipt, {"runtime": runtime})
+            account = subprocess.check_output(["id", "-un"], text=True).strip()
+            with patch.dict(sys.modules, {"task_environment": installer}), \
+                 patch.object(installer, "read_runsite_snapshot", return_value=snapshot), \
+                 patch.dict(BASE_ACTIVATORS, {base: str(activate) for base in BASE_ACTIVATORS}):
+                for base in ("onescience", "flagos-onescience"):
+                    profile = {"base_environment": base, "detect": ["true", "{overlay_name}"],
+                               "create": ["true", "{overlay_name}"], "install": ["true", "{overlay_name}", "{packages}"],
+                               "login_libraries": ["libmsgpackc.so.2"], "detect_without_base": True}
+                    runtime["environment"] = {"mode": "overlay", "base_environment": base, "account": account,
+                                              "overlay_name": f"{account}-{base}", "overlay_profile": profile}
+                    report = probe_overlay(site, root, imports=("msgpack_fixture", "hip_fixture"))
+                    self.assertEqual(report["status"], "success", report)
+                    self.assertEqual([item["missing_library"] for item in report["probe"]["exempted_imports"]],
+                                     ["libmsgpackc.so.2", "libgalaxyhip.so.5"])
+                    runtime["overlay"] = report["overlay"]
+                    self.assertNotIn("deferred_imports", runtime["overlay"])
+                    self.assertNotIn("import_module", render_overlay_setup(runtime, receipt["execution_target"]))
+                failed = probe_overlay(site, root, imports=("denied_fixture", "other_fixture"))
+                self.assertEqual(failed["reason"], "overlay_import_failed")
+                self.assertEqual(len(failed["probe"]["import_failures"]), 2)
+                receipt["deployment"] = "compute"
+                self.assertEqual(probe_overlay(site, root, imports=("hip_fixture",))["reason"], "overlay_import_failed")
+
     def test_sdk_probe_and_install_only_source_the_selected_overlay(self):
         with patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
             from overlay_environment import probe_overlay
