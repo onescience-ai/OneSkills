@@ -9,10 +9,10 @@ from pathlib import Path
 BASES = {"onescience": "OneScience", "flagos-onescience": "FlagOS-OneScience"}
 BASE_ENV_DIR = "/work2/share/sghpc_sdk/Linux_x86_64/26.10/AIFramework/miniconda3/envs"
 BASE_ACTIVATORS = {
-    "onescience": f"{BASE_ENV_DIR}/onescience/activate.sh",
+    "onescience": f"{BASE_ENV_DIR}/only-onescience/activate-current.sh",
     "flagos-onescience": f"{BASE_ENV_DIR}/flgos-onescience/activate.sh",
 }
-SDK_OVERLAY_DIRS = ("ONESCIENCE_USER_VENV_ROOT", "ONESCIENCE_USER_CACHE_ROOT")
+SDK_OVERLAY_DIRS = ("ONESCIENCE_OVERLAY_ROOT", "ONESCIENCE_USER_VENV_ROOT", "ONESCIENCE_USER_CACHE_ROOT")
 
 
 def local_sdk_overlay_profiles():
@@ -22,8 +22,10 @@ def local_sdk_overlay_profiles():
     return {"onescience": {
         "base_environment": "onescience",
         "detect": ["bash", "-c",
-                   'target=${ONESCIENCE_USER_VENV_ROOT:-$HOME/.venvs/onescience}/$1; '
-                   '[[ -e "$target" || -L "$target" ]]', "overlay-detect", "{overlay_name}"],
+                   'script=$(readlink -f -- "$1") || exit 2; '
+                   'release=$(basename -- "$(dirname -- "$script")"); '
+                   'target=${ONESCIENCE_OVERLAY_ROOT:-$HOME/.venvs/onescience}/$release/$2; '
+                   '[[ -e "$target" || -L "$target" ]]', "overlay-detect", activator, "{overlay_name}"],
         "create": ["bash", "-c", 'source "$1" --overlay "$2"', "overlay-create", activator, "{overlay_name}"],
         "install": ["bash", "-c", 'shift; exec python -m pip install "$@"', "overlay-install",
                     "{overlay_name}", "{packages}"],
@@ -138,6 +140,8 @@ def overlay_shell_setup(environment, binding):
     commands = [f'[ "$(id -un)" = {shlex.quote(account)} ] || exit 1']
     commands.extend(shlex.join(["export", f"{key}={value}"]) for key, value in profile.get("sdk_dirs", {}).items())
     if base == "onescience":
+        if "ONESCIENCE_USER_VENV_ROOT" in profile.get("sdk_dirs", {}) and "ONESCIENCE_OVERLAY_ROOT" not in profile["sdk_dirs"]:
+            commands.append('export ONESCIENCE_OVERLAY_ROOT="$ONESCIENCE_USER_VENV_ROOT"')
         commands.append("unset ONESCIENCE_BASE_PREFIX")
     return commands
 

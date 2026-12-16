@@ -4,8 +4,8 @@
 
 Runtime 和 Installer 按 `base_environment` 使用固定的 SDK 26.10 激活脚本。以下示例中的 `"$overlay_name"` 来自已验证的 `runtime.overlay.overlay_name`。
 
-- `onescience` 执行 `source /work2/share/sghpc_sdk/Linux_x86_64/26.10/AIFramework/miniconda3/envs/onescience/activate.sh --overlay "$overlay_name"`。
-- `flagos-onescience` 执行 `source /work2/share/sghpc_sdk/Linux_x86_64/26.10/AIFramework/miniconda3/envs/flgos-onescience/activate.sh --overlay "$overlay_name"`。站点目录拼写为 `flgos-onescience`，个人 Overlay 仍使用 `<账号名>-flagos-onescience`。
+- `onescience` 执行 `source /work2/share/sghpc_sdk/Linux_x86_64/26.10/AIFramework/miniconda3/envs/only-onescience/activate-current.sh --overlay "$overlay_name"`。个人 Overlay 名称固定为 `<账号名>-onescience`。
+- `flagos-onescience` 执行 `source /work2/share/sghpc_sdk/Linux_x86_64/26.10/AIFramework/miniconda3/envs/flgos-onescience/activate.sh --overlay "$overlay_name"`。站点目录拼写为 `flgos-onescience`，个人 Overlay 名称固定为 `<账号名>-flagos-onescience`。
 
 仅启用 Base 时调用同一脚本并传入 `--`。Installer 把核验过的脚本路径写入 `runtime.overlay.activation_script`，用于预检和启动时校验。
 

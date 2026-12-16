@@ -1,6 +1,6 @@
 # 个人 Overlay 选站
 
-本地 Linux 站点可读取 SDK 26.10 的 OneScience 激活脚本时，Runsite 自动提供该站点的 OneScience 配置。启动 Runsite 前可通过绝对路径设置 `ONESCIENCE_USER_VENV_ROOT` 和 `ONESCIENCE_USER_CACHE_ROOT`。Runsite 将其随选项持久化，供 Installer 和 Runtime 在同一位置初始化个人环境。
+本地 Linux 站点可读取 SDK 26.10 的 `only-onescience/activate-current.sh` 时，Runsite 自动提供该站点的 OneScience 配置。启动 Runsite 前可通过绝对路径设置 `ONESCIENCE_OVERLAY_ROOT`（兼容旧变量 `ONESCIENCE_USER_VENV_ROOT`）。Installer 和 Runtime 使用同一根目录，按当前发行版本和个人名称定位 Overlay。
 
 新执行缺省使用 Overlay。请求可用 `base_environment` 明确选择 `onescience` 或 `flagos-onescience`。目标账号取自实际运行站点。本地查询目标进程 UID 对应的用户名，SSH 使用连接绑定的账号，平台使用已确认的运行账号。
 
@@ -23,4 +23,4 @@ Runsite 从已选站点获得对应的 `overlay_profile`。以下 JSON 展示查
 
 按 argv 解析命令。查询退出码 0 表示存在，1 表示缺失，其余值表示失败。安装命令将依赖写入指定个人 Overlay。创建和安装均须支持重试。
 
-Runsite 将选定的模式、Base、目标账号和站点 profile 绑定到 `runtime.environment`。个人名称按 Base 分别为 `<账号名称>-onescience` 或 `<账号名称>-flagos-onescience`。缺少站点 profile 或账号时回传缺项。成功后，Installer 在目标站点验证实际账号和环境。
+Runsite 将选定的模式、Base、目标账号和站点 profile 绑定到 `runtime.environment`。Runsite 根据目标账号和 Base 自动生成个人 Overlay 名称（`{overlay_name}`）：OneScience 固定为 `<账号名>-onescience`，FlagOS-OneScience 固定为 `<账号名>-flagos-onescience`。缺少站点 profile 或账号时回传缺项。成功后，Installer 在目标站点验证实际账号和环境。

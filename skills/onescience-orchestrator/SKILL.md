@@ -161,6 +161,15 @@ python "<本次安装的 onescience-orchestrator 目录>/scripts/discover_skill_
 3. `execution skills`：具体落地，必须是 `type=executor`；orchestrator 不预设固定技能名单，而是在需要调度执行技能时查询当前可用的 `type=executor` 技能及其职责边界后再做调度。
 4. `resource registry / resource packs`：模型卡、数据卡、论文资源、组件契约、运行模板、评估标准等。
 
+## 新业务执行与失败恢复
+
+下列约束适用于所有模式的首次执行、重试和换站，包括本地直跑。已有作业的观察、等待、取消、回收沿用原作业记录。纯交付、只读查询和内部记账按各自动作办理。
+
+1. 准备目标站点资源或启动业务入口前，按[执行站点与环境交接](references/execution_handoff_contract.md#执行站点与环境交接)调用 Runsite `auto --input`，核验 `auto --verify`。仅在单独维护配置时使用 `generate`。设备未指定时省略 CPU 选择字段，由 Runsite 自动选站。仅用户明确指定 CPU 时传 `user_cpu_request`，本机 CPU 直跑还需明确的本地要求。设备不可见、排队或探测失败时沿 Runsite 的 `next_action` 恢复，禁止自行降级到 CPU。
+2. 新执行默认使用选定的 Base + 个人 Overlay，仅用户明确选择直接安装时传 `environment_mode=direct`。Installer 在绑定环境探测实际入口，确认缺包后在同一环境补装、复验并 `bind`。模块内部导入失败先诊断版本、动态库和设备兼容性。禁止自行切换解释器、用 `pip --target` 或 `PYTHONPATH` 绕过环境绑定。变更已选模型实现或入口须先回到专业规划，保留用户约束。
+3. 将已核验的绑定写入 Task State 的 `execution_site`，通过 `prepare_step_context.py` 交接给 Runtime。新作业由 Runtime 携带 Installer 的 `preflight_receipt`，通过 `job_lifecycle.py` 提交。禁止在编排层直接用 Shell 启动业务、手工补写成功回执或用就绪标记替代回执。缺项时续接对应的 Runsite 或 Installer 依赖。
+4. 验收时核对同一尝试的 Runtime 记录、启动环境与实际执行证据。设备、通道、Base 和 Overlay 或显式直接环境、实际解释器及适用的模型模块来源须与已采纳方案一致。证据缺失或冲突时先补证或修复，禁止仅凭退出码、权重或指标判定完成。
+
 ## 自主执行模式（Autonomous Mode）
 
 当用户请求包含以下语义时，设置 `autonomous_mode: true` 并写入 `Task State.execution_flags`：

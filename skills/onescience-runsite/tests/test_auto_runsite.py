@@ -136,11 +136,27 @@ class AutoRunsiteTests(unittest.TestCase):
 
         root = "/work2/share/sghpc_sdk/Linux_x86_64/26.10/AIFramework/miniconda3/envs"
         self.assertEqual(overlay_activation_command("onescience", "user-onescience"),
-                         f"source {root}/onescience/activate.sh --overlay user-onescience || exit 1")
+                         f"source {root}/only-onescience/activate-current.sh --overlay user-onescience || exit 1")
         self.assertEqual(overlay_activation_command("flagos-onescience", "user-flagos-onescience"),
                          f"source {root}/flgos-onescience/activate.sh --overlay user-flagos-onescience || exit 1")
         self.assertEqual(overlay_activation_command("onescience"),
-                         f"source {root}/onescience/activate.sh -- || exit 1")
+                         f"source {root}/only-onescience/activate-current.sh -- || exit 1")
+
+    def test_sdk_overlay_detects_current_release_only(self):
+        script = self.task / "release-1" / "activate.sh"
+        script.parent.mkdir()
+        script.touch()
+        current = self.task / "activate-current.sh"
+        current.symlink_to(script)
+        with patch.dict(environment_mode.BASE_ACTIVATORS, {"onescience": str(current)}):
+            profile = environment_mode.local_sdk_overlay_profiles()["onescience"]
+        argv = [word.replace("{overlay_name}", "user-onescience") for word in profile["detect"]]
+        root = self.task / "venvs"
+        env = dict(os.environ, ONESCIENCE_OVERLAY_ROOT=str(root))
+        (root / "user-onescience").mkdir(parents=True)
+        self.assertEqual(subprocess.run(argv, env=env).returncode, 1)
+        (root / "release-1" / "user-onescience").mkdir(parents=True)
+        self.assertEqual(subprocess.run(argv, env=env).returncode, 0)
 
     @patch.object(auto_runsite, "command", return_value="runner")
     def test_local_sdk_overlay_binds_user_directories(self, _command):

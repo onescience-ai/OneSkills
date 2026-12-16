@@ -132,57 +132,47 @@ def verify_accelerator_preflight(workspace, job, spec, *, preflight=None):
     state_path = task_state_path(workspace, job["task_id"])
     task_dir = site_workspace(workspace, state_path)
     state = read_task_state(state_path, job["task_id"]) if state_path.is_file() else {}
-    kind = spec.get("accelerator_kind")
-    verify_site = False
-    overlay_digest = None
-    verified_binding = {}
-    site = None
-    config_snapshot = None
-    if state.get("task_id") == job["task_id"]:
-        step = state.get("active_step") or {}
-        required = step.get("accelerator_kind") if step.get("step_id") == job["step_id"] else None
-        campaign = state.get("research_campaign") or {}
-        if job["owner"] == "onescience-trainer" and campaign.get("development_contract"):
-            from campaign_rounds import development_contract
+    if not state.get("execution_site"):
+        raise ValueError("new submissions require a verified Runsite and Installer execution_site")
+    if not spec.get("preflight_receipt"):
+        raise ValueError("a bound Installer preflight receipt is required")
+    installer = Path(__file__).resolve().parents[2] / "onescience-installer/scripts"
+    if str(installer) not in sys.path:
+        sys.path.insert(0, str(installer))
+    from task_environment import read_runsite_snapshot, runsite_helpers, verify_environment
 
-            required = development_contract(workspace, state, {}).get("accelerator_kind") or required
-        if required and kind not in {None, required}:
-            raise ValueError("requested device differs from the accepted accelerator requirement")
-        kind = required or kind
-        if state.get("execution_site") or (step.get("step_id") == job["step_id"]
-                                          and step.get("execution_site_required") is True):
-            installer = Path(__file__).resolve().parents[2] / "onescience-installer/scripts"
-            if str(installer) not in sys.path:
-                sys.path.insert(0, str(installer))
-            from task_environment import read_runsite_snapshot, runsite_helpers, verify_environment
-
-            helpers = runsite_helpers()
-            snapshot = read_runsite_snapshot(helpers, task_dir)
-            site = snapshot[2]
-            config_snapshot = snapshot[3]
-            verified = verify_environment(helpers, task_dir, runsite_snapshot=snapshot)
-            if verified["binding"] != state.get("execution_site"):
-                raise ValueError("Task State does not match the written Runsite and Installer configuration")
-            overlay_digest = verified["binding"].get("overlay_sha256")
-            verified_binding = verified["binding"]
-            verify_site = True
-    if kind is None and not verify_site and not spec.get("preflight_receipt"):
-        return
-    if kind not in {None, "cpu", "dcu", "gpu"}:
-        raise ValueError("invalid accelerator requirement")
-    if site is None:
-        site = read(scoped(task_dir, ".onescience/runsite_result.json"))
-        config = scoped(task_dir, site["config_path"])
-        runsite = Path(__file__).resolve().parents[2] / "onescience-runsite/scripts"
-        if str(runsite) not in sys.path:
-            sys.path.insert(0, str(runsite))
-        from auto_runsite import verify_handoff
-
-        config_snapshot = verify_handoff(site, task_dir, config)
+    helpers = runsite_helpers()
+    snapshot = read_runsite_snapshot(helpers, task_dir)
+    _, _, site, config_snapshot = snapshot
+    verified_binding = verify_environment(helpers, task_dir, runsite_snapshot=snapshot)["binding"]
+    if verified_binding != state["execution_site"]:
+        raise ValueError("Task State does not match the written Runsite and Installer configuration")
+    overlay_digest = verified_binding.get("overlay_sha256")
     target = site["execution_target"]
-    if kind is not None and target.get("accelerator_kind") != kind:
+    step = state.get("active_step") or {}
+    required = step.get("accelerator_kind") if step.get("step_id") == job["step_id"] else None
+    campaign = state.get("research_campaign") or {}
+    if job["owner"] == "onescience-trainer" and campaign.get("development_contract"):
+        from campaign_rounds import development_contract
+
+        required = development_contract(workspace, state, {}).get("accelerator_kind") or required
+    kind = target.get("accelerator_kind")
+    if kind not in {"cpu", "dcu", "gpu"}:
+        raise ValueError("invalid accelerator requirement")
+    if required and required != kind:
+        raise ValueError("requested device differs from the accepted accelerator requirement")
+    if spec.get("accelerator_kind") not in {None, kind}:
         raise ValueError("submit on the required accelerator through Runsite")
     profile = site["execution_profile"]
+    request = read(scoped(task_dir, ".onescience/runsite_request.json"))
+    if helpers.json_digest(request) != site["request_sha256"]:
+        raise ValueError("Runsite request changed during submission")
+    if kind == "cpu":
+        intent = request.get("user_cpu_request")
+        if intent not in {"cpu", "local_cpu"}:
+            raise ValueError("CPU execution requires an explicit user CPU request through Runsite")
+        if job["channel"] == "local_direct" and (intent != "local_cpu" or request.get("run_site") != "local"):
+            raise ValueError("local CPU execution requires an explicit local_cpu request")
     if profile["run_site"] == "local":
         expected_channel = "local_slurm" if profile["execution_mode"] == "slurm" else "local_direct"
     elif target.get("access_mode") == "ssh":
@@ -203,15 +193,16 @@ def verify_accelerator_preflight(workspace, job, spec, *, preflight=None):
     remote_dir = target.get("remote_work_dir")
     if remote_dir and job["target"]["work_dir"] != remote_dir:
         raise ValueError("remote work directory differs from the verified Runsite")
-    versioned = site.get("site_digest_version") == 2 and verify_site
+    versioned = site.get("site_digest_version") == 2
     if versioned:
         mode = target.get("environment_mode", "direct")
+        selection = helpers.environment_selection(request, config_snapshot["runtime"]["environment"])
+        if mode != selection["mode"]:
+            raise ValueError("execution environment mode differs from the Runsite request")
         field = "overlay" if mode == "overlay" else "conda"
         job["launch_binding"] = {"environment_mode": mode, "site_config_sha256": site["config_sha256"],
                                  "environment_sha256": verified_binding[f"{field}_sha256"],
                                  "environment_selection_sha256": site["environment_selection_sha256"]}
-    if kind in {None, "cpu"} and not overlay_digest and not versioned and not spec.get("preflight_receipt"):
-        return config_snapshot["runtime"]
     if preflight is None:
         preflight = read_passed_preflight(workspace, spec.get("preflight_receipt"))
     evidence = preflight.get("environment_evidence") or {}
@@ -236,7 +227,7 @@ def verify_accelerator_preflight(workspace, job, spec, *, preflight=None):
             raise ValueError("deferred checks require a site-enabled Slurm Overlay startup guard")
     if startup_guard_required or (versioned and overlay_digest and preflight.get("deferred_lib_checks") is True):
         job["startup_guard_preflight_sha256"] = spec["preflight_receipt"]["sha256"]
-    if kind in {None, "cpu"}:
+    if kind == "cpu":
         return config_snapshot["runtime"]
     if evidence.get("accelerator_kind") != kind:
         raise ValueError("Installer preflight does not bind the selected accelerator environment")

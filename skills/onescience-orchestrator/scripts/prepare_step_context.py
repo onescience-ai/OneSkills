@@ -222,13 +222,24 @@ def bind_execution_site(state, step):
     """Require the Runtime owner and the saved site binding for a new execution."""
     active = state.get("active_step") or {}
     inputs = mapping(step.get("inputs", {}), "inputs")
-    job_control = inputs.get("job_control") or {}
-    submit = job_control.get("action") in {"submit_and_wait", "submit_only"}
+    job_control = mapping(inputs.get("job_control") or {}, "job_control")
+    action = job_control.get("action")
+    submit = action in {"submit_and_wait", "submit_only"}
+    runtime = step["execution_skill"] == "onescience-runtime"
+    if runtime and action in {"observe", "wait", "cancel", "record"}:
+        return
+    if runtime and action is None and inputs.get("ledger_action") in {
+        "reserve", "settle", "snapshot", "open_round", "record_access"
+    }:
+        return
     site_required = (active.get("step_id") == step["step_id"]
                      and active.get("execution_site_required") is True)
-    if not submit and not site_required:
+    # Runtime defaults to submit_and_wait even when job_control is omitted.
+    delivery = step.get("completion_scope", state.get("completion_scope")) in {"code_delivery", "spec_delivery"}
+    default_run = runtime and not delivery and step.get("execution_flags", {}).get("execution_allowed") is not False
+    if not (submit or site_required or default_run):
         return
-    if step["execution_skill"] != "onescience-runtime":
+    if not runtime:
         raise ValueError("Business execution must be dispatched to onescience-runtime")
 
     binding = mapping(state.get("execution_site"), "verified execution_site")

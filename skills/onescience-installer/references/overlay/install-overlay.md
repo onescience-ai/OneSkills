@@ -1,6 +1,6 @@
 # 个人 Overlay 安装工作流
 
-用户要求创建个人环境，或已确认任务需要补装个人依赖时使用本流程。沿用安装授权和任务的 Runsite 回执。从 `runtime.environment` 获取 Base、目标账号和站点 `overlay_profile`。OneScience 使用 `<账号名称>-onescience`，FlagOS-OneScience 使用 `<账号名称>-flagos-onescience`。Installer 根据站点配置执行查询、创建、装包和初始化。缺少站点配置时，按 [Runsite Overlay 交接](../../../onescience-runsite/references/overlay/environment.md)补齐。
+用户要求创建个人环境，或已确认任务需要补装个人依赖时使用本流程。沿用安装授权和任务的 Runsite 回执。从 `runtime.environment` 获取 Base、目标账号、个人 Overlay 名称（`overlay_name`）和站点 `overlay_profile`。OneScience 的个人 Overlay 名称固定为 `<账号名>-onescience`，FlagOS-OneScience 固定为 `<账号名>-flagos-onescience`。Installer 根据站点配置执行查询、创建、装包和初始化。缺少站点配置时，按 [Runsite Overlay 交接](../../../onescience-runsite/references/overlay/environment.md)补齐。
 
 ## 创建、装包和验证
 

@@ -235,7 +235,7 @@ execute 分支映射：
 需要查阅 DCU Slurm 的提交参考时，按任务绑定的 `runtime.environment.mode` 选择文件。
 
 - `direct` 使用 `./assets/direct.slurm`。
-- `overlay` 使用 `./assets/overlay.slurm`。`overlay.setup` 根据 [固定 Base 激活脚本](references/overlay/environment.md) 渲染为实际的 `source ... --overlay <名称>` 命令。
+- `overlay` 使用 `./assets/overlay.slurm`。`overlay.setup` 根据 [固定 Base 激活脚本](references/overlay/environment.md) 渲染激活命令。加载个人 Overlay 时使用 `source ... --overlay "$overlay_name"`，名称取自已验证的 `runtime.overlay.overlay_name`：OneScience 固定为 `<账号名>-onescience`，FlagOS-OneScience 固定为 `<账号名>-flagos-onescience`。仅加载 Base 时使用 `source ... --`。
 
 ### 4. diagnose
 
