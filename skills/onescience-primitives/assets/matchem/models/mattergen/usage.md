@@ -1,5 +1,18 @@
 # launch
 
+**训练接口**：从头训练使用 `{onescience_path}/onescience/examples/matchem/mattergen/train.py`，由 Hydra 加载 `conf/default.yaml`，调用 `onescience.models.mattergen.diffusion.run.main`。MP-20 训练读取已准备的 `cache/mp_20/{train,val,test}/`，数据根目录由 `ONESCIENCE_DATASETS_DIR` 指定。
+
+**属性微调**：`{onescience_path}/onescience/examples/matchem/mattergen/finetune.py`。通过 `adapter.model_path` 指定已有基座，`data_module.properties` 要与适配器属性嵌入匹配。
+
+在示例的 `demo/` 目录预览启动参数：
+
+```bash
+bash run.sh --config configs/train_8dcu.yaml --dry-run
+bash run.sh --config configs/finetune_dft_mag_density_smoke.yaml --dry-run
+```
+
+选择相应配置并将 `--dry-run` 换为 `--submit` 提交 Slurm。微调示例只运行一个训练批和一个验证批。输出位于示例目录的 `outputs/`，默认检查点监控 `loss_val`。以下为生成接口。
+
 CrystalGenerator 使用配套的晶体模型权重与采样配置。条件类型由具体模型支持范围决定，GemNetTDenoiser 负责周期图中的内部更新。
 
 在已安装 OneScience 及相应依赖的 Python 环境中运行下列命令。输出为所选入口的签名，可用来确认构造参数和调用形参。
