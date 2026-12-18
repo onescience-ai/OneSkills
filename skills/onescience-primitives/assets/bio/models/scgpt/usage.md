@@ -1,5 +1,7 @@
 # launch
 
+包内训练和评估接口位于 `onescience.utils.scgpt.trainer`，分别为 `train` 和 `evaluate`。
+
 先核对模型目录和词表的加载接口。普通单细胞和多组学入口的表达值、padding mask 和批次字段按各自版本准备。
 
 在已安装 OneScience 及相应依赖的 Python 环境中运行下列命令。输出为所选入口的签名，可用来确认构造参数和调用形参。

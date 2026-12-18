@@ -14,13 +14,6 @@ print("onescience.models.stormer.stormer.Stormer.forward", inspect.signature(Sto
 PY
 ```
 
-先按照同目录 README 配置天气样本、变量顺序及检查点，再运行推理脚本。 下列命令从 OneScience 源码根目录执行。
-
-```sh
-cd examples/earth/stormer
-python inference.py
-```
-
 # input_schema
 
 x 的通道顺序由 variables 逐项指定。time_interval 与每个样本的预报间隔配套；输入场须满足 patch 与配置网格。

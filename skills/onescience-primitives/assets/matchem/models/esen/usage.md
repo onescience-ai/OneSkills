@@ -1,5 +1,7 @@
 # launch
 
+训练使用 `onescience.models.esen.esen` 中的骨干和任务头，按可用标签构造能量、力或应力损失。
+
 先构造等变骨干，再按能量、力和应力的需求连接读出头。运行时需要原子图和权重配置，梯度型与独立力头使用各自的判断方式。
 
 在已安装 OneScience 及相应依赖的 Python 环境中运行下列命令。输出为所选入口的签名，可用来确认构造参数和调用形参。
@@ -18,13 +20,6 @@ print("onescience.models.esen.esen.MLP_EFS_Head.forward", inspect.signature(MLP_
 print("onescience.models.esen.esen.Linear_Force_Head", inspect.signature(Linear_Force_Head))
 print("onescience.models.esen.esen.Linear_Force_Head.forward", inspect.signature(Linear_Force_Head.forward))
 PY
-```
-
-用 --checkpoint 和 --input 指定预训练权重、ASE 可读结构。 下列命令从 OneScience 源码根目录执行。
-
-```sh
-cd examples/matchem/esen
-python inference/single_point.py --help
 ```
 
 # input_schema

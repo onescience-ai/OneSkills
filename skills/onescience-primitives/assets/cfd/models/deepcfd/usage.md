@@ -20,13 +20,6 @@ print("onescience.models.deepcfd.UNetEx.UNetEx.forward", inspect.signature(UNetE
 PY
 ```
 
-先按同目录 README 配置所选网络及其权重、测试几何和样本路径。 下列命令从 OneScience 源码根目录执行。
-
-```sh
-cd examples/cfd/DeepCFD
-python inference.py
-```
-
 # input_schema
 
 二维输入一般按 (B,C,H,W) 排列。C 代表示例定义的几何和条件通道，对齐障碍物及目标流场位置。

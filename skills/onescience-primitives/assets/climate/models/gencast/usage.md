@@ -15,13 +15,6 @@ print("onescience.models.gencast.gencast.GenCastModel.predict_stepwise", inspect
 PY
 ```
 
-配置文件中的 profile 决定模型和数据组合，命令行可核对成员数和预报步数。 下列命令从 OneScience 源码根目录执行。
-
-```sh
-cd examples/earth/GenCast
-python inference.py --help
-```
-
 # input_schema
 
 使用带气象坐标的 inputs、targets_template 和 forcings，预测入口还需要参数树、状态及随机键。模板时效和驱动变量须一致。

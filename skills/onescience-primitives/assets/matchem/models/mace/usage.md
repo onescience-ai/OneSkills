@@ -1,4 +1,5 @@
 # launch
+
 **已安装 OneScience。** 在目标环境中确认 `onescience.utils.mace.cli.run_train` 可导入，并用 `python -m onescience.utils.mace.cli.run_train --help` 核对该版本的参数。直接使用 CLI 参数，或在入口支持 `--config` 时使用平铺 YAML。YAML 顶层键对应 CLI 参数名，省略前缀 `--`。从任务工作目录启动，数据和输出选项中的相对路径按进程工作目录解析。为便于从其他目录启动，可使用绝对路径。
 
 ``` sh
@@ -16,14 +17,6 @@ energy_key: REF_energy
 forces_key: REF_forces
 E0s: average
 device: cuda
-```
-
-**使用 OneScience 源码仓库的 demo。** 在同一源码版本中定位 `examples/matchem/mace/demo/run.sh` 和配套 YAML。从 demo 目录按包装器说明启动。`launch` 由包装器解释，`train_args` 由包装器转换为训练参数。包装器支持 `--dry-run` 时，可用它查看展开的命令并核对工作目录、数据和输出路径。以下命令适用于提供该 water 示例与选项的版本。
-
-``` sh
-cd examples/matchem/mace/demo
-bash run.sh --config configs/water_1dcu.yaml --dry-run
-bash run.sh --config configs/water_1dcu.yaml
 ```
 
 foundation model 微调时，典型配置使用 `foundation_model=medium`、`foundation_model_elements=true`、较小学习率、EMA/SWA，并通过多卡 launcher 执行。
@@ -193,4 +186,3 @@ portable 调用次序为完整配置→原生 ScaleShiftMACE 构造→load_state
 - 偶极预测不是普通 `MACE` 的默认输出，需要使用偶极扩展类并提供 `charges` 等额外字段。
 
 文件可读、序列化检查、原生导入/strict、真实目标 energy/forces、独立测试、MD 准入分别判定。原生导入失败时保留最后健康权重与 config 及错误，工具所有者处理发布/部署；可行的数据血缘审计继续。缺正式结构或独立标签时不能宣布科学 PASS，不以文档完整代替运行恢复。
-

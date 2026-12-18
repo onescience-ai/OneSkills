@@ -1,17 +1,6 @@
 # launch
-推荐通过 UMA demo 的 Hydra 配置启动微调或推理，让 `HydraModel` 负责装配 `escnmd_backbone` 与输出 head。示例命令使用完整关键覆盖参数，实际数据路径和数据集统计量需替换为目标任务的值：
 
-``` sh
-python examples/matchem/uma/demo/main.py runner.train_eval_unit.model.checkpoint_location="${ONESCIENCE_MODELS_DIR}/UMA/checkpoint/uma-s-1p1_converted.pt" runner.train_eval_unit.model.overrides.backbone.model=escnmd_backbone runner.train_eval_unit.model.overrides.backbone.otf_graph=true runner.train_eval_unit.model.overrides.backbone.max_neighbors=300 runner.train_eval_unit.model.overrides.backbone.cutoff=5.0 runner.train_eval_unit.model.overrides.backbone.regress_stress=false runner.train_eval_unit.model.overrides.backbone.always_use_pbc=false runner.train_eval_unit.model.overrides.backbone.jd_path="${ONESCIENCE_MODELS_DIR}/UMA/Jd.pt" data.dataset_name=omat data.train_dataset="${ONESCIENCE_DATASETS_DIR}/matchem/uma/train.aselmdb" data.val_dataset="${ONESCIENCE_DATASETS_DIR}/matchem/uma/val.aselmdb" data.elem_refs="[0.0]" data.normalizer_rmsd=1.0 data.heads.energy.model=MLP_Energy_Head optim.lr=0.0004 optim.weight_decay=0.001 trainer.batch_size=2 trainer.epochs=1 trainer.evaluate_every_n_steps=100 trainer.checkpoint_every_n_steps=1000
-```
-
-若项目 demo 提供 `run.sh`，优先使用 dry-run 检查最终命令与环境变量：
-
-``` sh
-cd examples/matchem/uma/demo
-bash run.sh --config configs/finetune_uma.yaml --dry-run
-bash run.sh --config configs/finetune_uma.yaml
-```
+训练调度使用 `onescience.utils.uma.components.train.train_runner.TrainEvalRunner.run()`。需先配置训练单元和任务头，选择与下方骨干匹配的权重；仅构造骨干不会启动训练。
 
 Python API 直接调用主干的最小示例：
 
@@ -31,6 +20,17 @@ emb = backbone(data_dict)
 ```
 
 # input_schema
+
+**训练调度默认值**：`max_epochs=1`、`max_steps=None`、`evaluate_every_n_steps=None`。必须传入训练和评估加载器、已配置的训练单元。当前实现会遍历传入的 `callbacks`，因此即使无回调也显式传空列表。以下仅限制调度步数，不配置骨干和优化器。
+
+```python
+from onescience.utils.uma.components.train.train_runner import TrainEvalRunner
+
+def trial(train_loader, eval_loader, unit):
+    runner = TrainEvalRunner(train_dataloader=train_loader, eval_dataloader=eval_loader,
+                             train_eval_unit=unit, callbacks=[], max_epochs=1, max_steps=1)
+    runner.run()
+```
 运行输入分为模型构造参数、`forward` 数据字段和训练/微调配置字段。
 
 `forward` 数据准备：

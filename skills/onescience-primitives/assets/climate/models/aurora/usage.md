@@ -18,13 +18,6 @@ print("onescience.models.aurora.aurora_batch.Batch", inspect.signature(Batch))
 PY
 ```
 
-实际推理用匹配的 ERA5 数据、静态场和检查点。命令行可配置预测步数、设备与样本上限。 下列命令从 OneScience 源码根目录执行。
-
-```sh
-cd examples/earth/AURORA
-python inference.py --help
-```
-
 # input_schema
 
 AuroraOneScience 接收 (B,T,69,H,W)，T 为 1 或 2，69 个通道必须按 DEFAULT_ERA5_CHANNEL_ORDER 排列。times 指定各样本时刻，静态场 lsm、z、slt 均为 (H,W)。适配器将天气变量拆成 Batch 的 surf_vars 和 atmos_vars，并保存经纬度和气压层。

@@ -1,27 +1,6 @@
 # launch
 
-graphViT 通常通过 EagleMeshTransformer 示例脚本运行，配置文件为 `conf/graphvit_eagle.yaml`。
-
-单卡训练示例：
-
-```sh
-cd {onescience_path}/onescience/examples/cfd/EagleMeshTransformer
-python train_graphvit.py
-```
-
-多卡训练示例：
-
-```sh
-cd {onescience_path}/onescience/examples/cfd/EagleMeshTransformer
-torchrun --standalone --nnodes=1 --nproc_per_node=4 train_graphvit.py
-```
-
-评估与动画生成示例：
-
-```sh
-cd {onescience_path}/onescience/examples/cfd/EagleMeshTransformer
-python eval_graphvit.py
-```
+训练通过 `onescience.models.graphvit.GraphViT` 构造模型，按网格序列组织监督目标。
 
 Python API 最小调用示例：
 

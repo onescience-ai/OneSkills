@@ -1,6 +1,6 @@
 # launch
 
-配套推理脚本根据检查点或部署产物恢复 NequIP。调用前核对原子类型、图截断及周期边，构建 API 可用来检查各配置参数。
+**训练入口**：在包含完整 `config.yaml` 的工作目录运行 `python -m onescience.utils.nequip.cli.train`。该模块通过 Hydra 读取当前目录的配置。
 
 在已安装 OneScience 及相应依赖的 Python 环境中运行下列命令。输出为所选入口的签名，可用来确认构造参数和调用形参。
 
@@ -15,14 +15,18 @@ print("onescience.models.nequip.model.nequip_models.FullNequIPGNNModel", inspect
 PY
 ```
 
-查看单结构及数据集两种分支。小规模检查使用 --single-structure 并选择匹配的权重选项。 下列命令从 OneScience 源码根目录执行。
+# input_schema
 
-```sh
-cd examples/matchem/nequip
-python inference/single_point.py --help
+**训练配置边界**：包内 CLI 没有通用的完整默认配置。`ckpt_path` 缺省为 `null`，表示不从训练检查点恢复。以下仅为已有配置的单轮试跑覆盖值，保留原有 `data`、`trainer`、`training_module` 定义；训练要求 `training_module` 中包含 `model`、`loss` 和 `val_metrics`。
+
+```yaml
+run: [train]
+ckpt_path: null
+trainer:
+  max_epochs: 1
 ```
 
-# input_schema
+不要用上述片段替换整个配置文件。模型的元素映射、数据标签与截断半径必须与任务匹配。
 
 图数据需和配置的化学类型、位置、边索引、周期位移及 cutoff 一致。ASE 入口还需结构晶胞和周期标记。
 

@@ -14,13 +14,6 @@ print("onescience.models.aifs.aifs.AIFS.forward", inspect.signature(AIFS.forward
 PY
 ```
 
-先用帮助核对网格、数据和权重参数，再用与检查点匹配的输入运行。 下列命令从 OneScience 源码根目录执行。
-
-```sh
-cd examples/earth/AIFS_Single_v1
-python inference.py --help
-```
-
 # input_schema
 
 x 为归一化的 (B,T,G,V_in) 或 (B,T,E,G,V_in)。G 对应 Anemoi 网格点索引，V_in 采用模型 input_vars 的顺序。

@@ -1,6 +1,6 @@
 # launch
 
-推荐 Python API 直接实例化目标模块，CLI 则可复用 CFD_Benchmark runner。
+**训练用模型构造**：从 `onescience.models.cfd_benchmark.model_factory` 导入 `get_model`，设置 `args.model = "LSM"`，再调用 `get_model(args, device)`。该工厂返回 `LSM.Model(args, device)`，不执行优化。训练时由调用方提供批数据、损失函数和优化器。
 
 Python API 示例：
 
@@ -40,12 +40,6 @@ model = LSM.Model(args, device).to(device)
 x = torch.randn(2, 64 * 64, 2, device=device)
 fx = torch.randn(2, 64 * 64, 3, device=device)
 pred = model(x, fx)
-```
-
-CLI 示例：
-
-```sh
-python run.py --model LSM --task steady --geotype structured_2D --space_dim 2 --fun_dim 3 --out_dim 1 --n_hidden 64 --n_layers 3 --n_heads 4 --act gelu --mlp_ratio 1 --dropout 0.0 --unified_pos 0 --ref 8 --modes 12 --slice_num 32 --psi_dim 8 --attn_type nystrom --mwt_k 3 --branch_depth 5 --trunk_depth 6 --emb_dims 128 --data_path ./data/cfd --loader airfoil --batch_size 8 --epochs 500 --lr 0.001 --gpu 0
 ```
 
 # input_schema

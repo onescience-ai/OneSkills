@@ -1,5 +1,7 @@
 # launch
 
+**版本限制**：当前 OneScience 源码树未提供 `src/onescience/models/tace/`。以下接口仅作历史版本参考，不适用于当前检出；未确认配套训练脚本。使用前需切换到包含该包的版本并核对依赖。
+
 cartTACE 与 e3nnTACE 使用各自的表示和权重。TensorModel 将 data 字典接入图构造、预测与导数读出。单点调用需准备结构及对应配置。
 
 在已安装 OneScience 及相应依赖的 Python 环境中运行下列命令。输出为所选入口的签名，可用来确认构造参数和调用形参。
@@ -20,11 +22,6 @@ print("onescience.models.tace.wrappers.TensorModel.forward", inspect.signature(T
 PY
 ```
 
-将 structure.xyz 和 /path/to/tace-checkpoint.pt 换成实际结构与权重。节点配置需匹配检查点的张量后端。 下列命令从 OneScience 源码根目录执行。
-
-```sh
-cd examples/matchem/tace/inference
-python single_point.py --input structure.xyz --model /path/to/tace-checkpoint.pt --output predict.xyz --device cuda --batch_size 16
 ```
 
 # input_schema

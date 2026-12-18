@@ -1,5 +1,7 @@
 # launch
 
+`onescience.models.cfd_benchmark.FIGConvUNet.Model` 内部构造 `onescience.models.figconvnet.FIGConvUNet`。通过基准包装器训练时要求 `space_dim=3`。
+
 FIGConvUNet 从 vertices 构造点表示，也接受对齐的 features。包围盒和网格分解随构造配置固定，forward 应解包点特征与 drag_pred。
 
 在已安装 OneScience 及相应依赖的 Python 环境中运行下列命令。输出为所选入口的签名，可用来确认构造参数和调用形参。

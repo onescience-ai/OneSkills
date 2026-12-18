@@ -1,4 +1,6 @@
 # launch
+
+**训练入口**：`onescience.utils.matris.trainer.MatrisTrainer.fit` 负责完整训练，`train_epoch` 用于单轮更新。
 Python API 直接加载预训练模型并运行一个结构前向：
 
 ``` sh
@@ -18,6 +20,18 @@ python -c "import torch; from ase.build import bulk; from onescience.utils.matri
 ```
 
 # input_schema
+
+**训练默认值**：必须提供模型、优化器和训练加载器。构造器默认 `task="ef"`、`is_distributed=False`、`log_interval=10`，设备优先 CUDA，否则 CPU。默认不指定学习率调度器、梯度裁剪和检查点目录；学习率由传入的优化器决定。`fit` 默认 `max_epochs=100`、`val_loader=None`、`patience=None`。
+
+以下示例假定有能量和力标签，仅跑一轮并显式指定保存目录：
+
+```python
+from onescience.utils.matris.trainer import MatrisTrainer
+
+def trial(model, optimizer, train_loader, val_loader):
+    trainer = MatrisTrainer(model, optimizer, checkpoint_dir="./checkpoints")
+    return trainer.fit(train_loader, val_loader=val_loader, max_epochs=1)
+```
 结构输入准备：
 
 - 推荐输入为 `pymatgen.core.Structure` 或 `ase.Atoms`。

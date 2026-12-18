@@ -33,13 +33,6 @@ with torch.no_grad():
 assert mean.shape == sample.shape == (1, 1, 16, 16)
 ```
 
-脚本从配置读取数据与采样设定，可通过 --checkpoint 指定已有权重。 下列命令从 OneScience 源码根目录执行。
-
-```sh
-cd examples/earth/CorrDiff
-python inference.py --help
-```
-
 # input_schema
 
 coarse 为 (B,in_channels,H_coarse,W_coarse)。mean 分支只读 coarse；denoise 还读与细网格 mean 同形的 noisy 残差及每样本正 sigma。
@@ -67,7 +60,6 @@ condition 把粗场插值到 mean 的格点后沿通道拼接。denoise 使用 s
 
 PyTorch 小例可在 CPU 验证。仓库脚本还需配置和检查点，输入的变量顺序、归一化与权重必须对应。计算量随细网格尺寸、采样步数和成员数增长。
 
-- 仓库脚本 examples/earth/CorrDiff/inference.py 接收 --config 和 --checkpoint。launch 里的无权重示例只验证代码路径和尺寸。
 - ConvBlock 将通道分为 min(8,out_channels) 组，改变 base_channels 时需同步检查各层 GroupNorm 整除条件。
 
 # operation_limits

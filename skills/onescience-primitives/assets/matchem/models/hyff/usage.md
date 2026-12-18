@@ -1,5 +1,7 @@
 # launch
 
+**版本限制**：当前 OneScience 源码树未提供 `src/onescience/models/hyff/`。以下接口仅作历史版本参考，不适用于当前检出；未确认配套训练脚本。使用前需切换到包含该包的版本并核对依赖。
+
 从模型配置构建 HyFF，或从配套权重恢复。周期单点示例需要原子结构、权重及正确的晶胞，核查短程和显式物理项启用状态。
 
 在已安装 OneScience 及相应依赖的 Python 环境中运行下列命令。输出为所选入口的签名，可用来确认构造参数和调用形参。
@@ -17,11 +19,6 @@ print("onescience.models.hyff.potential.CustomPotential", inspect.signature(Cust
 PY
 ```
 
-单点命令接收位置参数 structure，可用 --weights 指定权重文件或目录。 下列命令从 OneScience 源码根目录执行。
-
-```sh
-cd examples/matchem/hyff/inference
-python single_point.py --help
 ```
 
 # input_schema

@@ -1,5 +1,7 @@
 # launch
 
+**版本限制**：当前 OneScience 源码树未提供 `src/onescience/models/orb/`。以下接口仅作历史版本参考，不适用于当前检出；未确认配套训练脚本。使用前需切换到包含该包的版本并核对依赖。
+
 ORB 的权重入口应与直接或保守回归头匹配。单点脚本还需要同版本图构建、ASE 可读结构及正确的单位。
 
 在已安装 OneScience 及相应依赖的 Python 环境中运行下列命令。输出为所选入口的签名，可用来确认构造参数和调用形参。
@@ -19,11 +21,6 @@ print("onescience.models.orb.forcefield.models.conservative_regressor.Conservati
 PY
 ```
 
-用 --checkpoint 和 --input 指定同版本权重和原子结构。 下列命令从 OneScience 源码根目录执行。
-
-```sh
-cd examples/matchem/orb/inference
-python single_point.py --help
 ```
 
 # input_schema

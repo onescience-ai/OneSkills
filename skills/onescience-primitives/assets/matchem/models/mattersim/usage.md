@@ -1,5 +1,7 @@
 # launch
 
+**微调入口**：从 `onescience.utils.mattersim.trainer` 导入 `FineTuneConfig` 和 `finetune`，以 `finetune(config)` 启动微调，或调用 `MatterSimTrainer.fit()`。
+
 原子结构的单点应用可经计算器封装启动，模型研究可直接核对 M3Gnet。两条路径都需使用同一权重版本及训练所用周期构图。
 
 在已安装 OneScience 及相应依赖的 Python 环境中运行下列命令。输出为所选入口的签名，可用来确认构造参数和调用形参。
@@ -16,14 +18,21 @@ print("onescience.models.mattersim.mattersim.M3Gnet.forward", inspect.signature(
 PY
 ```
 
-单点示例可选择模型权重和设备。输入与权重匹配关系见同目录 inference/README.md。 下列命令从 OneScience 源码根目录执行。
-
-```sh
-cd examples/matchem/mattersim
-python inference/single_point.py --help
-```
-
 # input_schema
+
+**FineTuneConfig 默认值**：必填 `train_data_path`，验证集 `valid_data_path=None`。默认 `epochs=1000`、`batch_size=16`、`lr=2e-4`、`seed=42`、`cutoff=5.0`、`threebody_cutoff=4.0`。默认包含力、不含应力；只有能量标签时显式设置 `include_forces=False`。
+
+以下为本地权重的单轮试跑，路径由调用方传入，默认保存目录为 `./results`：
+
+```python
+from onescience.utils.mattersim.trainer import FineTuneConfig, finetune
+
+def trial(train_path, valid_path, checkpoint):
+    cfg = FineTuneConfig(train_data_path=train_path, valid_data_path=valid_path,
+                         checkpoint=checkpoint, epochs=1, batch_size=1,
+                         ckpt_interval=1)
+    return finetune(cfg)
+```
 
 输入用匹配权重的周期邻域、原子序、晶胞和元素映射。ASE 单点接口以结构对象或文件提供数据。
 

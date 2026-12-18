@@ -1,27 +1,6 @@
 # launch
 
-该模型通常通过 Python API 在 BENO 训练/推理脚本中启动，由配置文件 `conf/beno.yaml` 提供数据、模型和训练参数。
-
-单卡训练示例：
-
-```sh
-cd {onescience_path}/onescience/examples/cfd/BENO
-python train.py
-```
-
-多卡训练示例：
-
-```sh
-cd {onescience_path}/onescience/examples/cfd/BENO
-torchrun --standalone --nnodes=1 --nproc_per_node=4 train.py
-```
-
-推理与结果绘图示例：
-
-```sh
-cd {onescience_path}/onescience/examples/cfd/BENO
-python inference.py
-```
+训练通过 `onescience.models.beno.BE_MPNN.HeteroGNS` 构造模型，使用图批次作为输入。
 
 Python API 最小调用示例：
 

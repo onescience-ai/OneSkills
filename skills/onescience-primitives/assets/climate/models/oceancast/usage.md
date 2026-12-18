@@ -14,13 +14,6 @@ print("onescience.models.oceancast.oceancast.OceanCast.forward", inspect.signatu
 PY
 ```
 
-先按同目录 README 准备检查点、测试数据和归一化统计，再运行海洋预报。 下列命令从 OneScience 源码根目录执行。
-
-```sh
-cd examples/earth/oceancast
-python inference.py
-```
-
 # input_schema
 
 x 按构造的 img_size、patch_size 和输入变量通道排列。经纬度、海洋层及海陆有效位置来自配套数据。

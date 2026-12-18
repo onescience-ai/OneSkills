@@ -20,13 +20,6 @@ print("onescience.modules.decoder.mario_decoder.MarioDecoder.forward", inspect.s
 PY
 ```
 
-评估脚本从配置读取几何和已训练检查点，并可指定 split 与样本数。 下列命令从 OneScience 源码根目录执行。
-
-```sh
-cd examples/cfd/MARIO
-python evaluate.py --help
-```
-
 # input_schema
 
 同一几何案例的边界、空间坐标、潜在编码和查询点遵循配套坐标系。误差计算使用对应有效区掩码。

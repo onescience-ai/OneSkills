@@ -1,5 +1,7 @@
 # launch
 
+**版本限制**：当前 OneScience 源码树未提供 `src/onescience/models/sevennet/`。以下接口仅作历史版本参考，不适用于当前检出；未确认配套训练脚本。使用前需切换到包含该包的版本并核对依赖。
+
 从 SevenNet 配置或检查点恢复模型。单点脚本使用结构和目标设备，选择多模态权重时另核对模态名与物种映射。
 
 在已安装 OneScience 及相应依赖的 Python 环境中运行下列命令。输出为所选入口的签名，可用来确认构造参数和调用形参。
@@ -15,11 +17,6 @@ print("onescience.models.sevennet.checkpoint.SevenNetCheckpoint", inspect.signat
 PY
 ```
 
-用 --model 指定模型或检查点，--input 指定 ASE 结构。多模态权重还需选择 --modal。 下列命令从 OneScience 源码根目录执行。
-
-```sh
-cd examples/matchem/sevennet/inference
-python single_point.py --help
 ```
 
 # input_schema

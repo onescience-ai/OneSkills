@@ -1,5 +1,7 @@
 # launch
 
+训练按任务选择 `EquiformerV3_OC` 或 `EquiformerV3DeNS_OC`，由调用方组织结构数据和监督损失。
+
 模型通过原子图做等变预测。普通模型和 DeNS 分支各自对应配置与权重，原子类型、邻域、周期位移和输出头在调用前配套准备。
 
 在已安装 OneScience 及相应依赖的 Python 环境中运行下列命令。输出为所选入口的签名，可用来确认构造参数和调用形参。
@@ -14,13 +16,6 @@ print("onescience.models.equiformer_v3.equiformer_v3.EquiformerV3_OC", inspect.s
 print("onescience.models.equiformer_v3.equiformer_v3.EquiformerV3_OC.forward", inspect.signature(EquiformerV3_OC.forward))
 print("onescience.models.equiformer_v3.equiformer_v3_dens.EquiformerV3DeNS_OC", inspect.signature(EquiformerV3DeNS_OC))
 PY
-```
-
-先检查权重和运行模式。单结构测试使用 --single-structure，避免误走默认数据集流。 下列命令从 OneScience 源码根目录执行。
-
-```sh
-cd examples/matchem/equiformer_v3
-python inference/single_point.py --help
 ```
 
 # input_schema

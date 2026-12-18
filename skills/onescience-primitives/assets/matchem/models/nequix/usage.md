@@ -1,5 +1,7 @@
 # launch
 
+**版本限制**：当前 OneScience 源码树未提供 `src/onescience/models/nequix/`。以下接口仅作历史版本参考，不适用于当前检出；未确认配套训练脚本。使用前需切换到包含该包的版本并核对依赖。
+
 从检查点恢复 NequixTorch，再使用对应图构建器或仓库单点示例。输入结构须保留物种、晶胞和周期性。
 
 在已安装 OneScience 及相应依赖的 Python 环境中运行下列命令。输出为所选入口的签名，可用来确认构造参数和调用形参。
@@ -16,11 +18,6 @@ print("onescience.models.nequix.model.NequixTorch.forward", inspect.signature(Ne
 PY
 ```
 
-单点命令使用 --model 指定本地 .pt 权重，--input 指定 ASE 可读结构。 下列命令从 OneScience 源码根目录执行。
-
-```sh
-cd examples/matchem/nequix/inference
-python single_point.py --help
 ```
 
 # input_schema

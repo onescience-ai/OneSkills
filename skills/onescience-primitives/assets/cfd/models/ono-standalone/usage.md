@@ -1,5 +1,7 @@
 # launch
 
+训练直接构造 `onescience.models.ono` 中的独立模型，由调用方组织损失和参数更新。`onescience.models.cfd_benchmark` 下的同名实现不共用此构造接口。
+
 ```python
 import torch
 from onescience.models.ono import ONO

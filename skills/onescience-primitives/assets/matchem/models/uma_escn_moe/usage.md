@@ -1,17 +1,6 @@
 # launch
-推荐通过 UMA Hydra 配置启动，使 `HydraModel` 装配 `escnmd_moe_backbone` 与任务 head。下面示例给出完整关键覆盖参数，数据路径、元素参考能量和归一化常数需替换为目标数据集真实值：
 
-``` sh
-python examples/matchem/uma/demo/main.py runner.train_eval_unit.model.checkpoint_location="${ONESCIENCE_MODELS_DIR}/UMA/checkpoint/uma-s-1p1_converted.pt" runner.train_eval_unit.model.overrides.backbone.model=escnmd_moe_backbone runner.train_eval_unit.model.overrides.backbone.otf_graph=true runner.train_eval_unit.model.overrides.backbone.max_neighbors=300 runner.train_eval_unit.model.overrides.backbone.cutoff=5.0 runner.train_eval_unit.model.overrides.backbone.regress_stress=false runner.train_eval_unit.model.overrides.backbone.always_use_pbc=false runner.train_eval_unit.model.overrides.backbone.jd_path="${ONESCIENCE_MODELS_DIR}/UMA/Jd.pt" runner.train_eval_unit.model.overrides.backbone.num_experts=8 runner.train_eval_unit.model.overrides.backbone.moe_dropout=0.0 runner.train_eval_unit.model.overrides.backbone.use_composition_embedding=false runner.train_eval_unit.model.overrides.backbone.moe_expert_coefficient_norm=softmax runner.train_eval_unit.model.overrides.backbone.moe_layer_type=pytorch runner.train_eval_unit.model.overrides.backbone.moe_single=false runner.train_eval_unit.model.overrides.backbone.moe_type=so2 runner.train_eval_unit.model.overrides.backbone.model_version=1.0 data.dataset_name=omat data.train_dataset="${ONESCIENCE_DATASETS_DIR}/matchem/uma/train.aselmdb" data.val_dataset="${ONESCIENCE_DATASETS_DIR}/matchem/uma/val.aselmdb" data.elem_refs="[0.0]" data.normalizer_rmsd=1.0 data.heads.energy.model=MLP_Energy_Head optim.lr=0.0004 optim.weight_decay=0.001 trainer.batch_size=2 trainer.epochs=1 trainer.evaluate_every_n_steps=100 trainer.checkpoint_every_n_steps=1000
-```
-
-若 demo 提供封装脚本，先 dry-run 再正式运行：
-
-``` sh
-cd examples/matchem/uma/demo
-bash run.sh --config configs/finetune_uma_moe.yaml --dry-run
-bash run.sh --config configs/finetune_uma_moe.yaml
-```
+训练调度使用 `onescience.utils.uma.components.train.train_runner.TrainEvalRunner.run()`。需先配置训练单元和任务头，选择与下方骨干匹配的权重；仅构造骨干不会启动训练。
 
 Python API 最小构造示例：
 
@@ -46,6 +35,17 @@ merged_model.eval()
 ```
 
 # input_schema
+
+**训练调度默认值**：`max_epochs=1`、`max_steps=None`、`evaluate_every_n_steps=None`。必须传入训练和评估加载器、已配置的训练单元。当前实现会遍历传入的 `callbacks`，因此即使无回调也显式传空列表。以下仅限制调度步数，不配置骨干和优化器。
+
+```python
+from onescience.utils.uma.components.train.train_runner import TrainEvalRunner
+
+def trial(train_loader, eval_loader, unit):
+    runner = TrainEvalRunner(train_dataloader=train_loader, eval_dataloader=eval_loader,
+                             train_eval_unit=unit, callbacks=[], max_epochs=1, max_steps=1)
+    runner.run()
+```
 数据输入与 `uma_escn_md` 一致，并额外要求 MoE 路由上下文稳定。
 
 forward 数据字段：

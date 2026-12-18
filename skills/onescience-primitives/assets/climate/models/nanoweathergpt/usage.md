@@ -18,13 +18,6 @@ print("onescience.modules.transformer.nanoweathergptblock.NanoWeatherGPTBlock.fo
 PY
 ```
 
-同目录 README 给出检查点和数据准备。运行前核对数据编码及上下文配置。 下列命令从 OneScience 源码根目录执行。
-
-```sh
-cd examples/earth/nanoweathergpt
-python inference.py
-```
-
 # input_schema
 
 idx 与可选 targets 都是 (B,T) 的整数 token，T 不超过 config.block_size。词表和天气离散化参数与权重配套。

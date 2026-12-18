@@ -1,0 +1,59 @@
+{
+  "documents": {
+    "training.md": {
+      "content_sha256": "556c8776c6240ca7e46c3578f679d5fee89b571eed0219af5b6332f15c4b8fc6",
+      "evidence": [
+        {
+          "locator": {
+            "end_line": 837,
+            "line": 834
+          },
+          "quote_sha256": "99c6d5f60c86925b1f686a1ba45f52cb00bde1f464103cd38f3fd1b862cd59c6",
+          "relation": "supports",
+          "scope": {
+            "data": "原文所述训练集",
+            "mode": "区分小分子与周期结构",
+            "task": "NequIP 训练",
+            "version": "arxiv:2101.03164v3"
+          },
+          "section": [
+            "优化配置",
+            "区分小分子与周期结构"
+          ],
+          "source_sha256": "e1b0f5bc3557719aacc556f720be7423bb77fc96e6ca18634e0c06d51cc5a031",
+          "url": "https://arxiv.org/abs/2101.03164v3"
+        },
+        {
+          "locator": {
+            "end_line": 844,
+            "line": 838
+          },
+          "quote_sha256": "a83e6324686b4b68196b00590c1187aec2212414335200be95e4f274cb917134",
+          "relation": "supports",
+          "scope": {
+            "data": "原文所述训练集",
+            "mode": "以验证力损失触发降速",
+            "task": "NequIP 训练",
+            "version": "arxiv:2101.03164v3"
+          },
+          "section": [
+            "学习率与选模",
+            "以验证力损失触发降速"
+          ],
+          "source_sha256": "e1b0f5bc3557719aacc556f720be7423bb77fc96e6ca18634e0c06d51cc5a031",
+          "url": "https://arxiv.org/abs/2101.03164v3"
+        }
+      ],
+      "sources": [
+        {
+          "name": "NequIP 论文",
+          "url": "https://arxiv.org/abs/2101.03164v3"
+        }
+      ],
+      "versions": [
+        "arxiv:2101.03164v3"
+      ]
+    }
+  },
+  "schema_version": 1
+}

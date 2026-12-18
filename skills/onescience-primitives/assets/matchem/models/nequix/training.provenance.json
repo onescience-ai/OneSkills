@@ -1,0 +1,139 @@
+{
+  "documents": {
+    "training.md": {
+      "content_sha256": "ffb667c4577915392f0490e9539cecf3b98a78f24c0bf8c7e9dfa07ee004b957",
+      "evidence": [
+        {
+          "locator": {
+            "end_line": 323,
+            "line": 320
+          },
+          "quote_sha256": "a2557f02b6c373fdc69697cb0165fb4eb120593ff05a7a90878c71c365556d9b",
+          "relation": "supports",
+          "scope": {
+            "data": "原文所述训练集",
+            "mode": "MPtrj 训练与验证预算",
+            "task": "Nequix 训练",
+            "version": "arxiv:2508.16067v2"
+          },
+          "section": [
+            "训练目标",
+            "MPtrj 训练与验证预算"
+          ],
+          "source_sha256": "1ab493ae8bf5e4ac0c0b37b88b33a4c9dbf501244cf4232449244bebeed97d83",
+          "url": "https://arxiv.org/abs/2508.16067v2"
+        },
+        {
+          "locator": {
+            "end_line": 613,
+            "line": 609
+          },
+          "quote_sha256": "fbc81a5737295eed9796d508de0a828043c24b030ae1f9fbeeb4ab453ee83078",
+          "relation": "supports",
+          "scope": {
+            "data": "原文所述训练集",
+            "mode": "MPtrj 训练与验证预算",
+            "task": "Nequix 训练",
+            "version": "arxiv:2508.16067v2"
+          },
+          "section": [
+            "训练目标",
+            "MPtrj 训练与验证预算"
+          ],
+          "source_sha256": "1ab493ae8bf5e4ac0c0b37b88b33a4c9dbf501244cf4232449244bebeed97d83",
+          "url": "https://arxiv.org/abs/2508.16067v2"
+        },
+        {
+          "locator": {
+            "end_line": 640,
+            "line": 635
+          },
+          "quote_sha256": "d9a3d00bdda97c738e474c4039f10f90a46d29dc4010a604b3256e1582cada63",
+          "relation": "supports",
+          "scope": {
+            "data": "原文所述训练集",
+            "mode": "MPtrj 训练与验证预算",
+            "task": "Nequix 训练",
+            "version": "arxiv:2508.16067v2"
+          },
+          "section": [
+            "训练目标",
+            "MPtrj 训练与验证预算"
+          ],
+          "source_sha256": "1ab493ae8bf5e4ac0c0b37b88b33a4c9dbf501244cf4232449244bebeed97d83",
+          "url": "https://arxiv.org/abs/2508.16067v2"
+        },
+        {
+          "locator": {
+            "end_line": 273,
+            "line": 264
+          },
+          "quote_sha256": "fe179d67cb8dfd80ebd48f62d0106917402d431b19bba3bc2e9c5168ef75cdf0",
+          "relation": "supports",
+          "scope": {
+            "data": "原文所述训练集",
+            "mode": "学习率搜索与归一化耦合",
+            "task": "Nequix 训练",
+            "version": "arxiv:2508.16067v2"
+          },
+          "section": [
+            "优化器选择",
+            "学习率搜索与归一化耦合"
+          ],
+          "source_sha256": "1ab493ae8bf5e4ac0c0b37b88b33a4c9dbf501244cf4232449244bebeed97d83",
+          "url": "https://arxiv.org/abs/2508.16067v2"
+        },
+        {
+          "locator": {
+            "end_line": 612,
+            "line": 609
+          },
+          "quote_sha256": "fbc81a5737295eed9796d508de0a828043c24b030ae1f9fbeeb4ab453ee83078",
+          "relation": "supports",
+          "scope": {
+            "data": "原文所述训练集",
+            "mode": "学习率搜索与归一化耦合",
+            "task": "Nequix 训练",
+            "version": "arxiv:2508.16067v2"
+          },
+          "section": [
+            "优化器选择",
+            "学习率搜索与归一化耦合"
+          ],
+          "source_sha256": "1ab493ae8bf5e4ac0c0b37b88b33a4c9dbf501244cf4232449244bebeed97d83",
+          "url": "https://arxiv.org/abs/2508.16067v2"
+        },
+        {
+          "locator": {
+            "end_line": 640,
+            "line": 629
+          },
+          "quote_sha256": "2bd6de66867a886ac997db30e7c8c6e522665a9f959646d8e1a41f275c6153bc",
+          "relation": "supports",
+          "scope": {
+            "data": "原文所述训练集",
+            "mode": "学习率搜索与归一化耦合",
+            "task": "Nequix 训练",
+            "version": "arxiv:2508.16067v2"
+          },
+          "section": [
+            "优化器选择",
+            "学习率搜索与归一化耦合"
+          ],
+          "source_sha256": "1ab493ae8bf5e4ac0c0b37b88b33a4c9dbf501244cf4232449244bebeed97d83",
+          "url": "https://arxiv.org/abs/2508.16067v2"
+        }
+      ],
+      "sources": [
+        {
+          "name": "Nequix 论文",
+          "url": "https://arxiv.org/abs/2508.16067v2"
+        }
+      ],
+      "versions": [
+        "arxiv:2508.16067v2"
+      ]
+    }
+  },
+  "schema_version": 1
+}
