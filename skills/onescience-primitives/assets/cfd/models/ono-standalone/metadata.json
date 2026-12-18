@@ -1,0 +1,23 @@
+{
+  "name": "ono-standalone",
+  "type": "model",
+  "domain": "cfd",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-17",
+  "updated_at": "2026-12-17",
+  "description": "ONO 独立点集算子将同一输入送入基函数和场值两条分支，通过协方差白化和低秩投影更新场值。",
+  "tags": [
+    "ONO",
+    "orthogonal-neural-operator",
+    "NystromAttention",
+    "Galerkin",
+    "feature_cov",
+    "Cholesky",
+    "low-rank-projection",
+    "正交神经算子",
+    "协方差白化",
+    "低秩投影",
+    "点集回归"
+  ]
+}

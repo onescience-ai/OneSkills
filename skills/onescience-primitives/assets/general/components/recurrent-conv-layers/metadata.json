@@ -1,0 +1,23 @@
+{
+  "name": "recurrent-conv-layers",
+  "type": "component",
+  "domain": "general",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-17",
+  "updated_at": "2026-12-17",
+  "description": "循环卷积内部层为一至三维场提供动态补边、转置卷积、带空间隐状态的 GRU 单步更新及残差块。",
+  "tags": [
+    "ConvGRU",
+    "_ConvGRULayer",
+    "_ConvLayer",
+    "_TransposeConvLayer",
+    "_ConvResidualBlock",
+    "same-padding",
+    "recurrent-convolution",
+    "卷积门控循环单元",
+    "空间隐状态",
+    "转置卷积",
+    "残差下采样"
+  ]
+}

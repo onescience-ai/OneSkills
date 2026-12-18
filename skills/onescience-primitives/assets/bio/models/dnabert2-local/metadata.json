@@ -1,0 +1,24 @@
+{
+  "name": "dnabert2-local",
+  "type": "model",
+  "domain": "bio",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-17",
+  "updated_at": "2026-12-17",
+  "description": "OneScience DNABERT-2 本地封装分离架构代码、分词器、模型权重与分类检查点，提供目录校验、批量表示及分类器加载接口。",
+  "tags": [
+    "DNABERT-2",
+    "DNABert2Encoder",
+    "DNA-language-model",
+    "sequence-embedding",
+    "tokenizer",
+    "pooling",
+    "local-checkpoint",
+    "PEFT",
+    "序列表示",
+    "本地权重校验",
+    "分片检查点",
+    "分类器"
+  ]
+}

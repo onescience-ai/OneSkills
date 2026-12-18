@@ -1,0 +1,23 @@
+{
+  "name": "factformer-standalone",
+  "type": "model",
+  "domain": "cfd",
+  "version": "1.0.0",
+  "visibility": "public",
+  "created_at": "2026-12-17",
+  "updated_at": "2026-12-17",
+  "description": "FactFormer2D 在二维规则网格上分轴建模空间关系，复用一次空间编码，通过带时间嵌入的潜状态递推输出多步物理场。",
+  "tags": [
+    "FactFormer2D",
+    "FactFormer",
+    "factorized-attention",
+    "neural-operator",
+    "structured-grid",
+    "latent-time-embedding",
+    "multi-step-forecasting",
+    "分轴注意力",
+    "二维流场预测",
+    "潜空间递推",
+    "多步预测"
+  ]
+}
